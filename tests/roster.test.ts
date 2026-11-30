@@ -560,6 +560,9 @@ export async function runRosterTests() {
     r = await call('POST', '/api/push/test', { token: tok(L.tlA), body: {} });
     check('a test push reaches the caller own device only', r.status === 200 && r.json.reached === 1 && pushed.length === 1 && pushed[0].endpoint === tlSub.endpoint, r.text);
 
+    // The audit log stamps real time while this test runs on a made-up clock: move earlier changes out of the
+    // "this week" count so these checks do not depend on today's date.
+    await rosterDb.query(`UPDATE roster_audit SET at = at - interval '90 days'`);
     pushed.length = 0;
     r = await book(asAgent(6), '2026-12-05');
     check('an agent asks for a Saturday off (waits for the TL)', r.status === 200 || r.status === 201, msg(r));
