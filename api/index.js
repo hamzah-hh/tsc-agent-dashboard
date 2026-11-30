@@ -480,6 +480,14 @@ function createLocalBackend(file) {
 }
 
 // server-pg.ts
+var BIG_READ_BYTES = 256 * 1024;
+var logBig = (what, rows) => {
+  try {
+    const bytes = JSON.stringify(rows).length;
+    if (bytes >= BIG_READ_BYTES) console.log(`[db-read] ${what} ${(bytes / 1024).toFixed(0)} KB`);
+  } catch (_e) {
+  }
+};
 var clean = (p) => p.replace(/^\/+|\/+$/g, "");
 var parentOf = (p) => p.split("/").slice(0, -1).join("/");
 var DDL = [
@@ -510,6 +518,7 @@ var PgDocBackend = class {
   async getDoc(docPath) {
     await this.init();
     const rows = await this.sql.query("SELECT data FROM doc_store WHERE path = $1", [clean(docPath)]);
+    logBig(clean(docPath), rows);
     return rows.length ? rows[0].data : null;
   }
   async listDocs(collectionPath, query = {}) {
@@ -530,6 +539,7 @@ var PgDocBackend = class {
       text2 += ` LIMIT $${params.length}`;
     }
     const rows = await this.sql.query(text2, params);
+    logBig(`${col} (${rows.length} docs)`, rows);
     return rows.map((r) => ({ id: r.id, path: r.path, data: r.data }));
   }
   async commit(writes) {
@@ -7687,6 +7697,12 @@ function createApiApp(options = {}) {
       return res.status(413).json({ error: "The request is too large" });
     }
     console.error("API error:", err);
+    if (err?.status === 402 || err?.sourceError?.status === 402 || /exceeded the quota/i.test(String(err?.message || ""))) {
+      return res.status(503).json({
+        error: "The database has reached its monthly usage limit. Access comes back by itself when the limit resets at the start of the month (5:30 AM IST on the 1st).",
+        code: "DB_QUOTA"
+      });
+    }
     return res.status(500).json({ error: err?.message || String(err) });
   });
   return api;

@@ -465,9 +465,11 @@ export default function App() {
             </div>
             <h2 className="text-base font-bold text-slate-900 dark:text-fg mb-1">The portal could not check your access</h2>
             <p className="text-xs text-slate-600 dark:text-fg-2 mb-3">
-              This is a problem on our side, not with your account. Please try again in a minute.
+              {/monthly usage limit/i.test(sessionProblem)
+                ? 'This is a problem on our side, not with your account.'
+                : 'This is a problem on our side, not with your account. Please try again in a minute.'}
             </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono break-words mb-6">{sessionProblem}</p>
+            <p className={`text-xs text-slate-500 dark:text-slate-400 break-words mb-6 ${/monthly usage limit/i.test(sessionProblem) ? '' : 'text-[11px] font-mono'}`}>{sessionProblem}</p>
             <div className="flex items-center justify-center gap-3">
               <button
                 onClick={() => user && loadSession(user)}

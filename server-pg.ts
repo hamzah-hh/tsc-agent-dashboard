@@ -8,6 +8,17 @@ import { neon } from '@neondatabase/serverless';
 import type { Backend, QueryOpts, StoredDoc, Write } from './server-db';
 import { MAX_WRITES_PER_COMMIT } from './server-db';
 
+/** Reads bigger than this are written to the log with their path, to show what uses the data transfer. */
+const BIG_READ_BYTES = 256 * 1024;
+const logBig = (what: string, rows: unknown) => {
+  try {
+    const bytes = JSON.stringify(rows).length;
+    if (bytes >= BIG_READ_BYTES) console.log(`[db-read] ${what} ${(bytes / 1024).toFixed(0)} KB`);
+  } catch (_e) {
+    /* metering never breaks a read */
+  }
+};
+
 const clean = (p: string) => p.replace(/^\/+|\/+$/g, '');
 const parentOf = (p: string) => p.split('/').slice(0, -1).join('/');
 
@@ -44,6 +55,7 @@ export class PgDocBackend implements Backend {
   async getDoc(docPath: string): Promise<any | null> {
     await this.init();
     const rows = (await this.sql.query('SELECT data FROM doc_store WHERE path = $1', [clean(docPath)])) as any[];
+    logBig(clean(docPath), rows);
     return rows.length ? rows[0].data : null;
   }
 
@@ -65,6 +77,7 @@ export class PgDocBackend implements Backend {
       text += ` LIMIT $${params.length}`;
     }
     const rows = (await this.sql.query(text, params)) as any[];
+    logBig(`${col} (${rows.length} docs)`, rows);
     return rows.map((r) => ({ id: r.id, path: r.path, data: r.data }));
   }
 

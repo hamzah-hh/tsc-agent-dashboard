@@ -1847,6 +1847,13 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
       return res.status(413).json({ error: 'The request is too large' });
     }
     console.error('API error:', err);
+    // Neon answers 402 when the free plan's monthly limit (data transfer or compute) is used up
+    if (err?.status === 402 || err?.sourceError?.status === 402 || /exceeded the quota/i.test(String(err?.message || ''))) {
+      return res.status(503).json({
+        error: 'The database has reached its monthly usage limit. Access comes back by itself when the limit resets at the start of the month (5:30 AM IST on the 1st).',
+        code: 'DB_QUOTA',
+      });
+    }
     return res.status(500).json({ error: err?.message || String(err) });
   });
 
