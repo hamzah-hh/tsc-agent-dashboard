@@ -123,7 +123,7 @@ After deploying, run the migration again (npm run db:migrate): it applies only 0
 
 On when `TOTP_ENC_KEY` is set (make one with `npm run totp:key`) and migration `013_roster_totp.sql` has run; otherwise the older request, accept and TL approval flow applies.
 
-1. Each agent sets up a code once (Roster tab, "My swap code") in Google or Microsoft Authenticator.
+1. Each agent sets up a code once (Roster tab, "My swap code") in Google Authenticator, by scanning a QR code (drawn in the browser) or typing the setup key.
 2. Agent B opens "WO Swap", picks the day they want and the colleague A who has it, and enters A's 6-digit code.
 3. The swap is applied at once. No TL approval; A, B and the TL are told.
 

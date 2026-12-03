@@ -1016,7 +1016,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
    */
   async function useCode(db: Queryable, email: string, code: string, nowMs: number, whose: string, confirming = false): Promise<void> {
     const row = (await db.query(`SELECT secret_enc, confirmed_at FROM roster_totp WHERE agent_email = $1::text`, [email]))[0];
-    if (!row || (!confirming && !row.confirmed_at)) throw new RosterError(409, 'NO_CODE', `${whose} not set up an authenticator code yet.`);
+    if (!row || (!confirming && !row.confirmed_at)) throw new RosterError(409, 'NO_CODE', `${whose} not set up Google Authenticator yet.`);
     const secret = decryptSecret(row.secret_enc, email);
     if (!secret) throw new RosterError(409, 'NO_CODE', 'The saved code can no longer be read. Ask your TL to reset it, then set it up again.');
     // The attempt is counted before the code is looked at, in one statement, so many guesses sent at the same
@@ -1029,7 +1029,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
     );
     if (!attempt.length) throw new RosterError(429, 'CODE_LOCKED', `Too many wrong codes. Try again in ${TOTP_LOCK_MINUTES} minutes.`);
     const step = matchTotp(secret, code, nowMs);
-    if (step === null) throw new RosterError(400, 'BAD_CODE', 'That code is not right. Use the 6 digits showing in the authenticator app now.');
+    if (step === null) throw new RosterError(400, 'BAD_CODE', 'That code is not right. Use the 6 digits showing in Google Authenticator now.');
     // one statement, so the same code cannot be spent twice
     const used = await db.query(
       `UPDATE roster_totp SET last_step = $2::bigint, failed_count = 0, locked_until = NULL, confirmed_at = COALESCE(confirmed_at, now()), updated_at = now()

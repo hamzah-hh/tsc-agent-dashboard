@@ -35,6 +35,62 @@ function Message({ message }: { message: { ok: boolean; text: string } | null })
   );
 }
 
+/** The setup QR code, drawn in the browser: the key in it is never sent to any other service. */
+function SetupQr({ url }: { url: string }) {
+  const [image, setImage] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    setImage(null);
+    setFailed(false);
+    import('qrcode')
+      .then((m) => m.default.toDataURL(url, { width: 440, margin: 2, errorCorrectionLevel: 'M' }))
+      .then((data) => live && setImage(data))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [url]);
+
+  if (failed) return <p className="font-semibold text-rose-600 dark:text-rose-300">The QR code could not be shown. Use the setup key below.</p>;
+  // white behind it in both themes, so the camera can read it
+  return (
+    <div className="w-[220px] h-[220px] mx-auto rounded-lg bg-white border border-slate-200 dark:border-line overflow-hidden">
+      {image && <img src={image} alt="QR code to scan with Google Authenticator" width={220} height={220} />}
+    </div>
+  );
+}
+
+/** The key as text, for an agent who cannot scan (usually because the dashboard is open on the phone itself). */
+function SetupKey({ secret }: { secret: string }) {
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(secret);
+      setCopied(true);
+    } catch (_err) {
+      setCopied(false);
+    }
+  };
+  return (
+    <details className="rounded-lg border border-slate-200 dark:border-line px-3 py-2">
+      <summary className="cursor-pointer font-semibold">Cannot scan, or using the dashboard on this phone?</summary>
+      <ol className="list-decimal pl-4 mt-2 space-y-1">
+        <li>Copy the key below.</li>
+        <li>In Google Authenticator, tap <strong>+</strong>, then <strong>Enter a setup key</strong>.</li>
+        <li>Account name: <strong>TSC Roster</strong>. Paste the key. Type of key: <strong>Time based</strong>. Tap <strong>Add</strong>.</li>
+        <li>Come back here and enter the 6 digits in the box below.</li>
+      </ol>
+      <p className="mt-2 font-mono text-sm font-bold text-slate-950 dark:text-fg break-words select-all rounded-lg bg-slate-100 dark:bg-raised px-3 py-2">
+        {secret.match(/.{1,4}/g)!.join(' ')}
+      </p>
+      <button type="button" onClick={copy} className={`${outline} mt-2`}>Copy key</button>
+      {copied !== null && <span role="status" className="ml-2 font-semibold">{copied ? 'Copied.' : 'Could not copy. Select the key and copy it.'}</span>}
+    </details>
+  );
+}
+
 /** An agent's WO Swap section (the colleague types or reads out their code here) and their own code setup. */
 export function WoSwapCards({ getIdToken, version, onSwapped }: { getIdToken: () => Promise<string>; version: unknown; onSwapped: () => void }) {
   const [options, setOptions] = useState<SwapOptionDTO[] | null>(null);
@@ -130,7 +186,7 @@ export function WoSwapCards({ getIdToken, version, onSwapped }: { getIdToken: ()
           <ArrowLeftRight className="w-4 h-4" /> WO Swap
         </h3>
         <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">
-          Agree it with your colleague first. Pick their day and name, then enter the code from their authenticator app. The swap happens at once.
+          Agree it with your colleague first. Pick their day and name, then enter the code from their Google Authenticator. The swap happens at once.
         </p>
         {options === null ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">Loading...</p>
@@ -197,25 +253,28 @@ export function WoSwapCards({ getIdToken, version, onSwapped }: { getIdToken: ()
           </h3>
           {enrolled ? (
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Set up. When you agree to a swap, give your colleague the 6 digits from your authenticator app. Only share them for a swap you agreed to. Changed phones? Ask your TL to reset it.
+              Set up. When you agree to a swap, give your colleague the 6 digits showing under TSC Roster in Google Authenticator. Only share them for a swap you agreed to. Changed phones? Ask your TL to reset it.
             </p>
           ) : !setup ? (
             <>
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-                Set this up once so colleagues can swap with you. You need Google Authenticator or Microsoft Authenticator on your phone.
+                Set this up once so colleagues can swap with you. It takes about two minutes. You need your phone with Google Authenticator.
               </p>
               <button type="button" onClick={startSetup} className={primary}>Set up my code</button>
             </>
           ) : (
             <form onSubmit={finishSetup} className="space-y-3 text-xs text-slate-700 dark:text-slate-300">
-              <p>1. In the authenticator app, add an account and choose "Enter a setup key". Type this key (time based):</p>
-              <p className="font-mono text-sm font-bold text-slate-950 dark:text-fg break-words select-all rounded-lg bg-slate-100 dark:bg-raised px-3 py-2">
-                {setup.secret.match(/.{1,4}/g)!.join(' ')}
+              <ol className="list-decimal pl-4 space-y-1">
+                <li>On your phone, install <strong>Google Authenticator</strong> (by Google LLC) from the Play Store or the App Store.</li>
+                <li>Open it and tap <strong>+</strong>, then <strong>Scan a QR code</strong>. Allow the camera if asked.</li>
+                <li>Point the phone at this code. An entry named <strong>TSC Roster</strong> appears with 6 digits.</li>
+              </ol>
+              <SetupQr url={setup.url} />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Do not photograph or share this code or key. Started again? Delete the older TSC Roster entry in Google Authenticator first.
               </p>
-              <p>
-                On this phone already? <a href={setup.url} className="font-semibold text-accent hover:underline">Open in authenticator</a>.
-              </p>
-              <label htmlFor="setup-code" className={label}>2. Enter the 6 digits it shows now</label>
+              <SetupKey secret={setup.secret} />
+              <label htmlFor="setup-code" className={label}>4. Enter the 6 digits showing under TSC Roster now</label>
               <CodeInput id="setup-code" value={setupCode} onChange={setSetupCode} />
               <div className="flex gap-2">
                 <button type="submit" disabled={setupCode.length !== 6} className={primary}>Confirm</button>

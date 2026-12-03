@@ -5789,7 +5789,7 @@ function registerRosterRoutes(api, ctx) {
   }
   async function useCode(db, email, code, nowMs, whose, confirming = false) {
     const row = (await db.query(`SELECT secret_enc, confirmed_at FROM roster_totp WHERE agent_email = $1::text`, [email]))[0];
-    if (!row || !confirming && !row.confirmed_at) throw new RosterError(409, "NO_CODE", `${whose} not set up an authenticator code yet.`);
+    if (!row || !confirming && !row.confirmed_at) throw new RosterError(409, "NO_CODE", `${whose} not set up Google Authenticator yet.`);
     const secret = decryptSecret(row.secret_enc, email);
     if (!secret) throw new RosterError(409, "NO_CODE", "The saved code can no longer be read. Ask your TL to reset it, then set it up again.");
     const attempt = await db.query(
@@ -5800,7 +5800,7 @@ function registerRosterRoutes(api, ctx) {
     );
     if (!attempt.length) throw new RosterError(429, "CODE_LOCKED", `Too many wrong codes. Try again in ${TOTP_LOCK_MINUTES} minutes.`);
     const step = matchTotp(secret, code, nowMs);
-    if (step === null) throw new RosterError(400, "BAD_CODE", "That code is not right. Use the 6 digits showing in the authenticator app now.");
+    if (step === null) throw new RosterError(400, "BAD_CODE", "That code is not right. Use the 6 digits showing in Google Authenticator now.");
     const used = await db.query(
       `UPDATE roster_totp SET last_step = $2::bigint, failed_count = 0, locked_until = NULL, confirmed_at = COALESCE(confirmed_at, now()), updated_at = now()
        WHERE agent_email = $1::text AND last_step < $2::bigint RETURNING agent_email`,
