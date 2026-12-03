@@ -4666,8 +4666,6 @@ var ROSTER_RULES = {
   payCycleStartDay: 25,
   /** PL: this many days from today. */
   plDaysAhead: 60,
-  /** An agent may cancel at most this many times in a week (planning new days is not limited). */
-  maxCancelsPerWeek: 3,
   /** Weekdays a WO may be taken on (Monday to Friday), used for the default limit. */
   weekdaysPerWeek: 5
 };
@@ -5151,10 +5149,9 @@ function registerRosterRoutes(api, ctx) {
       const test = isTestAgent(agent);
       const viewerRole = isStaff(actor) ? actor.role : "agent";
       const name = nameOf(actor);
-      const [entryRows, days, cancels, unread] = await Promise.all([
+      const [entryRows, days, unread] = await Promise.all([
         db.query(`SELECT ${ENTRY_COLS} FROM roster_entry e WHERE e.agent_email = $1 AND e.day BETWEEN $2::date AND $3::date ORDER BY e.day, e.created_at`, [norm2(agent.officialEmail), from, plLast]),
         dayInfos(db, actor, key, test, from, plLast, teamSizeOf(actor, key, test), viewerRole, nowMs),
-        db.query(`SELECT count(*)::int AS n FROM roster_audit WHERE actor = $1 AND actor_role = 'agent' AND action = 'cancel' AND at >= $2::timestamptz`, [actor.login, new Date(istMidnightMs(weekStart(today))).toISOString()]),
         unreadCount(db, actor.inboxKeys)
       ]);
       const entries = entryRows.map((r) => toEntry(r, name));
@@ -5173,7 +5170,6 @@ function registerRosterRoutes(api, ctx) {
         entries,
         days,
         weeks,
-        cancelsThisWeek: cancels[0]?.n ?? 0,
         unread
       };
       return res.json(body);
@@ -5348,9 +5344,6 @@ function registerRosterRoutes(api, ctx) {
       if (actor.role === "agent") {
         const inSwap = await db.query(`SELECT 1 FROM roster_swap WHERE status IN ('awaiting_partner','awaiting_tl') AND (requester_entry = $1::uuid OR partner_entry = $1::uuid)`, [entry.id]);
         if (inSwap.length) throw new RosterError(409, "SWAP_OPEN", "This day is part of a swap request. Cancel the swap request first.");
-        const today = istDay(nowMs);
-        const changes = await db.query(`SELECT count(*)::int AS n FROM roster_audit WHERE actor = $1 AND actor_role = 'agent' AND action = 'cancel' AND at >= $2::timestamptz`, [actor.login, new Date(istMidnightMs(weekStart(today))).toISOString()]);
-        if ((changes[0]?.n ?? 0) >= ROSTER_RULES.maxCancelsPerWeek) throw new RosterError(409, "CHURN_LIMIT", `You have cancelled days off ${ROSTER_RULES.maxCancelsPerWeek} times this week. Ask your TL.`);
       } else if ((actor.role === "manager" || actor.role === "superAdmin") && !note) {
         throw new RosterError(400, "NOTE_REQUIRED", "Say why you are cancelling this for the agent.");
       }

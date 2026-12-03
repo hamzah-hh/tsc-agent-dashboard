@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, CalendarDays, Lock } from 'lucide-react';
 import { MonthGrid, PeriodBar } from './RosterCalendar';
 import {
-  ROSTER_RULES,
   RosterEntryDTO,
   RosterMeResponse,
   RosterNotificationDTO,
@@ -184,15 +183,10 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
             Tap a day to take a weekly off (up to {dayLabel(data.woLastDay)}) or request planned leave (up to {dayLabel(data.plLastDay)}).
           </p>
           <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
-            <li>First WO Mon to Fri: confirmed at once while the team is under its limit</li>
+            <li>First WO Mon to Fri: first come, first served, confirmed at once while the team is under its limit</li>
             <li>Sat/Sun WO, a 2nd WO in a week and all planned leave: your TL approves</li>
           </ul>
         </div>
-        {!readOnly && (
-          <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-            Cancellations this week: <strong className="text-slate-900 dark:text-fg">{data.cancelsThisWeek}</strong> of {ROSTER_RULES.maxCancelsPerWeek}
-          </span>
-        )}
       </div>
 
       {!readOnly && <PushToggle getIdToken={getIdToken} />}

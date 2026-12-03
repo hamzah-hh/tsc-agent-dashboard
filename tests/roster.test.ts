@@ -201,7 +201,7 @@ export async function runRosterTests() {
     check('but not for today', r.status === 409 && r.json.code === 'WINDOW', msg(r));
     now = ist('2026-11-18', 10, 0);
 
-    section('rostering: booking is not limited; at most 3 cancellations a week');
+    section('rostering: no limit on booking or cancelling');
     const mineOn = async (day: string) => (await call('GET', '/api/roster/me', { token: tok(B(1).login) })).json.entries.find((e: any) => e.day === day && (e.status === 'approved' || e.status === 'pending'));
     const drop = (id: string) => call('POST', `/api/roster/entries/${id}/cancel`, { token: tok(B(1).login), body: {} });
     for (const day of ['2026-11-24', '2026-11-25', '2026-11-26', '2026-12-01']) r = await book(B(1).login, day);
@@ -209,11 +209,14 @@ export async function runRosterTests() {
     for (const day of ['2026-11-24', '2026-11-26', '2026-12-01']) r = await drop((await mineOn(day)).id);
     check('cancels three of them', r.status === 200 && r.json.entry.status === 'cancelled', msg(r));
     r = await drop((await mineOn('2026-11-25')).id);
-    check('the fourth cancellation is refused (CHURN_LIMIT)', r.status === 409 && r.json.code === 'CHURN_LIMIT', msg(r));
+    check('a fourth cancellation in the same week is fine too', r.status === 200 && r.json.entry.status === 'cancelled', msg(r));
+    for (let k = 0; k < 3; k++) {
+      r = await book(B(1).login, '2026-11-27');
+      if (r.status === 200) r = await drop(r.json.entry.id);
+    }
+    check('and booking and cancelling the same day again and again is never refused', r.status === 200, msg(r));
     r = await book(B(1).login, '2026-11-27');
-    check('booking still works after that', r.status === 200, msg(r));
-    r = await call('GET', '/api/roster/me', { token: tok(B(1).login) });
-    check('the page is told how many cancellations were used', r.json.cancelsThisWeek === 3, String(r.json.cancelsThisWeek));
+    check('the day can still be taken afterwards', r.status === 200, msg(r));
 
     // ------------------------------------------------------------------
     section('rostering: who can see and do what');

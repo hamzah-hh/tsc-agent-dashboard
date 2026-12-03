@@ -71,7 +71,7 @@ This document **replaces the open questions** of `docs/ROSTERING_PLAN.md` with t
 3. PL is **not** subject to the limit on weekends at request time (the TL decides), but it is on weekdays, as the owner's rule 2 says.
 4. The limit for the 60-day PL window uses the same all-days limit and default as nearer dates; TLs can set date limits as far ahead as they like.
 5. Pending requests older than the cut-off for their date become `expired` automatically (in the app first; the reminder and escalation mails come in Phase 4).
-6. Churn limit: an agent can cancel at most **3 times a week** (booking is not counted, so a whole month can be planned; changed 2026-12-03), and have at most 1 open swap request.
+6. No limit on booking or cancelling days off: first come, first served (the weekly limit was removed on 2026-12-03). At most 1 open swap request.
 7. No fixed "booking opens at" time in the first version (the TL's limits are the control). It can be added if first-come-first-served causes disputes.
 8. If an agent leaves or is excluded, their future entries are cancelled by a daily job.
 9. The roster does not depend on the incentive cycle: membership comes from the active agent list, plus the previous cycle's for 14 days after a cycle change.

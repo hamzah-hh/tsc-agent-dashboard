@@ -7,7 +7,7 @@
  *  - Mon-Fri: an agent's first WO of the week is confirmed at once when the day is under the team's limit.
  *  - Sat/Sun WOs, a 2nd or later WO in a week, and every PL need the TL's approval.
  *  - WOs: to the end of this month and of this pay cycle (25th to 24th), and always at least the next 2 weeks.
- *    PL: up to 60 days ahead. An agent may cancel at most 3 times a week; booking is not counted.
+ *    PL: up to 60 days ahead. No limit on booking or cancelling: first come, first served.
  *  - Limit = how many agents of a team may be inactive (WO + PL) on a day. Default on weekdays: team size / 5, rounded up.
  *  - Cut-off: agents until D-1 18:00, TLs until D 00:00, managers and the Super Admin any time (not for past days).
  */
@@ -26,8 +26,6 @@ export const ROSTER_RULES = {
   payCycleStartDay: 25,
   /** PL: this many days from today. */
   plDaysAhead: 60,
-  /** An agent may cancel at most this many times in a week (planning new days is not limited). */
-  maxCancelsPerWeek: 3,
   /** Weekdays a WO may be taken on (Monday to Friday), used for the default limit. */
   weekdaysPerWeek: 5,
 };
@@ -269,7 +267,6 @@ export interface RosterMeResponse {
   days: RosterDayInfo[];
   /** WOs (pending or approved) per week start, for the weeks in view */
   weeks: Array<{ weekStart: string; woCount: number }>;
-  cancelsThisWeek: number;
   unread: number;
 }
 
