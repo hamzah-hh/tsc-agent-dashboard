@@ -36,6 +36,7 @@ import {
   effectiveLimit,
   feasibilityWarning,
   firstChangeableDay,
+  historyStart,
   isDay,
   isWeekend,
   istDay,
@@ -380,7 +381,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
       if (!agent) throw new RosterError(403, 'FORBIDDEN', 'No agent record.');
 
       const today = istDay(nowMs);
-      const from = weekStart(today);
+      const from = weekStart(historyStart(today));
       const woLast = lastBookableDay('WO', today);
       const plLast = lastBookableDay('PL', today);
       const key = teamKeyOf(agent);
@@ -388,10 +389,10 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
       const viewerRole: RosterRole = isStaff(actor) ? actor.role : 'agent';
       const name = nameOf(actor);
 
-      const [entryRows, days, changes, unread] = await Promise.all([
+      const [entryRows, days, cancels, unread] = await Promise.all([
         db.query(`SELECT ${ENTRY_COLS} FROM roster_entry e WHERE e.agent_email = $1 AND e.day BETWEEN $2::date AND $3::date ORDER BY e.day, e.created_at`, [norm(agent.officialEmail), from, plLast]),
         dayInfos(db, actor, key, test, from, plLast, teamSizeOf(actor, key, test), viewerRole, nowMs),
-        db.query(`SELECT count(*)::int AS n FROM roster_audit WHERE actor = $1 AND actor_role = 'agent' AND action IN ('book','cancel') AND at >= $2::timestamptz`, [actor.login, new Date(istMidnightMs(from)).toISOString()]),
+        db.query(`SELECT count(*)::int AS n FROM roster_audit WHERE actor = $1 AND actor_role = 'agent' AND action = 'cancel' AND at >= $2::timestamptz`, [actor.login, new Date(istMidnightMs(weekStart(today))).toISOString()]),
         unreadCount(db, actor.inboxKeys),
       ]);
       const entries = entryRows.map((r) => toEntry(r, name));
@@ -410,7 +411,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
         entries,
         days,
         weeks,
-        changesThisWeek: changes[0]?.n ?? 0,
+        cancelsThisWeek: cancels[0]?.n ?? 0,
         unread,
       };
       return res.json(body);
@@ -446,14 +447,6 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
 
       const problem = dayProblem(kind, day, actor.role, nowMs);
       if (problem) throw new RosterError(409, 'WINDOW', problem);
-
-      const today = istDay(nowMs);
-      if (actor.role === 'agent') {
-        const changes = await db.query(`SELECT count(*)::int AS n FROM roster_audit WHERE actor = $1 AND actor_role = 'agent' AND action IN ('book','cancel') AND at >= $2::timestamptz`, [actor.login, new Date(istMidnightMs(weekStart(today))).toISOString()]);
-        if ((changes[0]?.n ?? 0) >= ROSTER_RULES.maxChangesPerWeek) {
-          throw new RosterError(409, 'CHURN_LIMIT', `You have changed your days off ${ROSTER_RULES.maxChangesPerWeek} times this week. Ask your TL.`);
-        }
-      }
 
       const email = norm(target.officialEmail);
       const key = teamKeyOf(target);
@@ -621,8 +614,8 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
         const inSwap = await db.query(`SELECT 1 FROM roster_swap WHERE status IN ('awaiting_partner','awaiting_tl') AND (requester_entry = $1::uuid OR partner_entry = $1::uuid)`, [entry.id]);
         if (inSwap.length) throw new RosterError(409, 'SWAP_OPEN', 'This day is part of a swap request. Cancel the swap request first.');
         const today = istDay(nowMs);
-        const changes = await db.query(`SELECT count(*)::int AS n FROM roster_audit WHERE actor = $1 AND actor_role = 'agent' AND action IN ('book','cancel') AND at >= $2::timestamptz`, [actor.login, new Date(istMidnightMs(weekStart(today))).toISOString()]);
-        if ((changes[0]?.n ?? 0) >= ROSTER_RULES.maxChangesPerWeek) throw new RosterError(409, 'CHURN_LIMIT', `You have changed your days off ${ROSTER_RULES.maxChangesPerWeek} times this week. Ask your TL.`);
+        const changes = await db.query(`SELECT count(*)::int AS n FROM roster_audit WHERE actor = $1 AND actor_role = 'agent' AND action = 'cancel' AND at >= $2::timestamptz`, [actor.login, new Date(istMidnightMs(weekStart(today))).toISOString()]);
+        if ((changes[0]?.n ?? 0) >= ROSTER_RULES.maxCancelsPerWeek) throw new RosterError(409, 'CHURN_LIMIT', `You have cancelled days off ${ROSTER_RULES.maxCancelsPerWeek} times this week. Ask your TL.`);
       } else if ((actor.role === 'manager' || actor.role === 'superAdmin') && !note) {
         throw new RosterError(400, 'NOTE_REQUIRED', 'Say why you are cancelling this for the agent.');
       }
@@ -764,7 +757,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
       const name = nameOf(actor);
 
       const [entryRows, days, limitRow, pendingRow, unread] = await Promise.all([
-        db.query(`SELECT ${ENTRY_COLS} FROM roster_entry e WHERE e.team_key = $1 AND e.day BETWEEN $2::date AND $3::date ORDER BY e.day, e.created_at`, [key, from, to]),
+        db.query(`SELECT ${ENTRY_COLS} FROM roster_entry e WHERE e.team_key = $1 AND e.day BETWEEN $2::date AND $3::date ORDER BY e.day, e.created_at`, [key, weekStart(from), weekEnd(to)]),
         dayInfos(db, actor, key, test, from, to, size, actor.role, nowMs),
         db.query(`SELECT max_inactive FROM roster_limit WHERE team_key = $1 AND day IS NULL`, [key]),
         db.query(`SELECT count(*)::int AS n FROM roster_entry WHERE team_key = $1 AND status = 'pending'`, [key]),
@@ -773,7 +766,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
       const entries = entryRows.map((r) => toEntry(r, name));
       const noWo: Array<{ weekStart: string; agents: string[] }> = [];
       for (let w = weekStart(from); w <= to; w = addDays(w, 7)) {
-        if (weekEnd(w) < today) continue;
+        if (weekEnd(w) < today || w > lastBookableDay('WO', today)) continue;
         const have = new Set(entries.filter((e) => e.kind === 'WO' && (e.status === 'pending' || e.status === 'approved') && e.day >= w && e.day <= weekEnd(w)).map((e) => norm(e.agentEmail)));
         noWo.push({ weekStart: w, agents: agents.filter((a) => !have.has(norm(a.officialEmail))).map((a) => a.name) });
       }

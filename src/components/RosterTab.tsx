@@ -1,17 +1,20 @@
 import { PushToggle } from './PushToggle';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, CalendarDays, Lock } from 'lucide-react';
+import { MonthGrid, PeriodBar } from './RosterCalendar';
 import {
-  RosterDayInfo,
+  ROSTER_RULES,
   RosterEntryDTO,
   RosterMeResponse,
   RosterNotificationDTO,
   RosterSwapDTO,
+  RosterView,
   SwapCandidateDTO,
   addDays,
   bookingOutcome,
   dayLabel,
   dayProblem,
+  periodOf,
   weekEnd,
   weekStart,
 } from '../shared/roster';
@@ -27,8 +30,6 @@ interface RosterTabProps {
   onChanged?: () => void;
 }
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
 export const CHIP: Record<string, string> = {
   approved: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-400',
   pending: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
@@ -42,11 +43,12 @@ export const statusText = (e: Pick<RosterEntryDTO, 'status' | 'kind'>) =>
 export const chipClass = (e: Pick<RosterEntryDTO, 'status' | 'kind'>) =>
   e.status === 'pending' ? CHIP.pending : e.status === 'approved' ? (e.kind === 'PL' ? CHIP.plApproved : CHIP.approved) : CHIP.closed;
 
-/** The agent's roster: a 3-week calendar for weekly offs, planned leave up to 60 days ahead, requests and inbox. */
+/** The agent's roster: a whole pay cycle or month at a time for weekly offs and planned leave, requests and inbox. */
 export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged }: RosterTabProps) {
   const [data, setData] = useState<RosterMeResponse | null>(null);
   const [error, setError] = useState<RosterApiError | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [period, setPeriod] = useState<{ view: RosterView; offset: number }>({ view: 'cycle', offset: 0 });
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -153,8 +155,18 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
   if (!data) return <div className={`${CARD} text-center text-xs text-slate-500 dark:text-slate-400`}>Loading the roster...</div>;
 
   const nowMs = Date.now();
-  const weeks: string[] = [];
-  for (let w = weekStart(data.today); w <= data.woLastDay; w = addDays(w, 7)) weeks.push(w);
+  const shown = periodOf(period.view, data.today, period.offset);
+  // weeks in view that can still be planned and have no weekly off yet
+  const weeksWithoutWo: string[] = [];
+  for (let w = weekStart(shown.from); w <= shown.to && w <= data.woLastDay; w = addDays(w, 7)) {
+    if (weekEnd(w) >= data.today && !data.weeks.some((x) => x.weekStart === w && x.woCount > 0)) weeksWithoutWo.push(w);
+  }
+  const inPeriod = active.filter((e) => e.day >= shown.from && e.day <= shown.to);
+  const totals = [
+    { label: 'Weekly off', n: inPeriod.filter((e) => e.kind === 'WO' && e.status === 'approved').length, cls: CHIP.approved },
+    { label: 'Planned leave', n: inPeriod.filter((e) => e.kind === 'PL' && e.status === 'approved').length, cls: CHIP.plApproved },
+    { label: 'Waiting for TL (?)', n: inPeriod.filter((e) => e.status === 'pending').length, cls: CHIP.pending },
+  ];
   const weekWo = (day: string) => data.weeks.find((w) => w.weekStart === weekStart(day))?.woCount ?? 0;
   const sel = selected ? dayInfo.get(selected) : undefined;
   const selEntry = selected ? entryOn(selected) : undefined;
@@ -169,7 +181,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
             <CalendarDays className="w-4 h-4 text-accent" /> Roster{readOnly ? `: ${data.agentName}` : ''}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Tap a day to take a weekly off (this week and the next 2) or request planned leave (up to {dayLabel(data.plLastDay)}).
+            Tap a day to take a weekly off (up to {dayLabel(data.woLastDay)}) or request planned leave (up to {dayLabel(data.plLastDay)}).
           </p>
           <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
             <li>First WO Mon to Fri: confirmed at once while the team is under its limit</li>
@@ -178,7 +190,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
         </div>
         {!readOnly && (
           <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-            Changes this week: <strong className="text-slate-900 dark:text-fg">{data.changesThisWeek}</strong> of 3
+            Cancellations this week: <strong className="text-slate-900 dark:text-fg">{data.cancelsThisWeek}</strong> of {ROSTER_RULES.maxCancelsPerWeek}
           </span>
         )}
       </div>
@@ -193,57 +205,30 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
 
       <div className="grid lg:grid-cols-5 gap-6 items-start">
       <div className="lg:col-span-3">
-      <div className={CARD}>
-        <div className="grid grid-cols-7 gap-1.5 sm:gap-2 mb-2 sticky top-0">
-          {WEEKDAYS.map((n, i) => (
-            <div key={n} className={`text-center text-[11px] uppercase tracking-wide font-bold ${i >= 5 ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`}>
-              {n}
-            </div>
+      <div className={`${CARD} space-y-3`}>
+        <PeriodBar
+          view={period.view}
+          offset={period.offset}
+          today={data.today}
+          lastDay={data.plLastDay}
+          onChange={(view, offset) => {
+            setPeriod({ view, offset });
+            setSelected(null);
+          }}
+        />
+        <ul className="flex flex-wrap gap-2 text-[11px]">
+          {totals.map((t) => (
+            <li key={t.label} className={`px-2.5 py-1 rounded-full font-bold ${t.cls}`}>
+              {t.label} {t.n}
+            </li>
           ))}
-        </div>
-        <div className="space-y-5">
-          {weeks.map((w) => {
-            const count = weekWo(w);
-            return (
-              <div key={w}>
-                <div className="flex items-center justify-between mb-1.5 rounded-lg bg-slate-100 dark:bg-raised px-3 py-1.5">
-                  <span className="text-[11px] uppercase tracking-wide font-bold text-slate-700 dark:text-slate-200">Week of {dayLabel(w)}</span>
-                  <span className={`text-[11px] font-semibold ${count === 0 && weekEnd(w) >= data.today ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}`}>
-                    {count === 0 ? (weekEnd(w) >= data.today ? 'No WO yet: pick a day' : 'No WO') : `WO: ${count} this week`}
-                  </span>
-                </div>
-                <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
-                  {WEEKDAYS.map((_, i) => {
-                    const day = addDays(w, i);
-                    return <DayCell key={day} day={day} info={dayInfo.get(day)} entry={entryOn(day)} today={data.today} selected={selected === day} onSelect={() => setSelected(day)} />;
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-600 dark:text-slate-300">
-          <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-emerald-200 dark:bg-emerald-500/30" /> Weekly off</span>
-          <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-amber-200 dark:bg-amber-500/30" /> Waiting for TL</span>
-          <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-indigo-200 dark:bg-indigo-500/30" /> Planned leave</span>
-          <span className="inline-flex items-center gap-1.5"><span className="w-3 h-3 rounded bg-rose-100 border border-rose-300 dark:bg-rose-500/10 dark:border-rose-500/40" /> Team full</span>
-        </div>
-        {!readOnly && (
-          <div className="mt-5 pt-4 border-t border-slate-200 dark:border-line flex flex-wrap items-center gap-2 text-xs">
-            <label htmlFor="roster-jump" className="font-semibold text-slate-600 dark:text-slate-300">
-              Planned leave further ahead:
-            </label>
-            <input
-              id="roster-jump"
-              type="date"
-              min={data.firstDay}
-              max={data.plLastDay}
-              value={selected && selected > data.woLastDay ? selected : ''}
-              onChange={(e) => e.target.value && setSelected(e.target.value)}
-              className="border border-slate-300 dark:border-line bg-white dark:bg-panel text-slate-800 dark:text-fg rounded-lg px-2 py-1 text-xs"
-            />
-            <span className="text-slate-500 dark:text-slate-400">(up to {dayLabel(data.plLastDay)})</span>
-          </div>
+          <li className="px-2.5 py-1 rounded-full font-bold bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">Full = team limit reached</li>
+        </ul>
+        <MonthGrid period={shown} today={data.today} days={dayInfo} entryOn={entryOn} selected={selected} onSelect={setSelected} />
+        {weeksWithoutWo.length > 0 && (
+          <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+            No weekly off yet for the week{weeksWithoutWo.length > 1 ? 's' : ''} of {weeksWithoutWo.map((w) => dayLabel(w)).join(', ')}.
+          </p>
         )}
       </div>
 
@@ -455,47 +440,5 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
       </div>
       </div>
     </div>
-  );
-}
-
-const cellTint = (e: Pick<RosterEntryDTO, 'status' | 'kind'>) =>
-  e.status === 'pending'
-    ? 'bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200'
-    : e.status === 'approved'
-    ? e.kind === 'PL'
-      ? 'bg-indigo-100 text-indigo-900 dark:bg-indigo-500/20 dark:text-indigo-200'
-      : 'bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200'
-    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400';
-const monthName = (day: string) => new Date(day + 'T00:00:00Z').toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' });
-
-function DayCell({ day, info, entry, today, selected, onSelect }: { day: string; info?: RosterDayInfo; entry?: RosterEntryDTO; today: string; selected: boolean; onSelect: () => void }) {
-  const past = day < today;
-  const d = Number(day.slice(8));
-  return (
-    <button
-      type="button"
-      disabled={past || !info}
-      onClick={onSelect}
-      aria-label={`${dayLabel(day)}${entry ? `, ${statusText(entry)}` : ''}`}
-      aria-pressed={selected}
-      className={`min-h-[68px] sm:min-h-[84px] rounded-xl border p-2 text-left flex flex-col justify-between transition ${
-        selected ? 'border-accent ring-2 ring-accent/60' : entry ? 'border-transparent' : 'border-slate-200 dark:border-line'
-      } ${entry ? cellTint(entry) : info?.weekend ? 'bg-amber-50/60 dark:bg-amber-500/5' : !past && info && !info.weekend && info.left === 0 ? 'bg-rose-50 dark:bg-rose-500/10' : 'bg-white dark:bg-panel'} ${past ? 'opacity-40 cursor-default' : 'hover:shadow-sm hover:border-slate-400 dark:hover:border-slate-500'} ${day === today ? 'ring-1 ring-slate-400 dark:ring-slate-500' : ''}`}
-    >
-      <span className="flex items-center justify-between">
-        <span className="text-sm font-bold font-mono text-slate-900 dark:text-fg">
-          {d}
-          {(d === 1 || day === today) && <span className="ml-1 text-[9px] font-semibold uppercase text-slate-500 dark:text-slate-400">{d === 1 ? monthName(day) : 'today'}</span>}
-        </span>
-        {info?.locked && !past && <Lock className="w-3 h-3 text-slate-400" aria-hidden />}
-      </span>
-      {entry ? (
-        <span className="text-[11px] font-extrabold leading-tight">{entry.status === 'pending' ? `${entry.kind} · waiting` : entry.kind}</span>
-      ) : info && !past ? (
-        <span className={`text-[10px] leading-tight ${info.weekend ? 'text-slate-400 dark:text-slate-500' : info.left === 0 ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-slate-500 dark:text-slate-400'}`}>
-          {info.weekend ? 'TL OK' : info.left === 0 ? 'Full' : `${info.left} left`}
-        </span>
-      ) : null}
-    </button>
   );
 }

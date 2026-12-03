@@ -1,7 +1,8 @@
 import { PushToggle } from './PushToggle';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Download, History, Users } from 'lucide-react';
-import { RosterDayInfo, RosterEntryDTO, RosterSwapDTO, RosterTeamResponse, dayLabel, defaultWeekdayLimit, isWeekend } from '../shared/roster';
+import { ROSTER_RULES, RosterDayInfo, RosterEntryDTO, RosterSwapDTO, RosterTeamResponse, RosterView, addDays, dayLabel, defaultWeekdayLimit, isWeekend, istDay, periodOf } from '../shared/roster';
+import { PeriodBar } from './RosterCalendar';
 import { RosterApiError, newRequestId, rosterApi } from '../utils/rosterApi';
 import { CARD } from './MetricTile';
 import { CHIP, chipClass, statusText } from './RosterTab';
@@ -49,6 +50,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
   const [rejectingSwap, setRejectingSwap] = useState<string | null>(null);
   const [error, setError] = useState<RosterApiError | null>(null);
   const [teamKey, setTeamKey] = useState('');
+  const [period, setPeriod] = useState<{ view: RosterView; offset: number }>({ view: 'cycle', offset: 0 });
   const [cell, setCell] = useState<{ email: string; day: string } | null>(null);
   const [limitDay, setLimitDay] = useState<string | null>(null);
   const [limitValue, setLimitValue] = useState('');
@@ -63,7 +65,8 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
 
   const load = useCallback(async () => {
     try {
-      const t = await rosterApi<TeamData>(getIdToken, 'GET', `/api/roster/team${teamKey ? `?team=${encodeURIComponent(teamKey)}` : ''}`);
+      const { from, to } = periodOf(period.view, istDay(Date.now()), period.offset);
+      const t = await rosterApi<TeamData>(getIdToken, 'GET', `/api/roster/team?from=${from}&to=${to}${teamKey ? `&team=${encodeURIComponent(teamKey)}` : ''}`);
       setTeam(t);
       setAllDaysValue(t.allDaysLimit === null ? '' : String(t.allDaysLimit));
       if (!teamKey) setTeamKey(t.teamKey);
@@ -73,7 +76,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
     } catch (err: any) {
       setError(err instanceof RosterApiError ? err : new RosterApiError(0, err?.message || 'Could not load the roster.'));
     }
-  }, [getIdToken, teamKey]);
+  }, [getIdToken, teamKey, period]);
 
   useEffect(() => {
     load();
@@ -302,6 +305,20 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
           </div>
         )}
 
+        <div className="mb-3">
+          <PeriodBar
+            view={period.view}
+            offset={period.offset}
+            today={team.today}
+            lastDay={addDays(team.today, ROSTER_RULES.plDaysAhead)}
+            onChange={(view, offset) => {
+              setPeriod({ view, offset });
+              setCell(null);
+              setLimitDay(null);
+            }}
+          />
+        </div>
+
         <div className="overflow-x-auto">
           <table className="text-xs border-collapse min-w-full">
             <thead>
@@ -310,17 +327,17 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                 {days.map((d) => {
                   const dow = (new Date(d.day + 'T00:00:00Z').getUTCDay() + 6) % 7;
                   return (
-                    <th key={d.day} className={`px-1 py-1 text-center font-semibold min-w-[3.25rem] ${d.weekend ? 'bg-slate-50 dark:bg-raised' : ''} ${d.day === team.today ? 'border-b-2 border-accent' : ''}`}>
+                    <th key={d.day} className={`px-0 py-1 text-center font-semibold min-w-[1.9rem] ${d.weekend ? 'bg-slate-50 dark:bg-raised' : ''} ${d.day === team.today ? 'border-b-2 border-accent' : ''}`}>
                       <button
                         type="button"
                         onClick={() => { setLimitDay(d.day); setLimitValue(d.limit === null ? '' : String(d.limit)); setCell(null); }}
-                        className="w-full hover:bg-slate-100 dark:hover:bg-hover rounded px-1 py-0.5"
+                        className="w-full hover:bg-slate-100 dark:hover:bg-hover rounded py-0.5"
                         title={`Set the limit for ${dayLabel(d.day)}`}
                       >
-                        <span className="block text-[10px] uppercase text-slate-500 dark:text-slate-400">{WEEKDAYS[dow]}</span>
+                        <span className="block text-[9px] uppercase text-slate-500 dark:text-slate-400">{WEEKDAYS[dow].slice(0, 2)}</span>
                         <span className="block font-mono text-slate-900 dark:text-fg">{Number(d.day.slice(8))}</span>
                         <span className={`block text-[10px] ${d.overBooked ? 'text-rose-600 dark:text-rose-400 font-bold' : d.limit !== null && d.used >= d.limit ? 'text-amber-700 dark:text-amber-300 font-bold' : 'text-slate-500 dark:text-slate-400'}`}>
-                          {d.limit === null ? `${d.used} off` : `${d.used}/${d.limit}`}
+                          {d.limit === null ? d.used : `${d.used}/${d.limit}`}
                         </span>
                       </button>
                     </th>
@@ -337,7 +354,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                     const selected = cell?.email === a.email && cell.day === d.day;
                     const past = d.day < team.today;
                     return (
-                      <td key={d.day} className={`p-0.5 text-center ${d.weekend ? 'bg-slate-50 dark:bg-raised' : ''}`}>
+                      <td key={d.day} className={`p-px text-center ${d.weekend ? 'bg-slate-50 dark:bg-raised' : ''}`}>
                         <button
                           type="button"
                           disabled={past}
@@ -345,7 +362,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                           aria-label={`${a.name}, ${dayLabel(d.day)}${e ? `, ${statusText(e)}` : ''}`}
                           className={`w-full h-7 rounded text-[10px] font-bold ${selected ? 'ring-1 ring-accent' : ''} ${past ? 'opacity-40' : 'hover:bg-slate-100 dark:hover:bg-hover'}`}
                         >
-                          {e ? <span className={`inline-block px-1 rounded ${chipClass(e)}`}>{e.status === 'pending' ? `${e.kind}?` : e.kind}</span> : ''}
+                          {e ? <span className={`inline-block px-0.5 rounded ${chipClass(e)}`}>{e.status === 'pending' ? `${e.kind}?` : e.kind}</span> : ''}
                         </button>
                       </td>
                     );
@@ -355,7 +372,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400">WO = weekly off, PL = planned leave, ? = waiting for you. The number under a date is how many are off against the limit.</p>
+        <p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400">WO = weekly off, PL = planned leave, ? = waiting for you. Under each date: how many are off, against the limit when there is one.</p>
 
         {cell && selAgent && selInfo && (
           <div className="mt-4 rounded-lg border border-slate-200 dark:border-line p-3 space-y-3">

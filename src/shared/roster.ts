@@ -6,7 +6,8 @@
  *  - All dates are IST calendar dates. A week runs Monday to Sunday.
  *  - Mon-Fri: an agent's first WO of the week is confirmed at once when the day is under the team's limit.
  *  - Sat/Sun WOs, a 2nd or later WO in a week, and every PL need the TL's approval.
- *  - WOs: this week plus the next 2 weeks. PL: up to 60 days ahead.
+ *  - WOs: to the end of this month and of this pay cycle (25th to 24th), and always at least the next 2 weeks.
+ *    PL: up to 60 days ahead. An agent may cancel at most 3 times a week; booking is not counted.
  *  - Limit = how many agents of a team may be inactive (WO + PL) on a day. Default on weekdays: team size / 5, rounded up.
  *  - Cut-off: agents until D-1 18:00, TLs until D 00:00, managers and the Super Admin any time (not for past days).
  */
@@ -19,12 +20,14 @@ export type RosterSource = 'self' | 'tl' | 'manager' | 'swap';
 export const ROSTER_RULES = {
   /** Agents may change a day until this hour (IST) of the day before. */
   agentCutoffHour: 18,
-  /** WOs: the current week plus this many more weeks. */
+  /** WOs: at least the current week plus this many more weeks. */
   woWeeksAhead: 2,
+  /** A pay cycle runs from this day of one month to the day before it in the next. */
+  payCycleStartDay: 25,
   /** PL: this many days from today. */
   plDaysAhead: 60,
-  /** An agent may book or cancel at most this many times in a week. */
-  maxChangesPerWeek: 3,
+  /** An agent may cancel at most this many times in a week (planning new days is not limited). */
+  maxCancelsPerWeek: 3,
   /** Weekdays a WO may be taken on (Monday to Friday), used for the default limit. */
   weekdaysPerWeek: 5,
 };
@@ -72,9 +75,56 @@ export function dayLabel(day: string): string {
 
 // ------------------------------------------------------------------ windows and cut-offs
 
-/** The last day that may be booked: the Sunday two weeks after this week for WOs, 60 days out for PL. */
+// ------------------------------------------------------------------ periods (pay cycle and calendar month)
+
+export type RosterView = 'cycle' | 'month';
+
+export interface RosterPeriod {
+  from: string;
+  to: string;
+  /** "25 Nov – 24 Dec 2026" or "December 2026" */
+  label: string;
+}
+
+const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** The first of the month, `n` months away from the month `day` is in. */
+function monthFirst(day: string, n = 0): string {
+  const [y, m] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 10);
+}
+
+/** The pay cycle (25th to the 24th) or the calendar month that contains `day`, moved `offset` periods. */
+export function periodOf(view: RosterView, day: string, offset = 0): RosterPeriod {
+  if (view === 'month') {
+    const from = monthFirst(day, offset);
+    const to = addDays(monthFirst(from, 1), -1);
+    const [y, m] = from.split('-').map(Number);
+    return { from, to, label: `${LONG_MONTHS[m - 1]} ${y}` };
+  }
+  const start = ROSTER_RULES.payCycleStartDay;
+  const startMonth = monthFirst(day, (Number(day.slice(8)) >= start ? 0 : -1) + offset);
+  const from = addDays(startMonth, start - 1);
+  const to = addDays(monthFirst(startMonth, 1), start - 2);
+  const part = (d: string) => `${Number(d.slice(8))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`;
+  const fromYear = from.slice(0, 4) === to.slice(0, 4) ? '' : ` ${from.slice(0, 4)}`;
+  return { from, to, label: `${part(from)}${fromYear} – ${part(to)} ${to.slice(0, 4)}` };
+}
+
+/** The earliest day the screens show: the start of the previous month or pay cycle, whichever is earlier. */
+export function historyStart(today: string): string {
+  const month = periodOf('month', today, -1).from;
+  const cycle = periodOf('cycle', today, -1).from;
+  return month < cycle ? month : cycle;
+}
+
+/**
+ * The last day that may be booked. PL: 60 days out. WO: the end of this month or of this pay cycle, whichever is
+ * later, and never less than the Sunday two weeks after this week.
+ */
 export function lastBookableDay(kind: RosterKind, today: string): string {
-  return kind === 'PL' ? addDays(today, ROSTER_RULES.plDaysAhead) : addDays(weekEnd(today), ROSTER_RULES.woWeeksAhead * 7);
+  if (kind === 'PL') return addDays(today, ROSTER_RULES.plDaysAhead);
+  return [addDays(weekEnd(today), ROSTER_RULES.woWeeksAhead * 7), periodOf('month', today).to, periodOf('cycle', today).to].sort()[2];
 }
 
 /** The moment after which a role may no longer change the given day (Infinity: never, for managers and the owner). */
@@ -219,7 +269,7 @@ export interface RosterMeResponse {
   days: RosterDayInfo[];
   /** WOs (pending or approved) per week start, for the weeks in view */
   weeks: Array<{ weekStart: string; woCount: number }>;
-  changesThisWeek: number;
+  cancelsThisWeek: number;
   unread: number;
 }
 

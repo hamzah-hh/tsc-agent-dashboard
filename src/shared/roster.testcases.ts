@@ -10,6 +10,7 @@ import {
   firstChangeableDay,
   istDay,
   lastBookableDay,
+  periodOf,
   sameWeek,
   swapEligible,
   swapExpiryMs,
@@ -28,6 +29,22 @@ const same = (actual: string, expected: string) => ({ passed: actual === expecte
  * 2026-11-18 is a Wednesday; 2026-11-21/22 are Saturday/Sunday.
  */
 export const rosterTestCases: TestCaseDefinition[] = [
+  {
+    id: 120,
+    description: 'Pay cycle runs 25th to 24th (the 24th is still the old one, also across a year end); calendar month is the 1st to the last day',
+    run: () => {
+      const p = (view: 'cycle' | 'month', day: string, offset = 0) => `${periodOf(view, day, offset).from}..${periodOf(view, day, offset).to}`;
+      return same(
+        [p('cycle', '2026-12-03'), p('cycle', '2026-12-24'), p('cycle', '2026-12-25'), p('cycle', '2027-01-10', -1), p('month', '2027-02-10'), p('month', '2026-12-03', 1), periodOf('cycle', '2026-12-25').label].join(' | '),
+        '2026-11-25..2026-12-24 | 2026-11-25..2026-12-24 | 2026-12-25..2027-01-24 | 2026-11-25..2026-12-24 | 2027-02-01..2027-02-28 | 2027-01-01..2027-01-31 | 25 Dec 2026 – 24 Jan 2027'
+      );
+    },
+  },
+  {
+    id: 121,
+    description: 'WOs can be set for the whole month and pay cycle: to 31 Dec on 3 Dec, to 24 Jan on 25 Dec, never less than two weeks ahead',
+    run: () => same(['2026-12-03', '2026-12-25', '2026-11-26', '2027-02-24'].map((d) => lastBookableDay('WO', d)).join(' '), '2026-12-31 2027-01-24 2026-12-24 2027-03-14'),
+  },
   {
     id: 101,
     description: 'IST dates: 23:30 UTC on 17 Nov is already 18 Nov in India; weeks run Monday to Sunday',

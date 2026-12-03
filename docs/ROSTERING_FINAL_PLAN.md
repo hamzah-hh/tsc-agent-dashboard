@@ -15,7 +15,7 @@ This document **replaces the open questions** of `docs/ROSTERING_PLAN.md` with t
 | 2 | Sat / Sun WO | **Always needs TL approval.** The agent may always send the request; the limit is not enforced at request time. The TL decides. Approving above a limit the TL set for that date needs an override with a reason |
 | 3 | A 2nd (or later) WO in the same week | **Needs TL approval.** No hard weekly maximum (the TL decides each one). A setting can add a maximum later |
 | 4 | PL (planned leave) | **Needs TL approval on any date.** Plan only: the app keeps no leave balance, HR or payroll stays the official record |
-| 5 | WO booking window | Current week plus the next 2 weeks |
+| 5 | WO booking window | To the end of the current month and pay cycle (25th to 24th), never less than 2 weeks ahead (changed 2026-12-03) |
 | 6 | PL booking window | **Up to 60 days ahead** |
 | 7 | Limit (inactive agents = WO + PL) | **Per team**, one number per TL's team (a TL controls one team). Set for all days, or for a particular date |
 | 8 | Default weekday limit | If the TL has set none: **team size / 5, rounded up** (a team of 17 gets 4 a day). No default for Sat / Sun: there the TL decides each request |
@@ -39,7 +39,7 @@ This document **replaces the open questions** of `docs/ROSTERING_PLAN.md` with t
 - R5. PL on any date: **pending**. On a weekday it is refused when the day is full (R2); on a weekend the TL decides (as R3).
 - R6. Pending entries **hold a slot** on weekdays, so two agents cannot both take the last one. A rejected, cancelled or expired entry frees it.
 - R7. An agent holds at most one active entry per date.
-- R8. WOs only in the window "today's week plus 2 weeks"; PL up to 60 days ahead. Never in the past.
+- R8. WOs only up to the end of the current month and pay cycle (at least 2 weeks ahead); PL up to 60 days ahead. Never in the past.
 - R9. An agent changes or cancels an entry only before the cut-off (D-1 18:00). After that, ask the TL.
 - R10. When the TL approves an entry, the limit is checked again. If it would exceed the limit, the TL must tick "override" and give a reason (audited). Weekend approvals follow the same rule only when the TL has set a limit for that date.
 - R11. **Lowering a limit never cancels anything.** The day shows "Over limit: 5 off, limit 4"; new weekday bookings are refused; the TL revokes whom they choose.
@@ -71,7 +71,7 @@ This document **replaces the open questions** of `docs/ROSTERING_PLAN.md` with t
 3. PL is **not** subject to the limit on weekends at request time (the TL decides), but it is on weekdays, as the owner's rule 2 says.
 4. The limit for the 60-day PL window uses the same all-days limit and default as nearer dates; TLs can set date limits as far ahead as they like.
 5. Pending requests older than the cut-off for their date become `expired` automatically (in the app first; the reminder and escalation mails come in Phase 4).
-6. Churn limit: an agent can change (book or cancel) at most **3 times a week**, and have at most 1 open swap request.
+6. Churn limit: an agent can cancel at most **3 times a week** (booking is not counted, so a whole month can be planned; changed 2026-12-03), and have at most 1 open swap request.
 7. No fixed "booking opens at" time in the first version (the TL's limits are the control). It can be added if first-come-first-served causes disputes.
 8. If an agent leaves or is excluded, their future entries are cancelled by a daily job.
 9. The roster does not depend on the incentive cycle: membership comes from the active agent list, plus the previous cycle's for 14 days after a cycle change.
