@@ -255,6 +255,8 @@ export interface RosterStatusResponse {
 }
 
 export interface RosterMeResponse {
+  /** swaps are agreed with the colleague's authenticator code (otherwise: request, accept, TL approval) */
+  swapByCode: boolean;
   today: string;
   /** first day the agent may still change, last day for WOs, last day for PL */
   firstDay: string;
@@ -373,4 +375,19 @@ export interface SwapCandidateDTO {
   agentEmail: string;
   agentName: string;
   day: string;
+}
+
+/** GET /api/roster/totp: an agent sees their own setup; a TL or manager sees which of their agents have one. */
+export interface RosterTotpResponse {
+  available: boolean;
+  enrolled?: boolean;
+  agents?: Array<{ email: string; name: string }>;
+}
+
+/** One possible swap: my weekly off against a colleague's. */
+export interface SwapOptionDTO extends SwapCandidateDTO {
+  myEntryId: string;
+  myDay: string;
+  /** the colleague has set up their authenticator code */
+  ready: boolean;
 }

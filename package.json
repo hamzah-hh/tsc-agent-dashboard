@@ -14,6 +14,7 @@
     "test": "tsx src/shared/run-tests.ts",
     "test:server": "tsx tests/run-all.ts",
     "push:keys": "node scripts/push-keys.cjs",
+    "totp:key": "node scripts/totp-key.cjs",
     "db:migrate": "tsx scripts/migrate.ts"
   },
   "dependencies": {

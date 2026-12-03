@@ -3,7 +3,7 @@ import express2 from "express";
 
 // server-routes.ts
 import express from "express";
-import crypto3 from "crypto";
+import crypto5 from "crypto";
 
 // server-firebase-admin.ts
 import { applicationDefault, cert, deleteApp, getApps, initializeApp } from "firebase-admin/app";
@@ -4790,6 +4790,92 @@ function swapExpiryMs(dayA, dayB, nowMs) {
   return Math.min(cutoffMs(dayA, "agent"), cutoffMs(dayB, "agent"), nowMs + ROSTER_SWAP.expiryHours * 36e5);
 }
 
+// server-roster.ts
+import crypto4 from "crypto";
+
+// server-totp.ts
+import crypto3 from "crypto";
+var TOTP_STEP_SECONDS = 30;
+var TOTP_MAX_FAILURES = 5;
+var TOTP_LOCK_MINUTES = 15;
+var BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function base32Encode(buf) {
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const byte of buf) {
+    value = value << 8 | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32[value >>> bits - 5 & 31];
+      bits -= 5;
+    }
+    value &= (1 << bits) - 1;
+  }
+  if (bits > 0) out += BASE32[value << 5 - bits & 31];
+  return out;
+}
+function base32Decode(text2) {
+  let bits = 0;
+  let value = 0;
+  const out = [];
+  for (const ch of text2.toUpperCase().replace(/[\s=]/g, "")) {
+    const n = BASE32.indexOf(ch);
+    if (n < 0) throw new Error("not base32");
+    value = value << 5 | n;
+    bits += 5;
+    if (bits >= 8) {
+      out.push(value >>> bits - 8 & 255);
+      bits -= 8;
+    }
+    value &= (1 << bits) - 1;
+  }
+  return Buffer.from(out);
+}
+var totpStep = (ms) => Math.floor(ms / 1e3 / TOTP_STEP_SECONDS);
+function totpCode(secret, step) {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const mac = crypto3.createHmac("sha1", base32Decode(secret)).update(counter).digest();
+  const offset = mac[mac.length - 1] & 15;
+  return String((mac.readUInt32BE(offset) & 2147483647) % 1e6).padStart(6, "0");
+}
+function matchTotp(secret, code, ms) {
+  if (!/^\d{6}$/.test(code)) return null;
+  const now = totpStep(ms);
+  for (const step of [now, now - 1, now + 1]) {
+    if (crypto3.timingSafeEqual(Buffer.from(totpCode(secret, step)), Buffer.from(code))) return step;
+  }
+  return null;
+}
+var newTotpSecret = () => base32Encode(crypto3.randomBytes(20));
+function otpauthUrl(secret, account, issuer = "TSC Roster") {
+  return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=${TOTP_STEP_SECONDS}`;
+}
+var encKey = () => {
+  const raw = (process.env.TOTP_ENC_KEY || "").trim();
+  return raw.length >= 32 ? crypto3.createHash("sha256").update(raw).digest() : null;
+};
+var totpConfigured = () => encKey() !== null;
+function encryptSecret(secret, owner) {
+  const iv = crypto3.randomBytes(12);
+  const cipher = crypto3.createCipheriv("aes-256-gcm", encKey(), iv);
+  cipher.setAAD(Buffer.from(owner));
+  const body = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
+  return [iv, cipher.getAuthTag(), body].map((b) => b.toString("base64")).join(".");
+}
+function decryptSecret(stored, owner) {
+  try {
+    const [iv, tag, body] = stored.split(".").map((p) => Buffer.from(p, "base64"));
+    const decipher = crypto3.createDecipheriv("aes-256-gcm", encKey(), iv, { authTagLength: 16 });
+    decipher.setAAD(Buffer.from(owner));
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8");
+  } catch (_err) {
+    return null;
+  }
+}
+
 // server-push.ts
 import * as webpush from "web-push";
 var senderOverride = null;
@@ -5160,6 +5246,7 @@ function registerRosterRoutes(api, ctx) {
         weeks.push({ weekStart: w, woCount: entries.filter((e) => e.kind === "WO" && (e.status === "pending" || e.status === "approved") && e.day >= w && e.day <= weekEnd(w)).length });
       }
       const body = {
+        swapByCode: await totpReady(db),
         today,
         firstDay: firstChangeableDay(viewerRole, nowMs),
         woLastDay: woLast,
@@ -5690,6 +5777,188 @@ function registerRosterRoutes(api, ctx) {
       { text: `INSERT INTO app_notification (recipient, kind, title, body) SELECT partner_email, $2::text, $3::text, $4::text FROM roster_swap WHERE id = $1::uuid`, params: [swapId, kind, title, body] }
     ]);
   }
+  async function totpReady(db) {
+    if (!totpConfigured()) return false;
+    const rows = await db.query(`SELECT to_regclass('roster_totp') IS NOT NULL AS ok`);
+    return Boolean(rows[0]?.ok);
+  }
+  async function enrolledAmong(db, emails) {
+    if (!emails.length) return /* @__PURE__ */ new Set();
+    const rows = await db.query(`SELECT agent_email FROM roster_totp WHERE agent_email = ANY($1::text[]) AND confirmed_at IS NOT NULL`, [emails]);
+    return new Set(rows.map((r) => r.agent_email));
+  }
+  async function useCode(db, email, code, nowMs, whose, confirming = false) {
+    const row = (await db.query(`SELECT secret_enc, confirmed_at FROM roster_totp WHERE agent_email = $1::text`, [email]))[0];
+    if (!row || !confirming && !row.confirmed_at) throw new RosterError(409, "NO_CODE", `${whose} not set up an authenticator code yet.`);
+    const secret = decryptSecret(row.secret_enc, email);
+    if (!secret) throw new RosterError(409, "NO_CODE", "The saved code can no longer be read. Ask your TL to reset it, then set it up again.");
+    const attempt = await db.query(
+      `UPDATE roster_totp SET failed_count = CASE WHEN failed_count + 1 >= $2::int THEN 0 ELSE failed_count + 1 END,
+              locked_until = CASE WHEN failed_count + 1 >= $2::int THEN $3::timestamptz ELSE NULL END, updated_at = now()
+       WHERE agent_email = $1::text AND (locked_until IS NULL OR locked_until <= $4::timestamptz) RETURNING agent_email`,
+      [email, TOTP_MAX_FAILURES, iso(nowMs + TOTP_LOCK_MINUTES * 6e4), iso(nowMs)]
+    );
+    if (!attempt.length) throw new RosterError(429, "CODE_LOCKED", `Too many wrong codes. Try again in ${TOTP_LOCK_MINUTES} minutes.`);
+    const step = matchTotp(secret, code, nowMs);
+    if (step === null) throw new RosterError(400, "BAD_CODE", "That code is not right. Use the 6 digits showing in the authenticator app now.");
+    const used = await db.query(
+      `UPDATE roster_totp SET last_step = $2::bigint, failed_count = 0, locked_until = NULL, confirmed_at = COALESCE(confirmed_at, now()), updated_at = now()
+       WHERE agent_email = $1::text AND last_step < $2::bigint RETURNING agent_email`,
+      [email, step]
+    );
+    if (!used.length) throw new RosterError(409, "CODE_USED", "That code was already used. Wait for the next one.");
+  }
+  const requireTotp = async (db) => {
+    if (!await totpReady(db)) throw new RosterError(404, "TOTP_OFF", "Authenticator codes are not switched on.");
+  };
+  api.get(
+    "/api/roster/totp",
+    route(async (req, res) => {
+      const actor = await actorOrRefuse(req);
+      const db = needDb();
+      if (!await totpReady(db)) return res.json({ available: false });
+      if (actor.role === "agent") {
+        const me = myEmail(actor);
+        return res.json({ available: true, enrolled: (await enrolledAmong(db, [me])).has(me) });
+      }
+      const have = await enrolledAmong(db, actor.members.map((m) => norm2(m.officialEmail)));
+      const agents = actor.members.filter((m) => have.has(norm2(m.officialEmail))).map((m) => ({ email: norm2(m.officialEmail), name: m.name }));
+      return res.json({ available: true, agents });
+    })
+  );
+  api.post(
+    "/api/roster/totp/setup",
+    route(async (req, res) => {
+      const actor = await actorOrRefuse(req);
+      if (actor.role !== "agent" || !actor.agent) throw new RosterError(403, "FORBIDDEN", "Only an agent can set up their own code.");
+      const db = needDb();
+      await requireTotp(db);
+      const me = myEmail(actor);
+      const secret = newTotpSecret();
+      const rows = await db.query(
+        `INSERT INTO roster_totp (agent_email, secret_enc) VALUES ($1::text, $2::text)
+         ON CONFLICT (agent_email) DO UPDATE SET secret_enc = EXCLUDED.secret_enc, last_step = 0, updated_at = now() WHERE roster_totp.confirmed_at IS NULL
+         RETURNING agent_email`,
+        [me, encryptSecret(secret, me)]
+      );
+      if (!rows.length) throw new RosterError(409, "ALREADY_SET_UP", "Your code is already set up. If you changed phones, ask your TL to reset it.");
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({ secret, url: otpauthUrl(secret, actor.agent.name) });
+    })
+  );
+  api.post(
+    "/api/roster/totp/confirm",
+    route(async (req, res) => {
+      const actor = await actorOrRefuse(req);
+      if (actor.role !== "agent" || !actor.agent) throw new RosterError(403, "FORBIDDEN", "Only an agent can set up their own code.");
+      const db = needDb();
+      await requireTotp(db);
+      const me = myEmail(actor);
+      await useCode(db, me, String(req.body?.code ?? "").replace(/\s/g, ""), clock(), "You have", true);
+      await db.query(`INSERT INTO roster_audit (actor, actor_role, action, agent_email, team_key) VALUES ($1::text, 'agent', 'totp_setup', $2::text, $3::text)`, [actor.login, me, teamKeyOf(actor.agent)]);
+      return res.json({ ok: true });
+    })
+  );
+  api.post(
+    "/api/roster/totp/reset",
+    route(async (req, res) => {
+      const actor = await actorOrRefuse(req);
+      if (!isStaff(actor)) throw new RosterError(403, "FORBIDDEN", "Only a TL or manager can reset a code.");
+      const db = needDb();
+      await requireTotp(db);
+      const wanted = norm2(String(req.body?.agentEmail ?? ""));
+      const agent = actor.members.find((m) => norm2(m.officialEmail) === wanted);
+      if (!agent) throw new RosterError(404, "NOT_FOUND", "Agent not found.");
+      const key = teamKeyOf(agent);
+      await db.batch([
+        { text: `DELETE FROM roster_totp WHERE agent_email = $1::text`, params: [wanted] },
+        { text: `INSERT INTO roster_audit (actor, actor_role, action, agent_email, team_key) VALUES ($1::text, $2::text, 'totp_reset', $3::text, $4::text)`, params: [actor.login, actor.role, wanted, key] },
+        { text: `INSERT INTO app_notification (recipient, kind, title, body) VALUES ($1::text, 'totp_reset', 'Your swap code was reset', $2::text)`, params: [wanted, `${actor.name} reset it. Open Roster to set it up again.`] }
+      ]);
+      return res.json({ ok: true });
+    })
+  );
+  async function candidatesFor(db, actor, mine, nowMs) {
+    const me = actor.agent;
+    const key = teamKeyOf(me);
+    const test = isTestAgent(me);
+    const ws = weekStart(mine.day);
+    const we = weekEnd(mine.day);
+    const [rows, busy] = await Promise.all([
+      db.query(
+        `SELECT ${ENTRY_COLS} FROM roster_entry e
+         WHERE e.kind = 'WO' AND e.status = 'approved' AND e.team_key = $1::text AND e.is_test = $2::boolean AND e.agent_email <> $3::text
+           AND e.day BETWEEN $4::date AND $5::date AND e.day <> $6::date
+           AND NOT EXISTS (SELECT 1 FROM roster_swap s WHERE s.status IN ('awaiting_partner','awaiting_tl') AND (s.requester_entry = e.id OR s.partner_entry = e.id))
+         ORDER BY e.day, e.agent_email`,
+        [key, test, myEmail(actor), ws, we, mine.day]
+      ),
+      db.query(`SELECT agent_email, day::text AS day FROM roster_entry WHERE team_key = $1::text AND is_test = $2::boolean AND status IN ('pending','approved') AND day BETWEEN $3::date AND $4::date`, [key, test, ws, we])
+    ]);
+    const taken = new Set(busy.map((b) => `${b.agent_email}|${b.day}`));
+    const name = nameOf(actor);
+    const candidates = [];
+    for (const r of rows) {
+      const other = actor.everyone.find((a) => norm2(a.officialEmail) === r.agent_email);
+      if (!other || !swapEligible(me, other)) continue;
+      if (!canChangeDay(r.day, "agent", nowMs)) continue;
+      if (taken.has(`${r.agent_email}|${mine.day}`) || taken.has(`${myEmail(actor)}|${r.day}`)) continue;
+      candidates.push({ entryId: r.id, agentEmail: r.agent_email, agentName: name(r.agent_email), day: r.day });
+    }
+    return candidates;
+  }
+  function tradeStmts(swapId, actor, note) {
+    const entryCols = `agent_email, day, kind, status, needs_approval, team_key, agent_type, location, source, swap_id, created_by, request_id, is_test, decided_by, decided_at`;
+    const create = (who, day, suffix) => ({
+      text: `INSERT INTO roster_entry (${entryCols})
+             SELECT s.${who}_email, s.${day}, 'WO', 'approved', false, s.team_key, s.agent_type, s.location, 'swap', s.id, $2::text, 'swap-' || s.id::text || '-${suffix}', s.is_test, $2::text, now()
+             FROM roster_swap s WHERE s.id = $1::uuid AND s.status = 'applied' AND s.updated_at = now()`,
+      params: [swapId, actor.login]
+    });
+    return [
+      {
+        text: `UPDATE roster_entry SET status = 'cancelled', swap_id = $1::uuid, decided_by = $2::text, decided_at = now(), decision_note = 'Swapped', updated_at = now()
+               WHERE id IN (SELECT requester_entry FROM roster_swap WHERE id = $1::uuid AND status = 'applied' AND updated_at = now()
+                            UNION SELECT partner_entry FROM roster_swap WHERE id = $1::uuid AND status = 'applied' AND updated_at = now())`,
+        params: [swapId, actor.login]
+      },
+      create("requester", "partner_day", "r"),
+      create("partner", "requester_day", "p"),
+      {
+        text: `INSERT INTO roster_audit (actor, actor_role, action, entry_id, agent_email, team_key, day, detail, note)
+               SELECT $2::text, $3::text, 'swap_apply', requester_entry, requester_email, team_key, requester_day,
+                      jsonb_build_object('swapId', id::text, 'partner', partner_email, 'partnerDay', partner_day::text), $4::text
+               FROM roster_swap WHERE id = $1::uuid AND status = 'applied' AND updated_at = now()`,
+        params: [swapId, actor.login, actor.role, note]
+      }
+    ];
+  }
+  function checkSwapPair(actor, mine, theirs, nowMs) {
+    if (!mine || norm2(mine.agent_email) !== myEmail(actor)) throw new RosterError(404, "NOT_FOUND", "Your weekly off was not found.");
+    if (!theirs || theirs.agent_email === mine.agent_email) throw new RosterError(404, "NOT_FOUND", "That colleague's weekly off was not found.");
+    for (const e of [mine, theirs]) {
+      if (e.kind !== "WO" || e.status !== "approved") throw new RosterError(409, "NOT_ALLOWED", "Only confirmed weekly offs can be swapped.");
+      if (!canChangeDay(e.day, "agent", nowMs)) throw new RosterError(409, "CUTOFF", `Changes for ${dayLabel(e.day)} have closed. Ask your TL.`);
+    }
+    const partner = actor.everyone.find((a) => norm2(a.officialEmail) === theirs.agent_email);
+    if (!partner || !swapEligible(actor.agent, partner) || mine.team_key !== theirs.team_key || Boolean(mine.is_test) !== Boolean(theirs.is_test)) {
+      throw new RosterError(409, "NOT_ELIGIBLE", "You can only swap with an agent of the same caller type, location and team leader.");
+    }
+    if (!sameWeek(mine.day, theirs.day)) throw new RosterError(409, "NOT_ELIGIBLE", "Both weekly offs must be in the same week.");
+    if (mine.day === theirs.day) throw new RosterError(409, "NOT_ELIGIBLE", "Pick a weekly off on a different day.");
+    return partner;
+  }
+  async function checkSwapAllowance(db, actor, nowMs, counted) {
+    const ws = istMidnightMs(weekStart(istDay(nowMs)));
+    const [open, recent] = await Promise.all([
+      db.query(`SELECT count(*)::int AS n FROM roster_swap WHERE requester_email = $1::text AND status IN ('awaiting_partner','awaiting_tl')`, [myEmail(actor)]),
+      db.query(`SELECT count(*)::int AS n FROM roster_audit WHERE actor = $1::text AND action = $3::text AND at >= $2::timestamptz`, [actor.login, iso(ws), counted])
+    ]);
+    if ((open[0]?.n ?? 0) >= 1) throw new RosterError(409, "SWAP_OPEN", "You already have a swap request waiting. Cancel it or wait for the answer.");
+    if ((recent[0]?.n ?? 0) >= ROSTER_SWAP.maxRequestsPerWeek) {
+      throw new RosterError(409, "CHURN_LIMIT", `You have ${counted === "swap_apply" ? "made" : "sent"} ${ROSTER_SWAP.maxRequestsPerWeek} swap${counted === "swap_apply" ? "s" : " requests"} this week. Ask your TL.`);
+    }
+  }
   api.get(
     "/api/roster/swap-candidates",
     route(async (req, res) => {
@@ -5701,32 +5970,7 @@ function registerRosterRoutes(api, ctx) {
       if (!mine || norm2(mine.agent_email) !== myEmail(actor)) throw new RosterError(404, "NOT_FOUND", "Entry not found.");
       if (mine.kind !== "WO" || mine.status !== "approved") throw new RosterError(409, "NOT_ALLOWED", "Only a confirmed weekly off can be swapped.");
       if (!canChangeDay(mine.day, "agent", nowMs)) throw new RosterError(409, "CUTOFF", `Changes for ${dayLabel(mine.day)} have closed. Ask your TL.`);
-      const me = actor.agent;
-      const key = teamKeyOf(me);
-      const test = isTestAgent(me);
-      const ws = weekStart(mine.day);
-      const we = weekEnd(mine.day);
-      const [rows, busy] = await Promise.all([
-        db.query(
-          `SELECT ${ENTRY_COLS} FROM roster_entry e
-           WHERE e.kind = 'WO' AND e.status = 'approved' AND e.team_key = $1::text AND e.is_test = $2::boolean AND e.agent_email <> $3::text
-             AND e.day BETWEEN $4::date AND $5::date AND e.day <> $6::date
-             AND NOT EXISTS (SELECT 1 FROM roster_swap s WHERE s.status IN ('awaiting_partner','awaiting_tl') AND (s.requester_entry = e.id OR s.partner_entry = e.id))
-           ORDER BY e.day, e.agent_email`,
-          [key, test, myEmail(actor), ws, we, mine.day]
-        ),
-        db.query(`SELECT agent_email, day::text AS day FROM roster_entry WHERE team_key = $1::text AND is_test = $2::boolean AND status IN ('pending','approved') AND day BETWEEN $3::date AND $4::date`, [key, test, ws, we])
-      ]);
-      const taken = new Set(busy.map((b) => `${b.agent_email}|${b.day}`));
-      const name = nameOf(actor);
-      const candidates = [];
-      for (const r of rows) {
-        const other = actor.everyone.find((a) => norm2(a.officialEmail) === r.agent_email);
-        if (!other || !swapEligible(me, other)) continue;
-        if (!canChangeDay(r.day, "agent", nowMs)) continue;
-        if (taken.has(`${r.agent_email}|${mine.day}`) || taken.has(`${myEmail(actor)}|${r.day}`)) continue;
-        candidates.push({ entryId: r.id, agentEmail: r.agent_email, agentName: name(r.agent_email), day: r.day });
-      }
+      const candidates = await candidatesFor(db, actor, mine, nowMs);
       return res.json({ myDay: mine.day, candidates });
     })
   );
@@ -5767,27 +6011,10 @@ function registerRosterRoutes(api, ctx) {
       const requestId = String(body.requestId ?? "");
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(requestId)) throw new RosterError(400, "BAD_REQUEST", "requestId is required (8 to 64 letters, digits, - or _).");
       const note = clean2(body.note, 300, "The note");
+      if (await totpReady(db)) throw new RosterError(409, "USE_CODE", "Swaps are now confirmed with your colleague's authenticator code. Use WO Swap.");
       const [mine, theirs] = await Promise.all([getEntry(db, String(body.myEntryId ?? "")), getEntry(db, String(body.partnerEntryId ?? ""))]);
-      const me = actor.agent;
-      if (!mine || norm2(mine.agent_email) !== myEmail(actor)) throw new RosterError(404, "NOT_FOUND", "Your weekly off was not found.");
-      if (!theirs || theirs.agent_email === mine.agent_email) throw new RosterError(404, "NOT_FOUND", "That colleague's weekly off was not found.");
-      for (const e of [mine, theirs]) {
-        if (e.kind !== "WO" || e.status !== "approved") throw new RosterError(409, "NOT_ALLOWED", "Only confirmed weekly offs can be swapped.");
-        if (!canChangeDay(e.day, "agent", nowMs)) throw new RosterError(409, "CUTOFF", `Changes for ${dayLabel(e.day)} have closed. Ask your TL.`);
-      }
-      const partner = actor.everyone.find((a) => norm2(a.officialEmail) === theirs.agent_email);
-      if (!partner || !swapEligible(me, partner) || mine.team_key !== theirs.team_key || Boolean(mine.is_test) !== Boolean(theirs.is_test)) {
-        throw new RosterError(409, "NOT_ELIGIBLE", "You can only swap with an agent of the same caller type, location and team leader.");
-      }
-      if (!sameWeek(mine.day, theirs.day)) throw new RosterError(409, "NOT_ELIGIBLE", "Both weekly offs must be in the same week.");
-      if (mine.day === theirs.day) throw new RosterError(409, "NOT_ELIGIBLE", "Pick a weekly off on a different day.");
-      const ws = istMidnightMs(weekStart(istDay(nowMs)));
-      const [open, recent] = await Promise.all([
-        db.query(`SELECT count(*)::int AS n FROM roster_swap WHERE requester_email = $1::text AND status IN ('awaiting_partner','awaiting_tl')`, [myEmail(actor)]),
-        db.query(`SELECT count(*)::int AS n FROM roster_audit WHERE actor = $1::text AND action = 'swap_request' AND at >= $2::timestamptz`, [actor.login, iso(ws)])
-      ]);
-      if ((open[0]?.n ?? 0) >= 1) throw new RosterError(409, "SWAP_OPEN", "You already have a swap request waiting. Cancel it or wait for the answer.");
-      if ((recent[0]?.n ?? 0) >= ROSTER_SWAP.maxRequestsPerWeek) throw new RosterError(409, "CHURN_LIMIT", `You have sent ${ROSTER_SWAP.maxRequestsPerWeek} swap requests this week. Ask your TL.`);
+      const partner = checkSwapPair(actor, mine, theirs, nowMs);
+      await checkSwapAllowance(db, actor, nowMs, "swap_request");
       const expires = swapExpiryMs(mine.day, theirs.day, nowMs);
       const requesterName = actor.agent.name;
       const results = await db.batch([
@@ -5828,6 +6055,89 @@ function registerRosterRoutes(api, ctx) {
         throw new RosterError(409, "REQUEST_REUSED", "That request id was already used.");
       }
       throw new RosterError(409, "SWAP_STALE", "One of the weekly offs changed or is already in another swap. Reload and try again.");
+    })
+  );
+  api.get(
+    "/api/roster/swap-options",
+    route(async (req, res) => {
+      const actor = await actorOrRefuse(req);
+      if (actor.role !== "agent" || !actor.agent) throw new RosterError(403, "FORBIDDEN", "Only an agent can ask for a swap.");
+      const db = needDb();
+      await requireTotp(db);
+      const nowMs = clock();
+      await expireOverdue(db, nowMs);
+      const mineRows = await db.query(
+        `SELECT ${ENTRY_COLS} FROM roster_entry e
+         WHERE e.agent_email = $1::text AND e.kind = 'WO' AND e.status = 'approved' AND e.day >= $2::date
+           AND NOT EXISTS (SELECT 1 FROM roster_swap s WHERE s.status IN ('awaiting_partner','awaiting_tl') AND (s.requester_entry = e.id OR s.partner_entry = e.id))
+         ORDER BY e.day`,
+        [myEmail(actor), istDay(nowMs)]
+      );
+      const options = [];
+      for (const mine of mineRows) {
+        if (!canChangeDay(mine.day, "agent", nowMs)) continue;
+        for (const c of await candidatesFor(db, actor, mine, nowMs)) options.push({ ...c, myEntryId: mine.id, myDay: mine.day, ready: false });
+      }
+      const ready = await enrolledAmong(db, [...new Set(options.map((o) => o.agentEmail))]);
+      for (const o of options) o.ready = ready.has(o.agentEmail);
+      return res.json({ options });
+    })
+  );
+  api.post(
+    "/api/roster/swaps/with-code",
+    route(async (req, res) => {
+      const actor = await actorOrRefuse(req);
+      if (actor.role !== "agent" || !actor.agent) throw new RosterError(403, "FORBIDDEN", "Only an agent can ask for a swap.");
+      const db = needDb();
+      await requireTotp(db);
+      const nowMs = clock();
+      await expireOverdue(db, nowMs);
+      const body = req.body || {};
+      const requestId = String(body.requestId ?? "");
+      if (!/^[A-Za-z0-9_-]{8,64}$/.test(requestId)) throw new RosterError(400, "BAD_REQUEST", "requestId is required (8 to 64 letters, digits, - or _).");
+      const code = String(body.code ?? "").replace(/\s/g, "");
+      if (!/^\d{6}$/.test(code)) throw new RosterError(400, "BAD_CODE", "Enter the 6-digit code.");
+      const name = nameOf(actor);
+      const byRequest = async () => (await db.query(`SELECT ${SWAP_COLS} FROM roster_swap s WHERE s.request_id = $1::text`, [requestId]))[0];
+      const before = await byRequest();
+      if (before) {
+        if (before.requester_email === myEmail(actor)) return res.json({ swap: toSwap(before, name), replayed: true });
+        throw new RosterError(409, "REQUEST_REUSED", "That request id was already used.");
+      }
+      const [mine, theirs] = await Promise.all([getEntry(db, String(body.myEntryId ?? "")), getEntry(db, String(body.partnerEntryId ?? ""))]);
+      const partner = checkSwapPair(actor, mine, theirs, nowMs);
+      await checkSwapAllowance(db, actor, nowMs, "swap_apply");
+      await useCode(db, theirs.agent_email, code, nowMs, `${partner.name} has`);
+      const swapId = crypto4.randomUUID();
+      const locks = lockDays(mine.team_key, mine.day, theirs.day);
+      const say = (column, title, text2) => ({
+        text: `INSERT INTO app_notification (recipient, kind, title, body) SELECT ${column}, 'swap_applied', $2::text, $3::text FROM roster_swap WHERE id = $1::uuid AND status = 'applied' AND updated_at = now()`,
+        params: [swapId, title, text2]
+      });
+      const results = await db.batch([
+        ...locks,
+        {
+          text: `INSERT INTO roster_swap (id, requester_email, partner_email, requester_entry, partner_entry, requester_day, partner_day, team_key, agent_type, location, is_test,
+                                         status, partner_confirmed_at, decided_by, decided_at, decision_note, expires_at, created_by, request_id)
+                 SELECT $14::uuid, $1::text, $2::text, $3::uuid, $4::uuid, $5::date, $6::date, $7::text, $8::text, $9::text, $10::boolean,
+                        'applied', now(), $12::text, now(), 'Confirmed with the colleague''s code', $11::timestamptz, $12::text, $13::text
+                 WHERE (SELECT count(*) FROM roster_entry WHERE id = $3::uuid AND agent_email = $1::text AND kind = 'WO' AND status = 'approved' AND day = $5::date) = 1
+                   AND (SELECT count(*) FROM roster_entry WHERE id = $4::uuid AND agent_email = $2::text AND kind = 'WO' AND status = 'approved' AND day = $6::date) = 1
+                   AND NOT EXISTS (SELECT 1 FROM roster_swap s WHERE s.status IN ('awaiting_partner','awaiting_tl')
+                                   AND (s.requester_entry IN ($3::uuid, $4::uuid) OR s.partner_entry IN ($3::uuid, $4::uuid)))
+                   AND NOT EXISTS (SELECT 1 FROM roster_entry WHERE agent_email = $1::text AND day = $6::date AND status IN ('pending','approved') AND id <> $3::uuid)
+                   AND NOT EXISTS (SELECT 1 FROM roster_entry WHERE agent_email = $2::text AND day = $5::date AND status IN ('pending','approved') AND id <> $4::uuid)
+                 ON CONFLICT DO NOTHING
+                 RETURNING id::text AS id`,
+          params: [myEmail(actor), theirs.agent_email, mine.id, theirs.id, mine.day, theirs.day, mine.team_key, partner.agentType, partner.location, Boolean(mine.is_test), iso(nowMs), actor.login, requestId, swapId]
+        },
+        ...tradeStmts(swapId, actor, null),
+        say("requester_email", "Weekly offs swapped", `Your weekly off is now on ${dayLabel(theirs.day)}.`),
+        say("partner_email", `${actor.agent.name} swapped weekly offs with you`, `Your code was used. Your weekly off is now on ${dayLabel(mine.day)}. If you did not agree, tell your TL.`),
+        say("team_key", "Weekly offs swapped", `${actor.agent.name} now has ${dayLabel(theirs.day)} off and ${partner.name} has ${dayLabel(mine.day)} off.`)
+      ]);
+      if (!results[locks.length][0]) throw new RosterError(409, "SWAP_STALE", "One of the weekly offs changed or is already in another swap. Reload and try again.");
+      return res.json({ swap: toSwap(await getSwap(db, swapId), name) });
     })
   );
   async function loadSwapFor(db, actor, id) {
@@ -5957,7 +6267,6 @@ function registerRosterRoutes(api, ctx) {
         return res.json({ swap: toSwap(await getSwap(db, s.id), name) });
       }
       if (decision !== "approve") throw new RosterError(400, "BAD_REQUEST", "decision must be approve or reject.");
-      const entryCols = `agent_email, day, kind, status, needs_approval, team_key, agent_type, location, source, swap_id, created_by, request_id, is_test, decided_by, decided_at`;
       const results = await db.batch([
         ...lockDays(s.team_key, s.requester_day, s.partner_day),
         {
@@ -5970,31 +6279,7 @@ function registerRosterRoutes(api, ctx) {
                  RETURNING s.id::text AS id`,
           params: [s.id, actor.login, note, iso(nowMs)]
         },
-        {
-          text: `UPDATE roster_entry SET status = 'cancelled', swap_id = $1::uuid, decided_by = $2::text, decided_at = now(), decision_note = 'Swapped', updated_at = now()
-                 WHERE id IN (SELECT requester_entry FROM roster_swap WHERE id = $1::uuid AND status = 'applied' AND updated_at = now()
-                              UNION SELECT partner_entry FROM roster_swap WHERE id = $1::uuid AND status = 'applied' AND updated_at = now())`,
-          params: [s.id, actor.login]
-        },
-        {
-          text: `INSERT INTO roster_entry (${entryCols})
-                 SELECT s.requester_email, s.partner_day, 'WO', 'approved', false, s.team_key, s.agent_type, s.location, 'swap', s.id, $2::text, 'swap-' || s.id::text || '-r', s.is_test, $2::text, now()
-                 FROM roster_swap s WHERE s.id = $1::uuid AND s.status = 'applied' AND s.updated_at = now()`,
-          params: [s.id, actor.login]
-        },
-        {
-          text: `INSERT INTO roster_entry (${entryCols})
-                 SELECT s.partner_email, s.requester_day, 'WO', 'approved', false, s.team_key, s.agent_type, s.location, 'swap', s.id, $2::text, 'swap-' || s.id::text || '-p', s.is_test, $2::text, now()
-                 FROM roster_swap s WHERE s.id = $1::uuid AND s.status = 'applied' AND s.updated_at = now()`,
-          params: [s.id, actor.login]
-        },
-        {
-          text: `INSERT INTO roster_audit (actor, actor_role, action, entry_id, agent_email, team_key, day, detail, note)
-                 SELECT $2::text, $3::text, 'swap_apply', requester_entry, requester_email, team_key, requester_day,
-                        jsonb_build_object('swapId', id::text, 'partner', partner_email, 'partnerDay', partner_day::text), $4::text
-                 FROM roster_swap WHERE id = $1::uuid AND status = 'applied' AND updated_at = now()`,
-          params: [s.id, actor.login, actor.role, note]
-        },
+        ...tradeStmts(s.id, actor, note),
         {
           text: `INSERT INTO app_notification (recipient, kind, title, body)
                  SELECT requester_email, 'swap_applied', 'Swap approved', 'Your weekly off is now on ' || partner_day::text || '.' FROM roster_swap WHERE id = $1::uuid AND status = 'applied' AND updated_at = now()`,
@@ -6347,9 +6632,9 @@ function includesEmail(list, email) {
   return (list || []).map(normalizeEmail).includes(email);
 }
 function sameSecret(a, b) {
-  const ha = crypto3.createHash("sha256").update(a).digest();
-  const hb = crypto3.createHash("sha256").update(b).digest();
-  return crypto3.timingSafeEqual(ha, hb);
+  const ha = crypto5.createHash("sha256").update(a).digest();
+  const hb = crypto5.createHash("sha256").update(b).digest();
+  return crypto5.timingSafeEqual(ha, hb);
 }
 var ROUTE_CACHE_TTL_MS = 12e4;
 var excludedCache = /* @__PURE__ */ new Map();

@@ -118,3 +118,13 @@ Total about 16 to 20 developer days. The pilot team goes live at the end of P1 (
 ## 9. Phase 2 (swaps): switching it on
 
 After deploying, run the migration again (npm run db:migrate): it applies only 011_roster_swap.sql. Until then the Swaps button shows an error and everything else keeps working.
+
+## WO swap with the colleague's authenticator code (2026-12-03)
+
+On when `TOTP_ENC_KEY` is set (make one with `npm run totp:key`) and migration `013_roster_totp.sql` has run; otherwise the older request, accept and TL approval flow applies.
+
+1. Each agent sets up a code once (Roster tab, "My swap code") in Google or Microsoft Authenticator.
+2. Agent B opens "WO Swap", picks the day they want and the colleague A who has it, and enters A's 6-digit code.
+3. The swap is applied at once. No TL approval; A, B and the TL are told.
+
+Same rules as before: same caller type, location and TL, same week, confirmed WOs, before the 18:00 cut-off, 2 swaps a week. A code works once; 5 wrong codes lock it for 15 minutes. A TL or manager resets a code for a changed phone.

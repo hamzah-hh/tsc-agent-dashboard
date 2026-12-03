@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Download, History, Users } from 'lucide-react';
 import { ROSTER_RULES, RosterDayInfo, RosterEntryDTO, RosterSwapDTO, RosterTeamResponse, RosterView, addDays, dayLabel, defaultWeekdayLimit, isWeekend, istDay, periodOf } from '../shared/roster';
 import { PeriodBar } from './RosterCalendar';
+import { SwapCodeResetCard } from './WoSwapCode';
 import { RosterApiError, newRequestId, rosterApi } from '../utils/rosterApi';
 import { CARD } from './MetricTile';
 import { CHIP, chipClass, statusText } from './RosterTab';
@@ -423,6 +424,8 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
           </div>
         )}
       </div>
+
+      <SwapCodeResetCard getIdToken={getIdToken} />
 
       {showAudit && (
         <div className={CARD}>

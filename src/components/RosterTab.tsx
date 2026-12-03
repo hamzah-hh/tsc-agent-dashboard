@@ -2,6 +2,7 @@ import { PushToggle } from './PushToggle';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, CalendarDays, Lock } from 'lucide-react';
 import { MonthGrid, PeriodBar } from './RosterCalendar';
+import { WoSwapCards } from './WoSwapCode';
 import {
   RosterEntryDTO,
   RosterMeResponse,
@@ -246,7 +247,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
               {!readOnly && !sel?.locked && openSwapEntries.has(selEntry.id) && (
                 <span className="text-xs text-slate-500 dark:text-slate-400">In a swap request: settle it below first.</span>
               )}
-              {!readOnly && !sel?.locked && !openSwapEntries.has(selEntry.id) && selEntry.kind === 'WO' && selEntry.status === 'approved' && (
+              {!readOnly && !sel?.locked && !openSwapEntries.has(selEntry.id) && selEntry.kind === 'WO' && selEntry.status === 'approved' && !data.swapByCode && (
                 <button disabled={busy} onClick={() => startSwap(selEntry)} className="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-line text-slate-700 dark:text-fg-2 hover:bg-slate-50 dark:hover:bg-hover disabled:opacity-50">
                   Swap with a colleague
                 </button>
@@ -307,6 +308,8 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
       ) : (
         <div className={`${CARD} text-center text-xs text-slate-500 dark:text-slate-400`}>Tap a day in the calendar to plan it.</div>
       )}
+
+      {!readOnly && data.swapByCode && <WoSwapCards getIdToken={getIdToken} version={data} onSwapped={() => { load(); onChanged?.(); }} />}
 
       {swapEntry && (
         <div className={CARD}>
@@ -389,7 +392,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
                 <li key={e.id} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                   <span className="font-mono font-semibold text-slate-900 dark:text-fg w-24">{dayLabel(e.day)}</span>
                   <span className={`px-2 py-0.5 rounded font-bold ${chipClass(e)}`}>{statusText(e)}</span>
-                  {e.source !== 'self' && <span className="text-slate-500 dark:text-slate-400">set by {e.source === 'tl' ? 'your TL' : 'a manager'}</span>}
+                  {e.source !== 'self' && <span className="text-slate-500 dark:text-slate-400">{e.source === 'swap' ? 'from a swap' : `set by ${e.source === 'tl' ? 'your TL' : 'a manager'}`}</span>}
                   {e.decisionNote && <span className="text-slate-500 dark:text-slate-400">"{e.decisionNote}"</span>}
                   {!readOnly && (e.status === 'pending' || e.status === 'approved') && !openSwapEntries.has(e.id) && !(dayInfo.get(e.day)?.locked ?? true) && (
                     <button disabled={busy} onClick={() => cancel(e)} className="ml-auto text-rose-700 dark:text-rose-300 font-semibold hover:underline disabled:opacity-50">

@@ -7,6 +7,7 @@ import { setRawSheetFetchForTests } from '../server-raw-data';
 import { setRosterDbForTests } from '../server-roster-db';
 import { setRosterClockForTests } from '../server-roster';
 import { setPushSenderForTests } from '../server-push';
+import { matchTotp, totpCode, totpStep } from '../server-totp';
 import { check, section } from './harness';
 import { createTestRosterDb } from './pglite';
 
@@ -67,6 +68,7 @@ export async function runRosterTests() {
   const savedDbUrl = process.env.DATABASE_URL;
   delete process.env.MANAGER_EMAILS;
   delete process.env.DATABASE_URL;
+  delete process.env.TOTP_ENC_KEY;
   process.env.DB_MODE = 'local';
   process.env.DB_LOCAL_FILE = 'none';
   process.env.SYNC_KEY = 'sync-key-for-tests-1234567890';
@@ -607,6 +609,92 @@ export async function runRosterTests() {
     setPushSenderForTests(null);
     delete process.env.VAPID_PUBLIC_KEY;
     delete process.env.VAPID_PRIVATE_KEY;
+
+    // ------------------------------------------------------------------
+    section('rostering: swaps confirmed with the colleague\'s authenticator code');
+    {
+      const rfc = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'; // the RFC 6238 test secret
+      check('codes match the published RFC 6238 test values', totpCode(rfc, totpStep(59_000)) === '287082' && totpCode(rfc, totpStep(1111111109_000)) === '081804');
+      check('a code one step old is accepted, three steps old is not', matchTotp(rfc, '287082', 89_000) === 1 && matchTotp(rfc, '287082', 149_000) === null);
+
+      now = ist('2026-12-14', 10, 0); // Monday
+      const cw = async (i: number, day: string) => (await book(C(i).login, day)).json?.entry as any;
+      const w1 = await cw(1, '2026-12-17'); // B in the owner's example: has Thursday
+      const w2 = await cw(2, '2026-12-16'); // A: has Wednesday
+      r = await call('GET', '/api/roster/totp', { token: tok(C(1).login) });
+      check('without the key: codes are off and the older flow stays', r.status === 200 && r.json.available === false && (await call('GET', '/api/roster/me', { token: tok(C(1).login) })).json.swapByCode === false, r.text);
+      process.env.TOTP_ENC_KEY = 'test-only-key-0123456789-abcdefghij';
+      r = await call('GET', '/api/roster/me', { token: tok(C(1).login) });
+      check('with the key: the page is told to use codes', r.json.swapByCode === true, r.text.slice(0, 100));
+      r = await call('POST', '/api/roster/swaps', { token: tok(C(1).login), body: { myEntryId: w1.id, partnerEntryId: w2.id, requestId: rid() } });
+      check('the older request flow is closed (USE_CODE)', r.status === 409 && r.json.code === 'USE_CODE', msg(r));
+
+      const swap = (code: string, requestId = rid(), who = C(1).login) => call('POST', '/api/roster/swaps/with-code', { token: tok(who), body: { myEntryId: w1.id, partnerEntryId: w2.id, code, requestId } });
+      r = await swap('123456');
+      check('a colleague without a code cannot be swapped with (NO_CODE)', r.status === 409 && r.json.code === 'NO_CODE', msg(r));
+
+      r = await call('POST', '/api/roster/totp/setup', { token: tok(C(2).login), body: {} });
+      const secret: string = r.json?.secret;
+      const good = () => totpCode(secret, totpStep(now));
+      const bad = () => String((Number(good()) + 500000) % 1000000).padStart(6, '0');
+      check('setup gives the agent a key and an authenticator link', r.status === 200 && /^[A-Z2-7]{32}$/.test(secret) && r.json.url.startsWith('otpauth://totp/'), r.text);
+      const stored = (await rosterDb.query(`SELECT secret_enc FROM roster_totp WHERE agent_email = $1`, [C(2).official]))[0];
+      check('the key is stored encrypted', Boolean(stored) && !stored.secret_enc.includes(secret));
+      r = await swap(good());
+      check('a setup that was never confirmed does not count', r.status === 409 && r.json.code === 'NO_CODE', msg(r));
+      r = await call('POST', '/api/roster/totp/confirm', { token: tok(C(2).login), body: { code: bad() } });
+      check('a wrong first code does not confirm it', r.status === 400 && r.json.code === 'BAD_CODE', msg(r));
+      r = await call('POST', '/api/roster/totp/confirm', { token: tok(C(2).login), body: { code: good() } });
+      check('the right code confirms it', r.status === 200, msg(r));
+      r = await call('POST', '/api/roster/totp/setup', { token: tok(C(2).login), body: {} });
+      check('a confirmed code cannot be replaced by setting up again', r.status === 409 && r.json.code === 'ALREADY_SET_UP', msg(r));
+      r = await call('POST', '/api/roster/totp/setup', { token: tok(L.tlC), body: {} });
+      check('a TL cannot set up a code', r.status === 403, msg(r));
+
+      r = await call('GET', '/api/roster/swap-options', { token: tok(C(1).login) });
+      const option = (r.json.options as any[])?.find((o) => o.entryId === w2.id);
+      check('B sees A\'s Wednesday against their own Thursday, ready to swap', option?.day === '2026-12-16' && option.myDay === '2026-12-17' && option.ready === true, r.text.slice(0, 200));
+
+      now += 90_000;
+      r = await swap(bad());
+      check('a wrong code does not swap', r.status === 400 && r.json.code === 'BAD_CODE', msg(r));
+      const spent = good();
+      const reqId = 'req-code-swap-0001';
+      r = await swap(spent, reqId);
+      check('A\'s code swaps at once, with no TL step', r.status === 200 && r.json.swap.status === 'applied', r.text);
+      const offs = async (i: number) => ((await call('GET', '/api/roster/me', { token: tok(C(i).login) })).json.entries as any[]).filter((e) => e.status === 'approved' && e.day >= '2026-12-14' && e.day <= '2026-12-20').map((e) => `${e.day}:${e.source}`).join();
+      check('B now has Wednesday and A has Thursday', (await offs(1)) === '2026-12-16:swap' && (await offs(2)) === '2026-12-17:swap', `${await offs(1)} / ${await offs(2)}`);
+      r = await swap(spent, reqId);
+      check('sending the same request again does not swap back', r.status === 200 && r.json.replayed === true, r.text);
+      const inbox = async (login: string) => (await call('GET', '/api/notifications?limit=50', { token: tok(login) })).json.items as any[];
+      check('A and the TL are told', (await inbox(C(2).login)).some((x) => x.kind === 'swap_applied') && (await inbox(L.tlC)).some((x) => x.kind === 'swap_applied'));
+
+      const mineNow = async (i: number) => ((await call('GET', '/api/roster/me', { token: tok(C(i).login) })).json.entries as any[]).find((e) => e.status === 'approved' && e.day >= '2026-12-14' && e.day <= '2026-12-20');
+      const n1 = await mineNow(1);
+      const n2 = await mineNow(2);
+      const back = (code: string) => call('POST', '/api/roster/swaps/with-code', { token: tok(C(1).login), body: { myEntryId: n1.id, partnerEntryId: n2.id, code, requestId: rid() } });
+      r = await back(spent);
+      check('a used code cannot be used again (CODE_USED)', r.status === 409 && r.json.code === 'CODE_USED', msg(r));
+      for (let k = 0; k < 4; k++) r = await back(bad());
+      r = await back(bad());
+      now += 30_000;
+      r = await back(good());
+      check('after 5 wrong codes even the right one is refused for a while (CODE_LOCKED)', r.status === 429 && r.json.code === 'CODE_LOCKED', msg(r));
+      now += 16 * 60_000;
+      r = await back(good());
+      check('and works again after 15 minutes', r.status === 200 && r.json.swap.status === 'applied', msg(r));
+
+      r = await call('POST', '/api/roster/totp/reset', { token: tok(C(1).login), body: { agentEmail: C(2).official } });
+      check('an agent cannot reset a code', r.status === 403, msg(r));
+      r = await call('POST', '/api/roster/totp/reset', { token: tok(L.tlB), body: { agentEmail: C(2).official } });
+      check('another team\'s TL cannot either (404)', r.status === 404, msg(r));
+      r = await call('GET', '/api/roster/totp', { token: tok(L.tlC) });
+      check('the TL sees who has set one up, never the key', r.status === 200 && r.json.agents.length === 1 && !r.text.includes(secret), r.text);
+      r = await call('POST', '/api/roster/totp/reset', { token: tok(L.tlC), body: { agentEmail: C(2).official } });
+      check('the TL can reset it', r.status === 200 && (await call('GET', '/api/roster/totp', { token: tok(C(2).login) })).json.enrolled === false, msg(r));
+      delete process.env.TOTP_ENC_KEY;
+      now = ist('2026-12-03', 10, 0);
+    }
 
     // ------------------------------------------------------------------
     section('rostering: a new incentive cycle starts (carry-over of the previous cycle for 14 days)');
