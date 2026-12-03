@@ -5342,11 +5342,25 @@ function registerRosterRoutes(api, ctx) {
       const who = target.name;
       stmts.push({
         text: `INSERT INTO app_notification (recipient, kind, title, body, entry_id)
-               SELECT $2::text, CASE WHEN status = 'pending' THEN 'approval_needed' ELSE 'booked' END,
-                      CASE WHEN status = 'pending' THEN $3::text ELSE $4::text END,
-                      $5::text || ' on ' || $6::text || CASE WHEN over_limit THEN ' (over the limit)' ELSE '' END, id
-               FROM roster_entry WHERE request_id = $1::text AND created_at = now() AND source = 'self'`,
-        params: [requestId, key, `${who} needs your approval`, `${who} booked a day off`, kind === "PL" ? "Planned leave" : "Weekly off", dayLabel(day)]
+               SELECT $2::text, CASE WHEN e.status = 'pending' THEN 'approval_needed' ELSE 'booked' END,
+                      CASE WHEN e.status = 'pending' THEN $3::text ELSE $4::text END,
+                      $5::text || ' on ' || $6::text || CASE WHEN e.over_limit THEN ' (over the limit)' ELSE '' END ||
+                      CASE WHEN e.status = 'pending' THEN '. Needs approval: ' || concat_ws('; ',
+                        CASE WHEN e.kind = 'PL' THEN 'planned leave' END,
+                        CASE WHEN e.kind = 'WO' AND $7::boolean THEN 'weekend day off' END,
+                        CASE WHEN e.kind = 'WO' AND other.n > 0 THEN
+                          'already has ' || other.n::text || CASE WHEN other.n = 1 THEN ' weekly off' ELSE ' weekly offs' END || ' that week (' || other.days || ')' END
+                      ) ELSE '' END,
+                      e.id
+               FROM roster_entry e
+               CROSS JOIN LATERAL (
+                 SELECT count(*)::int AS n,
+                        string_agg(to_char(o.day, 'Dy FMDD Mon') || CASE WHEN o.status = 'pending' THEN ', not yet approved' ELSE '' END, '; ' ORDER BY o.day) AS days
+                 FROM roster_entry o
+                 WHERE o.agent_email = e.agent_email AND o.id <> e.id AND o.kind = 'WO' AND o.status IN ('pending','approved')
+                   AND o.day BETWEEN $8::date AND $9::date) other
+               WHERE e.request_id = $1::text AND e.created_at = now() AND e.source = 'self'`,
+        params: [requestId, key, `${who} needs your approval`, `${who} booked a day off`, kind === "PL" ? "Planned leave" : "Weekly off", dayLabel(day), weekend, weekStart(day), weekEnd(day)]
       });
       if (isStaff(actor)) {
         stmts.push({

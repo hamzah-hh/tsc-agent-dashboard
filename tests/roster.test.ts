@@ -273,6 +273,11 @@ export async function runRosterTests() {
     check('and a Saturday WO (no weekend limit set: the TL decides)', r.status === 200 && r.json.entry.status === 'approved', r.text);
     r = await call('GET', '/api/notifications', { token: tok(L.tlA) });
     check('the TL\'s inbox has the approval requests', r.json.items.some((x: any) => x.kind === 'approval_needed') && r.json.unread > 0, r.text.slice(0, 200));
+    const asks: string[] = r.json.items.filter((x: any) => x.kind === 'approval_needed').map((x: any) => `${x.title} | ${x.body}`);
+    const said = (who: string, pattern: RegExp) => asks.some((a) => a.startsWith(who) && pattern.test(a));
+    check('each approval request says why: a second weekly off in the week, with the other day', said('Agent 1', /Fri 20 Nov\. Needs approval: already has 1 weekly off that week \(Thu 19 Nov\)/), asks.join(' // '));
+    check('approval reason: a weekend day off', said('Agent 4', /Needs approval: weekend day off/), asks.join(' // '));
+    check('approval reason: planned leave', said('Agent 5', /Planned leave on .*Needs approval: planned leave/), asks.join(' // '));
     r = await call('POST', '/api/notifications/read', { token: tok(L.tlA), body: {} });
     const inbox = await call('GET', '/api/notifications', { token: tok(L.tlA) });
     check('marking read clears the badge', r.status === 200 && inbox.json.unread === 0);
