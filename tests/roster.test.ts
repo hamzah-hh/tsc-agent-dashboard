@@ -377,6 +377,9 @@ export async function runRosterTests() {
     check('another team\'s TL sees only their own history (b1\'s cancel), none of team A\'s', r.status === 200 && r.json.items.length > 0 && r.json.items.every((x: any) => x.teamKey === TEAM_B) && r.json.items.some((x: any) => x.action === 'cancel'), r.text.slice(0, 200));
     r = await call('GET', '/api/roster/export', { token: tok(L.tlA) });
     check('CSV export: header and team A rows only', r.status === 200 && /^Date,Agent,Official Email/.test(r.text) && r.text.includes('a1@co.in') && !r.text.includes('b1@co.in'), r.text.slice(0, 200));
+    check('CSV export: approved days only, nothing cancelled, rejected or waiting', r.text.includes(',approved,') && !/,(cancelled|rejected|revoked|pending|expired),/.test(r.text), r.text.slice(0, 600));
+    r = await call('GET', '/api/roster/export', { token: tok(L.tlB) });
+    check('CSV export: a cancelled day is left out (b1 cancelled theirs)', r.status === 200 && !/,cancelled,/.test(r.text), r.text.slice(0, 400));
 
     now = ist('2026-11-23', 10, 0); // Monday: a5's pending PL for today was never approved
     r = await call('GET', '/api/roster/me', { token: tok(asAgent(5)) });

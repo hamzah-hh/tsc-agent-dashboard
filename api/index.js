@@ -5731,7 +5731,7 @@ function registerRosterRoutes(api, ctx) {
       const from = isDay(req.query.from) ? String(req.query.from) : weekStart(today);
       const to = isDay(req.query.to) ? String(req.query.to) : lastBookableDay("PL", today);
       const keys = actor.role === "tl" ? actor.teamKeys : actor.teamKeys;
-      const rows = keys.length ? await db.query(`SELECT ${ENTRY_COLS} FROM roster_entry e WHERE e.team_key = ANY($1::text[]) AND e.day BETWEEN $2::date AND $3::date ORDER BY e.day, e.agent_email`, [keys, from, to]) : [];
+      const rows = keys.length ? await db.query(`SELECT ${ENTRY_COLS} FROM roster_entry e WHERE e.team_key = ANY($1::text[]) AND e.day BETWEEN $2::date AND $3::date AND e.status = 'approved' ORDER BY e.day, e.agent_email`, [keys, from, to]) : [];
       const name = nameOf(actor);
       const csv = toCsv([
         ["Date", "Agent", "Official Email", "Type", "Status", "Source", "Note", "Decided By", "Decision Note"],
