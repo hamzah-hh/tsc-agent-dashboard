@@ -1,7 +1,7 @@
 import { PushToggle } from './PushToggle';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Download, History, Users } from 'lucide-react';
-import { ROSTER_RULES, RosterDayInfo, RosterEntryDTO, RosterSwapDTO, RosterTeamResponse, RosterView, addDays, dayLabel, defaultWeekdayLimit, isWeekend, istDay, periodOf } from '../shared/roster';
+import { ROSTER_RULES, RosterDayInfo, RosterEntryDTO, RosterSwapDTO, RosterTeamResponse, RosterView, addDays, dayLabel, defaultWeekdayLimit, isDay, isWeekend, istDay, periodOf } from '../shared/roster';
 import { PeriodBar } from './RosterCalendar';
 import { SwapCodeResetCard } from './WoSwapCode';
 import { RosterApiError, newRequestId, rosterApi } from '../utils/rosterApi';
@@ -43,6 +43,17 @@ const primary = `${btn} bg-brand-900 text-white dark:bg-accent dark:text-on-acce
 const outline = `${btn} border border-slate-300 dark:border-line text-slate-700 dark:text-fg-2 hover:bg-slate-50 dark:hover:bg-hover`;
 const danger = `${btn} border border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/10`;
 
+/** The periods a manager can download. 'custom' uses the two date boxes. */
+const EXPORT_PERIODS: { id: string; label: string; view?: RosterView; offset?: number }[] = [
+  { id: 'cycle', label: 'Current pay cycle', view: 'cycle', offset: 0 },
+  { id: 'cycle-prev', label: 'Previous pay cycle', view: 'cycle', offset: -1 },
+  { id: 'cycle-next', label: 'Next pay cycle', view: 'cycle', offset: 1 },
+  { id: 'month', label: 'This month', view: 'month', offset: 0 },
+  { id: 'month-prev', label: 'Last month', view: 'month', offset: -1 },
+  { id: 'month-next', label: 'Next month', view: 'month', offset: 1 },
+  { id: 'custom', label: 'Custom dates' },
+];
+
 /** The TL's (or a manager's) view: team grid, limits, approvals, history. */
 export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterTabProps) {
   const [team, setTeam] = useState<TeamData | null>(null);
@@ -63,6 +74,9 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [audit, setAudit] = useState<AuditItem[] | null>(null);
   const [showAudit, setShowAudit] = useState(false);
+  const [exportChoice, setExportChoice] = useState('cycle');
+  const [exportFrom, setExportFrom] = useState(() => periodOf('cycle', istDay(Date.now())).from);
+  const [exportTo, setExportTo] = useState(() => periodOf('cycle', istDay(Date.now())).to);
 
   const load = useCallback(async () => {
     try {
@@ -128,14 +142,24 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
   const clearLimit = (day: string | null) =>
     run(() => rosterApi(getIdToken, 'DELETE', `/api/roster/limits?team=${encodeURIComponent(team?.teamKey || '')}${day ? `&day=${day}` : ''}`), 'Limit cleared.');
 
+  // Managers pick the period to download; a TL's download keeps the server's default (this week onwards)
+  const exportRange = (): { from: string; to: string } | null => {
+    if (userRole === 'tl') return null;
+    const preset = EXPORT_PERIODS.find((p) => p.id === exportChoice);
+    return preset?.view ? periodOf(preset.view, istDay(Date.now()), preset.offset) : { from: exportFrom, to: exportTo };
+  };
+  const range = exportRange();
+  const rangeOk = !range || (isDay(range.from) && isDay(range.to) && range.from <= range.to);
+
   const exportCsv = async () => {
     try {
-      const res = await fetch('/api/roster/export', { headers: { Authorization: `Bearer ${await getIdToken()}` } });
+      const query = range ? `?from=${range.from}&to=${range.to}` : '';
+      const res = await fetch(`/api/roster/export${query}`, { headers: { Authorization: `Bearer ${await getIdToken()}` } });
       if (!res.ok) throw new Error('Could not export.');
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement('a');
       a.href = url;
-      a.download = `roster_${team?.today || 'export'}.csv`;
+      a.download = range ? `roster_${range.from}_to_${range.to}.csv` : `roster_${team?.today || 'export'}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
@@ -181,10 +205,41 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
               ))}
             </select>
           )}
-          <button onClick={exportCsv} className={`${outline} inline-flex items-center gap-1.5`}><Download className="w-3.5 h-3.5" /> Export CSV</button>
+          {!isManager && (
+            <button onClick={exportCsv} className={`${outline} inline-flex items-center gap-1.5`}><Download className="w-3.5 h-3.5" /> Export CSV</button>
+          )}
           <button onClick={() => setShowAudit((v) => !v)} className={`${outline} inline-flex items-center gap-1.5`}><History className="w-3.5 h-3.5" /> History</button>
         </div>
       </div>
+
+      {isManager && (
+        <div className={`${CARD} !p-4 flex flex-wrap items-end gap-3`}>
+          <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            <span className="block mb-1">Download period</span>
+            <select value={exportChoice} onChange={(e) => setExportChoice(e.target.value)} className={input}>
+              {EXPORT_PERIODS.map((p) => (
+                <option key={p.id} value={p.id}>{p.label}</option>
+              ))}
+            </select>
+          </label>
+          {exportChoice === 'custom' && (
+            <>
+              <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                <span className="block mb-1">From</span>
+                <input type="date" value={exportFrom} onChange={(e) => setExportFrom(e.target.value)} className={input} />
+              </label>
+              <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                <span className="block mb-1">To</span>
+                <input type="date" value={exportTo} min={exportFrom} onChange={(e) => setExportTo(e.target.value)} className={input} />
+              </label>
+            </>
+          )}
+          <button onClick={exportCsv} disabled={!rangeOk} className={`${outline} inline-flex items-center gap-1.5`}><Download className="w-3.5 h-3.5" /> Export CSV</button>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 w-full">
+            {rangeOk && range ? `All teams, ${dayLabel(range.from)} ${range.from.slice(0, 4)} to ${dayLabel(range.to)} ${range.to.slice(0, 4)}.` : 'Pick a From date that is not after the To date.'}
+          </p>
+        </div>
+      )}
 
       {message && (
         <div role="status" className={`rounded-lg px-4 py-2.5 text-xs font-semibold ${message.ok ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300'}`}>{message.text}</div>
