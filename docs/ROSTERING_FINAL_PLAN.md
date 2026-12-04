@@ -128,3 +128,7 @@ On when `TOTP_ENC_KEY` is set (make one with `npm run totp:key`) and migration `
 3. The swap is applied at once. No TL approval; A, B and the TL are told.
 
 Same rules as before: same caller type, location and TL, same week, confirmed WOs, before the 18:00 cut-off, 2 swaps a week. A code works once; 5 wrong codes lock it for 15 minutes. A TL or manager resets a code for a changed phone.
+
+## Store Callers (2026-12-04)
+
+For Store Callers (agent type STORE: Andheri and Bangalore) every weekly off they book, and every swap, waits for TL approval. A code swap is created as "waiting for the TL" and applied on approval. Staff-set entries are still confirmed at once. Cancelling is unchanged (no approval).

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeftRight, KeyRound } from 'lucide-react';
-import { RosterTotpResponse, SwapOptionDTO, dayLabel } from '../shared/roster';
+import { RosterSwapDTO, RosterTotpResponse, SwapOptionDTO, dayLabel } from '../shared/roster';
 import { newRequestId, rosterApi } from '../utils/rosterApi';
 import { CARD } from './MetricTile';
 
@@ -92,7 +92,7 @@ function SetupKey({ secret }: { secret: string }) {
 }
 
 /** An agent's WO Swap section (the colleague types or reads out their code here) and their own code setup. */
-export function WoSwapCards({ getIdToken, version, onSwapped }: { getIdToken: () => Promise<string>; version: unknown; onSwapped: () => void }) {
+export function WoSwapCards({ getIdToken, version, needsTl, onSwapped }: { getIdToken: () => Promise<string>; version: unknown; needsTl?: boolean; onSwapped: () => void }) {
   const [options, setOptions] = useState<SwapOptionDTO[] | null>(null);
   const [enrolled, setEnrolled] = useState<boolean | null>(null);
   const [day, setDay] = useState('');
@@ -143,9 +143,14 @@ export function WoSwapCards({ getIdToken, version, onSwapped }: { getIdToken: ()
     setBusy(true);
     setMessage(null);
     try {
-      await rosterApi(getIdToken, 'POST', '/api/roster/swaps/with-code', { myEntryId: chosen.myEntryId, partnerEntryId: chosen.entryId, code, requestId: newRequestId() });
+      const { swap } = await rosterApi<{ swap: RosterSwapDTO }>(getIdToken, 'POST', '/api/roster/swaps/with-code', { myEntryId: chosen.myEntryId, partnerEntryId: chosen.entryId, code, requestId: newRequestId() });
       pickDay('');
-      setMessage({ ok: true, text: `Swapped. Your weekly off is now on ${dayLabel(chosen.day)}, and ${chosen.agentName} has ${dayLabel(chosen.myDay)}.` });
+      setMessage({
+        ok: true,
+        text: swap.status === 'awaiting_tl'
+          ? `Sent to your TL. Your weekly off stays on ${dayLabel(chosen.myDay)} until they approve.`
+          : `Swapped. Your weekly off is now on ${dayLabel(chosen.day)}, and ${chosen.agentName} has ${dayLabel(chosen.myDay)}.`,
+      });
       onSwapped();
     } catch (err: any) {
       setCode('');
@@ -186,7 +191,7 @@ export function WoSwapCards({ getIdToken, version, onSwapped }: { getIdToken: ()
           <ArrowLeftRight className="w-4 h-4" /> WO Swap
         </h3>
         <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">
-          Agree it with your colleague first. Pick their day and name, then enter the code from their Google Authenticator. The swap happens at once.
+          Agree it with your colleague first. Pick their day and name, then enter the code from their Google Authenticator. {needsTl ? 'Your TL then approves the swap.' : 'The swap happens at once.'}
         </p>
         {options === null ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">Loading...</p>

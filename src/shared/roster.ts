@@ -188,11 +188,15 @@ export interface BookingOutcome {
   why: string;
 }
 
+/** Store Callers (Andheri and Bangalore): every weekly off they book or swap needs their TL's approval. */
+export const weeklyOffNeedsTl = (agentType?: string): boolean => agentType === 'STORE';
+
 /** What happens to an agent's own booking, given how many WOs they already have in that week. */
-export function bookingOutcome(kind: RosterKind, day: string, weekWoCount: number): BookingOutcome {
+export function bookingOutcome(kind: RosterKind, day: string, weekWoCount: number, tlForEveryWo = false): BookingOutcome {
   const weekend = isWeekend(day);
   if (kind === 'PL') return { status: 'pending', needsApproval: true, enforceLimit: !weekend, why: 'Planned leave always needs your TL\'s approval.' };
   if (weekend) return { status: 'pending', needsApproval: true, enforceLimit: false, why: 'A Saturday or Sunday off needs your TL\'s approval.' };
+  if (tlForEveryWo) return { status: 'pending', needsApproval: true, enforceLimit: true, why: 'Store Callers: every weekly off needs your TL\'s approval.' };
   if (weekWoCount >= 1) return { status: 'pending', needsApproval: true, enforceLimit: true, why: 'A second weekly off in the same week needs your TL\'s approval.' };
   return { status: 'approved', needsApproval: false, enforceLimit: true, why: 'Confirmed: your first weekly off of the week, within the team limit.' };
 }
@@ -257,6 +261,8 @@ export interface RosterStatusResponse {
 export interface RosterMeResponse {
   /** swaps are agreed with the colleague's authenticator code (otherwise: request, accept, TL approval) */
   swapByCode: boolean;
+  /** every weekly off and swap of this agent needs their TL's approval */
+  woNeedsTl: boolean;
   today: string;
   /** first day the agent may still change, last day for WOs, last day for PL */
   firstDay: string;

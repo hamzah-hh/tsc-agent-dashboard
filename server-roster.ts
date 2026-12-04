@@ -48,8 +48,7 @@ import {
   swapExpiryMs,
   teamKeyOf,
   weekEnd,
-  weekStart,
-} from './src/shared/roster';
+  weekStart, weeklyOffNeedsTl } from './src/shared/roster';
 
 import crypto from 'crypto';
 import { TOTP_LOCK_MINUTES, TOTP_MAX_FAILURES, decryptSecret, encryptSecret, matchTotp, newTotpSecret, otpauthUrl, totpConfigured } from './server-totp';
@@ -404,6 +403,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
       }
       const body: RosterMeResponse = {
         swapByCode: await totpReady(db),
+        woNeedsTl: weeklyOffNeedsTl(agent.agentType),
         today,
         firstDay: firstChangeableDay(viewerRole, nowMs),
         woLastDay: woLast,
@@ -461,6 +461,9 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
       const enforce = forceApproved ? !override : !weekend;
       const defaultCap = weekend ? null : defaultWeekdayLimit(teamSizeOf(actor, key, test));
       const source = actor.role === 'agent' ? 'self' : actor.role === 'tl' ? 'tl' : 'manager';
+      const tlForEveryWo = weeklyOffNeedsTl(target.agentType);
+      // whatever the week looks like, this one waits for the TL (the limit is still checked on weekdays)
+      const alwaysWaits = weekend || (kind === 'WO' && tlForEveryWo);
 
       const stmts: Stmt[] = [
         { text: `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, params: [`roster:agentweek:${email}:${weekStart(day)}`] },
@@ -494,7 +497,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
                    ON CONFLICT DO NOTHING
                    RETURNING id)
                  SELECT (SELECT n FROM cap) AS cap, (SELECT n FROM used) AS used, (SELECT n FROM week) AS week_wo, (SELECT count(*)::int FROM ins) AS inserted`,
-          params: [email, day, kind, source, actor.login, key, target.agentType, norm(target.location) ? target.location : '', reason, requestId, test, weekStart(day), weekEnd(day), weekend, defaultCap, enforce, forceApproved, null],
+          params: [email, day, kind, source, actor.login, key, target.agentType, norm(target.location) ? target.location : '', reason, requestId, test, weekStart(day), weekEnd(day), alwaysWaits, defaultCap, enforce, forceApproved, null],
         },
         {
           text: `INSERT INTO roster_audit (actor, actor_role, action, entry_id, agent_email, team_key, day, detail, note)
@@ -517,6 +520,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
                       CASE WHEN e.status = 'pending' THEN '. Needs approval: ' || concat_ws('; ',
                         CASE WHEN e.kind = 'PL' THEN 'planned leave' END,
                         CASE WHEN e.kind = 'WO' AND $7::boolean THEN 'weekend day off' END,
+                        CASE WHEN e.kind = 'WO' AND $10::boolean THEN 'Store Caller weekly off' END,
                         CASE WHEN e.kind = 'WO' AND other.n > 0 THEN
                           'already has ' || other.n::text || CASE WHEN other.n = 1 THEN ' weekly off' ELSE ' weekly offs' END || ' that week (' || other.days || ')' END
                       ) ELSE '' END,
@@ -529,7 +533,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
                  WHERE o.agent_email = e.agent_email AND o.id <> e.id AND o.kind = 'WO' AND o.status IN ('pending','approved')
                    AND o.day BETWEEN $8::date AND $9::date) other
                WHERE e.request_id = $1::text AND e.created_at = now() AND e.source = 'self'`,
-        params: [requestId, key, `${who} needs your approval`, `${who} booked a day off`, kind === 'PL' ? 'Planned leave' : 'Weekly off', dayLabel(day), weekend, weekStart(day), weekEnd(day)],
+        params: [requestId, key, `${who} needs your approval`, `${who} booked a day off`, kind === 'PL' ? 'Planned leave' : 'Weekly off', dayLabel(day), weekend, weekStart(day), weekEnd(day), tlForEveryWo],
       });
       if (isStaff(actor)) {
         stmts.push({
@@ -544,7 +548,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
       const row = await getEntryByRequest(db, requestId);
       const name = nameOf(actor);
       if (info.inserted === 1 && row) {
-        return res.json({ entry: toEntry(row, name), message: forceApproved ? 'Saved.' : bookingOutcome(kind, day, info.week_wo ?? 0).why });
+        return res.json({ entry: toEntry(row, name), message: forceApproved ? 'Saved.' : bookingOutcome(kind, day, info.week_wo ?? 0, tlForEveryWo).why });
       }
       // Not inserted: a retry of the same request, or a rule stopped it
       if (row) {
@@ -1353,7 +1357,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
     })
   );
 
-  /** A swap agreed in person: the colleague's authenticator code is their consent, and it is applied at once. */
+  /** A swap agreed in person: the colleague's authenticator code is their consent. It is applied at once, except for Store Callers, whose TL approves it first. */
   api.post(
     '/api/roster/swaps/with-code',
     route(async (req, res) => {
@@ -1377,7 +1381,9 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
       }
       const [mine, theirs] = await Promise.all([getEntry(db, String(body.myEntryId ?? '')), getEntry(db, String(body.partnerEntryId ?? ''))]);
       const partner = checkSwapPair(actor, mine, theirs, nowMs);
-      await checkSwapAllowance(db, actor, nowMs, 'swap_apply');
+      const needsTl = weeklyOffNeedsTl(actor.agent.agentType);
+      // A swap that waits for the TL is counted when it is sent; one applied at once, when it is applied
+      await checkSwapAllowance(db, actor, nowMs, needsTl ? 'swap_request' : 'swap_apply');
       await useCode(db, theirs.agent_email, code, nowMs, `${partner.name} has`);
 
       const swapId = crypto.randomUUID();
@@ -1386,13 +1392,37 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
         text: `INSERT INTO app_notification (recipient, kind, title, body) SELECT ${column}, 'swap_applied', $2::text, $3::text FROM roster_swap WHERE id = $1::uuid AND status = 'applied' AND updated_at = now()`,
         params: [swapId, title, text],
       });
+      const applied: Stmt[] = [
+        ...tradeStmts(swapId, actor, null),
+        say('requester_email', 'Weekly offs swapped', `Your weekly off is now on ${dayLabel(theirs.day)}.`),
+        say('partner_email', `${actor.agent.name} swapped weekly offs with you`, `Your code was used. Your weekly off is now on ${dayLabel(mine.day)}. If you did not agree, tell your TL.`),
+        say('team_key', 'Weekly offs swapped', `${actor.agent.name} now has ${dayLabel(theirs.day)} off and ${partner.name} has ${dayLabel(mine.day)} off.`),
+      ];
+      const tell = (column: 'requester_email' | 'partner_email' | 'team_key', kind: string, title: string, text: string): Stmt => ({
+        text: `INSERT INTO app_notification (recipient, kind, title, body) SELECT ${column}, $2::text, $3::text, $4::text FROM roster_swap WHERE id = $1::uuid AND status = 'awaiting_tl' AND created_at = now()`,
+        params: [swapId, kind, title, text],
+      });
+      const waiting: Stmt[] = [
+        {
+          text: `INSERT INTO roster_audit (actor, actor_role, action, entry_id, agent_email, team_key, day, detail)
+                 SELECT $2::text, 'agent', 'swap_request', requester_entry, requester_email, team_key, requester_day,
+                        jsonb_build_object('swapId', id::text, 'partner', partner_email, 'partnerDay', partner_day::text, 'byCode', true)
+                 FROM roster_swap WHERE id = $1::uuid AND status = 'awaiting_tl' AND created_at = now()`,
+          params: [swapId, actor.login],
+        },
+        tell('team_key', 'swap_approval_needed', `${actor.agent.name} and ${partner.name} want to swap weekly offs`, `${dayLabel(mine.day)} and ${dayLabel(theirs.day)}. Needs approval: Store Caller swap, agreed with ${partner.name}'s code. Open Roster to approve.`),
+        tell('requester_email', 'swap_accepted', 'Swap waiting for your TL', `Your weekly off stays on ${dayLabel(mine.day)} until your TL approves.`),
+        tell('partner_email', 'swap_accepted', `${actor.agent.name} asked to swap weekly offs with you`, `Your code was used. Your weekly off stays on ${dayLabel(theirs.day)} until your TL approves. If you did not agree, tell your TL.`),
+      ];
       const results = await db.batch([
         ...locks,
         {
           text: `INSERT INTO roster_swap (id, requester_email, partner_email, requester_entry, partner_entry, requester_day, partner_day, team_key, agent_type, location, is_test,
                                          status, partner_confirmed_at, decided_by, decided_at, decision_note, expires_at, created_by, request_id)
                  SELECT $14::uuid, $1::text, $2::text, $3::uuid, $4::uuid, $5::date, $6::date, $7::text, $8::text, $9::text, $10::boolean,
-                        'applied', now(), $12::text, now(), 'Confirmed with the colleague''s code', $11::timestamptz, $12::text, $13::text
+                        CASE WHEN $15::boolean THEN 'awaiting_tl' ELSE 'applied' END, now(),
+                        CASE WHEN NOT $15::boolean THEN $12::text END, CASE WHEN NOT $15::boolean THEN now() END,
+                        CASE WHEN NOT $15::boolean THEN 'Confirmed with the colleague''s code' END, $11::timestamptz, $12::text, $13::text
                  WHERE (SELECT count(*) FROM roster_entry WHERE id = $3::uuid AND agent_email = $1::text AND kind = 'WO' AND status = 'approved' AND day = $5::date) = 1
                    AND (SELECT count(*) FROM roster_entry WHERE id = $4::uuid AND agent_email = $2::text AND kind = 'WO' AND status = 'approved' AND day = $6::date) = 1
                    AND NOT EXISTS (SELECT 1 FROM roster_swap s WHERE s.status IN ('awaiting_partner','awaiting_tl')
@@ -1401,12 +1431,9 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
                    AND NOT EXISTS (SELECT 1 FROM roster_entry WHERE agent_email = $2::text AND day = $5::date AND status IN ('pending','approved') AND id <> $4::uuid)
                  ON CONFLICT DO NOTHING
                  RETURNING id::text AS id`,
-          params: [myEmail(actor), theirs.agent_email, mine.id, theirs.id, mine.day, theirs.day, mine.team_key, partner.agentType, partner.location, Boolean(mine.is_test), iso(nowMs), actor.login, requestId, swapId],
+          params: [myEmail(actor), theirs.agent_email, mine.id, theirs.id, mine.day, theirs.day, mine.team_key, partner.agentType, partner.location, Boolean(mine.is_test), iso(needsTl ? swapExpiryMs(mine.day, theirs.day, nowMs) : nowMs), actor.login, requestId, swapId, needsTl],
         },
-        ...tradeStmts(swapId, actor, null),
-        say('requester_email', 'Weekly offs swapped', `Your weekly off is now on ${dayLabel(theirs.day)}.`),
-        say('partner_email', `${actor.agent.name} swapped weekly offs with you`, `Your code was used. Your weekly off is now on ${dayLabel(mine.day)}. If you did not agree, tell your TL.`),
-        say('team_key', 'Weekly offs swapped', `${actor.agent.name} now has ${dayLabel(theirs.day)} off and ${partner.name} has ${dayLabel(mine.day)} off.`),
+        ...(needsTl ? waiting : applied),
       ]);
       if (!results[locks.length][0]) throw new RosterError(409, 'SWAP_STALE', 'One of the weekly offs changed or is already in another swap. Reload and try again.');
       return res.json({ swap: toSwap((await getSwap(db, swapId))!, name) });

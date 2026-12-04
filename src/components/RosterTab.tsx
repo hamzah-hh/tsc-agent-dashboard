@@ -184,8 +184,14 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
             Tap a day to take a weekly off (up to {dayLabel(data.woLastDay)}) or request planned leave (up to {dayLabel(data.plLastDay)}).
           </p>
           <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
-            <li>First WO Mon to Fri: first come, first served, confirmed at once while the team is under its limit</li>
-            <li>Sat/Sun WO, a 2nd WO in a week and all planned leave: your TL approves</li>
+            {data.woNeedsTl ? (
+              <li>Every weekly off, weekly off swap and planned leave: your TL approves</li>
+            ) : (
+              <>
+                <li>First WO Mon to Fri: first come, first served, confirmed at once while the team is under its limit</li>
+                <li>Sat/Sun WO, a 2nd WO in a week and all planned leave: your TL approves</li>
+              </>
+            )}
           </ul>
         </div>
       </div>
@@ -277,7 +283,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
                   <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                     {selected > data.woLastDay
                       ? `Weekly offs open up to ${dayLabel(data.woLastDay)}.`
-                      : dayBlocked('WO') || (fullOnWeekday ? "Team limit reached for this day. Pick another day, or ask your TL." : bookingOutcome('WO', selected, weekWo(selected)).why)}
+                      : dayBlocked('WO') || (fullOnWeekday ? "Team limit reached for this day. Pick another day, or ask your TL." : bookingOutcome('WO', selected, weekWo(selected), data.woNeedsTl).why)}
                   </span>
                 </button>
                 <button
@@ -309,7 +315,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
         <div className={`${CARD} text-center text-xs text-slate-500 dark:text-slate-400`}>Tap a day in the calendar to plan it.</div>
       )}
 
-      {!readOnly && data.swapByCode && <WoSwapCards getIdToken={getIdToken} version={data} onSwapped={() => { load(); onChanged?.(); }} />}
+      {!readOnly && data.swapByCode && <WoSwapCards getIdToken={getIdToken} version={data} needsTl={data.woNeedsTl} onSwapped={() => { load(); onChanged?.(); }} />}
 
       {swapEntry && (
         <div className={CARD}>

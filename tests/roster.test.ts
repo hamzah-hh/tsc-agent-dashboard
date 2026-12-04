@@ -413,6 +413,9 @@ export async function runRosterTests() {
     const e2 = await wo(loginC(2), '2026-11-25');
     const e3 = await wo(loginC(3), '2026-11-26');
     const e4 = await wo(loginC(4), '2026-11-27');
+    check('a Store weekly off (c4) waits for the TL, even a first weekday one with room', e4?.status === 'pending' && e4.needsApproval === true, JSON.stringify(e4));
+    r = await call('POST', `/api/roster/entries/${e4.id}/decision`, { token: tok(L.tlC), body: { decision: 'approve' } });
+    e4.status = r.json?.entry?.status;
     check('four weekly offs on four days, each confirmed (team C limit is 1 a day)', [e1, e2, e3, e4].every((e) => e?.status === 'approved'), JSON.stringify([e1, e2, e3, e4].map((e) => e?.status)));
 
     r = await call('GET', `/api/roster/swap-candidates?entryId=${e1.id}`, { token: tok(loginC(1)) });
@@ -700,6 +703,29 @@ export async function runRosterTests() {
       check('the TL sees who has set one up, never the key', r.status === 200 && r.json.agents.length === 1 && !r.text.includes(secret), r.text);
       r = await call('POST', '/api/roster/totp/reset', { token: tok(L.tlC), body: { agentEmail: C(2).official } });
       check('the TL can reset it', r.status === 200 && (await call('GET', '/api/roster/totp', { token: tok(C(2).login) })).json.enrolled === false, msg(r));
+      // Store Callers: the colleague's code is their consent, but the TL still approves the swap
+      now = ist('2026-12-14', 12, 0);
+      const approvedStoreWo = async (i: number, day: string) => {
+        const entry = (await book(B(i).login, day)).json?.entry as any;
+        await call('POST', `/api/roster/entries/${entry.id}/decision`, { token: tok(L.tlB), body: { decision: 'approve' } });
+        return entry;
+      };
+      const s1 = await approvedStoreWo(1, '2026-12-17');
+      const s2 = await approvedStoreWo(2, '2026-12-16');
+      check('approval reason: Store Caller weekly off', (await inbox(L.tlB)).some((x) => x.kind === 'approval_needed' && /Needs approval: Store Caller weekly off/.test(x.body)));
+      check('the page is told every weekly off needs the TL', (await call('GET', '/api/roster/me', { token: tok(B(1).login) })).json.woNeedsTl === true && (await call('GET', '/api/roster/me', { token: tok(C(1).login) })).json.woNeedsTl === false);
+      const key2: string = (await call('POST', '/api/roster/totp/setup', { token: tok(B(2).login), body: {} })).json.secret;
+      await call('POST', '/api/roster/totp/confirm', { token: tok(B(2).login), body: { code: totpCode(key2, totpStep(now)) } });
+      now += 60_000;
+      r = await call('POST', '/api/roster/swaps/with-code', { token: tok(B(1).login), body: { myEntryId: s1.id, partnerEntryId: s2.id, code: totpCode(key2, totpStep(now)), requestId: rid() } });
+      check('a Store code swap waits for the TL', r.status === 200 && r.json.swap.status === 'awaiting_tl', r.text);
+      const storeSwap = r.json.swap?.id;
+      const storeDays = async (i: number) => ((await call('GET', '/api/roster/me', { token: tok(B(i).login) })).json.entries as any[]).filter((e) => e.status === 'approved' && e.day >= '2026-12-14' && e.day <= '2026-12-20').map((e) => e.day).join();
+      check('the days do not move before approval', (await storeDays(1)) === '2026-12-17' && (await storeDays(2)) === '2026-12-16');
+      check('the Store TL is asked to approve the swap', (await inbox(L.tlB)).some((x) => x.kind === 'swap_approval_needed' && /Store Caller swap/.test(x.body)));
+      r = await call('POST', `/api/roster/swaps/${storeSwap}/decision`, { token: tok(L.tlB), body: { decision: 'approve' } });
+      check('on approval the two days trade places', r.status === 200 && r.json.swap.status === 'applied' && (await storeDays(1)) === '2026-12-16' && (await storeDays(2)) === '2026-12-17', r.text);
+
       delete process.env.TOTP_ENC_KEY;
       now = ist('2026-12-03', 10, 0);
     }
