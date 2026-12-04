@@ -180,7 +180,7 @@ export function effectiveLimit(day: string, dateLimit: number | null, allDaysLim
 // ------------------------------------------------------------------ booking outcome
 
 export interface BookingOutcome {
-  /** An agent's own booking always waits for the TL. */
+  /** Confirmed at once, or waiting for the TL. */
   status: 'approved' | 'pending';
   needsApproval: boolean;
   /** The day's limit is checked when the agent sends the request (weekdays only; the TL decides weekends). */
@@ -188,13 +188,16 @@ export interface BookingOutcome {
   why: string;
 }
 
-/** What happens to an agent's own booking, given how many WOs they already have in that week. */
+/**
+ * What happens to an agent's own booking. `weekWoCount` counts the WOs they hold or ask for that week, and any
+ * confirmed one they have since given up: only the first booking of a week goes through without the TL.
+ */
 export function bookingOutcome(kind: RosterKind, day: string, weekWoCount: number): BookingOutcome {
   const weekend = isWeekend(day);
   if (kind === 'PL') return { status: 'pending', needsApproval: true, enforceLimit: !weekend, why: 'Planned leave always needs your TL\'s approval.' };
   if (weekend) return { status: 'pending', needsApproval: true, enforceLimit: false, why: 'A Saturday or Sunday off needs your TL\'s approval.' };
-  if (weekWoCount >= 1) return { status: 'pending', needsApproval: true, enforceLimit: true, why: 'A second weekly off in the same week needs your TL\'s approval.' };
-  return { status: 'pending', needsApproval: true, enforceLimit: true, why: 'A weekly off needs your TL\'s approval. Your place under the team limit is held while you wait.' };
+  if (weekWoCount >= 1) return { status: 'pending', needsApproval: true, enforceLimit: true, why: 'A change, or a second weekly off in the same week, needs your TL\'s approval.' };
+  return { status: 'approved', needsApproval: false, enforceLimit: true, why: 'Confirmed: your first weekly off of the week. Any change after this needs your TL.' };
 }
 
 // ------------------------------------------------------------------ teams
@@ -270,8 +273,8 @@ export interface RosterMeResponse {
   teamSize: number;
   entries: RosterEntryDTO[];
   days: RosterDayInfo[];
-  /** WOs (pending or approved) per week start, for the weeks in view */
-  weeks: Array<{ weekStart: string; woCount: number }>;
+  /** WOs (pending or approved) per week start, for the weeks in view; hadWo also counts a confirmed one since given up */
+  weeks: Array<{ weekStart: string; woCount: number; hadWo: boolean }>;
   unread: number;
 }
 

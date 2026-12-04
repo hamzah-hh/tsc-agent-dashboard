@@ -168,7 +168,10 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
     { label: 'Planned leave', n: inPeriod.filter((e) => e.kind === 'PL' && e.status === 'approved').length, cls: CHIP.plApproved },
     { label: 'Waiting for TL (?)', n: inPeriod.filter((e) => e.status === 'pending').length, cls: CHIP.pending },
   ];
-  const weekWo = (day: string) => data.weeks.find((w) => w.weekStart === weekStart(day))?.woCount ?? 0;
+  const weekWo = (day: string) => {
+    const w = data.weeks.find((x) => x.weekStart === weekStart(day));
+    return w ? Math.max(w.woCount, w.hadWo ? 1 : 0) : 0;
+  };
   const sel = selected ? dayInfo.get(selected) : undefined;
   const selEntry = selected ? entryOn(selected) : undefined;
   const dayBlocked = (kind: 'WO' | 'PL') => (selected ? dayProblem(kind, selected, 'agent', nowMs) : null);
@@ -185,8 +188,8 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
             Tap a day to take a weekly off (up to {dayLabel(data.woLastDay)}) or request planned leave (up to {dayLabel(data.plLastDay)}).
           </p>
           <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
-            <li>Weekly offs, planned leave, swaps and cancellations: your TL approves each one</li>
-            <li>Mon to Fri places go first come, first served: your request holds one while it waits</li>
+            <li>Your first weekly off of a week (Mon to Fri) is confirmed at once, first come, first served</li>
+            <li>Changes, swaps, cancellations, extra or weekend offs and planned leave need your TL</li>
           </ul>
         </div>
       </div>

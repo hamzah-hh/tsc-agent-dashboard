@@ -4761,8 +4761,8 @@ function bookingOutcome(kind, day, weekWoCount) {
   const weekend = isWeekend(day);
   if (kind === "PL") return { status: "pending", needsApproval: true, enforceLimit: !weekend, why: "Planned leave always needs your TL's approval." };
   if (weekend) return { status: "pending", needsApproval: true, enforceLimit: false, why: "A Saturday or Sunday off needs your TL's approval." };
-  if (weekWoCount >= 1) return { status: "pending", needsApproval: true, enforceLimit: true, why: "A second weekly off in the same week needs your TL's approval." };
-  return { status: "pending", needsApproval: true, enforceLimit: true, why: "A weekly off needs your TL's approval. Your place under the team limit is held while you wait." };
+  if (weekWoCount >= 1) return { status: "pending", needsApproval: true, enforceLimit: true, why: "A change, or a second weekly off in the same week, needs your TL's approval." };
+  return { status: "approved", needsApproval: false, enforceLimit: true, why: "Confirmed: your first weekly off of the week. Any change after this needs your TL." };
 }
 var norm = (s) => String(s ?? "").trim().toLowerCase();
 function teamKeyOf(agent) {
@@ -5086,6 +5086,9 @@ function registerRosterRoutes(api, ctx) {
     e.over_limit, e.created_by, to_char(e.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at, e.decided_by,
     to_char(e.decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS decided_at, e.decision_note, e.is_test,
     (e.cancel_requested_at IS NOT NULL AND e.status = 'approved') AS cancel_requested, e.cancel_note`;
+  const COUNTS_AS_HAD = `(e.status IN ('pending','approved') OR e.source = 'swap' OR EXISTS (
+    SELECT 1 FROM roster_audit a WHERE a.agent_email = e.agent_email AND a.entry_id = e.id
+    AND (a.action = 'approve' OR (a.action = 'book' AND a.detail->>'status' = 'approved'))))`;
   const toEntry = (row, name) => ({
     id: row.id,
     agentEmail: row.agent_email,
@@ -5246,15 +5249,16 @@ function registerRosterRoutes(api, ctx) {
       const test = isTestAgent(agent);
       const viewerRole = isStaff(actor) ? actor.role : "agent";
       const name = nameOf(actor);
-      const [entryRows, days, unread] = await Promise.all([
+      const [entryRows, days, unread, hadRows] = await Promise.all([
         db.query(`SELECT ${ENTRY_COLS} FROM roster_entry e WHERE e.agent_email = $1 AND e.day BETWEEN $2::date AND $3::date ORDER BY e.day, e.created_at`, [norm2(agent.officialEmail), from, plLast]),
         dayInfos(db, actor, key, test, from, plLast, teamSizeOf(actor, key, test), viewerRole, nowMs),
-        unreadCount(db, actor.inboxKeys)
+        unreadCount(db, actor.inboxKeys),
+        db.query(`SELECT e.day::text AS day FROM roster_entry e WHERE e.agent_email = $1::text AND e.kind = 'WO' AND e.day BETWEEN $2::date AND $3::date AND ${COUNTS_AS_HAD}`, [norm2(agent.officialEmail), weekStart(from), weekEnd(woLast)])
       ]);
       const entries = entryRows.map((r) => toEntry(r, name));
       const weeks = [];
       for (let w = from; w <= woLast; w = addDays(w, 7)) {
-        weeks.push({ weekStart: w, woCount: entries.filter((e) => e.kind === "WO" && (e.status === "pending" || e.status === "approved") && e.day >= w && e.day <= weekEnd(w)).length });
+        weeks.push({ weekStart: w, woCount: entries.filter((e) => e.kind === "WO" && (e.status === "pending" || e.status === "approved") && e.day >= w && e.day <= weekEnd(w)).length, hadWo: hadRows.some((r) => r.day >= w && r.day <= weekEnd(w)) });
       }
       const body = {
         swapByCode: await totpReady(db),
@@ -5323,12 +5327,15 @@ function registerRosterRoutes(api, ctx) {
                  week AS (
                    SELECT count(*)::int AS n FROM roster_entry
                    WHERE agent_email = $1::text AND kind = 'WO' AND status IN ('pending','approved') AND day BETWEEN $12::date AND $13::date),
+                 had AS (
+                   SELECT count(*)::int AS n FROM roster_entry e
+                   WHERE e.agent_email = $1::text AND e.kind = 'WO' AND e.day BETWEEN $12::date AND $13::date AND ${COUNTS_AS_HAD}),
                  ins AS (
                    INSERT INTO roster_entry (agent_email, day, kind, status, needs_approval, team_key, agent_type, location, source, reason,
                                              over_limit, created_by, request_id, is_test, decided_by, decided_at)
                    SELECT $1::text, $2::date, $3::text,
-                          CASE WHEN $16::boolean THEN 'approved' ELSE 'pending' END,
-                          NOT $16::boolean,
+                          CASE WHEN NOT $16::boolean AND ($3::text = 'PL' OR extract(isodow FROM $2::date) > 5 OR (SELECT n FROM had) >= 1) THEN 'pending' ELSE 'approved' END,
+                          (NOT $16::boolean AND ($3::text = 'PL' OR extract(isodow FROM $2::date) > 5 OR (SELECT n FROM had) >= 1)),
                           $6::text, $7::text, $8::text, $4::text, $9::text,
                           ((SELECT n FROM cap) IS NOT NULL AND (SELECT n FROM used) >= (SELECT n FROM cap)),
                           $5::text, $10::text, $11::boolean,
@@ -5337,7 +5344,7 @@ function registerRosterRoutes(api, ctx) {
                      AND ($17::int IS NULL OR $3::text = 'PL' OR (SELECT n FROM week) < $17::int)
                    ON CONFLICT DO NOTHING
                    RETURNING id)
-                 SELECT (SELECT n FROM cap) AS cap, (SELECT n FROM used) AS used, (SELECT n FROM week) AS week_wo, (SELECT count(*)::int FROM ins) AS inserted`,
+                 SELECT (SELECT n FROM cap) AS cap, (SELECT n FROM used) AS used, (SELECT n FROM had) AS had_wo, (SELECT count(*)::int FROM ins) AS inserted`,
           params: [email, day, kind, source, actor.login, key, target.agentType, norm2(target.location) ? target.location : "", reason, requestId, test, weekStart(day), weekEnd(day), defaultCap, enforce, forceApproved, null]
         },
         {
@@ -5360,7 +5367,7 @@ function registerRosterRoutes(api, ctx) {
                         CASE WHEN e.kind = 'WO' AND $7::boolean THEN 'weekend day off' END,
                         CASE WHEN e.kind = 'WO' AND other.n > 0 THEN
                           'already has ' || other.n::text || CASE WHEN other.n = 1 THEN ' weekly off' ELSE ' weekly offs' END || ' that week (' || other.days || ')' END
-                      ), ''), 'every weekly off needs approval') ELSE '' END,
+                      ), ''), 'a change to the weekly off for that week') ELSE '' END,
                       e.id
                FROM roster_entry e
                CROSS JOIN LATERAL (
@@ -5384,7 +5391,7 @@ function registerRosterRoutes(api, ctx) {
       const row = await getEntryByRequest(db, requestId);
       const name = nameOf(actor);
       if (info.inserted === 1 && row) {
-        return res.json({ entry: toEntry(row, name), message: forceApproved ? "Saved." : bookingOutcome(kind, day, info.week_wo ?? 0).why });
+        return res.json({ entry: toEntry(row, name), message: forceApproved ? "Saved." : bookingOutcome(kind, day, info.had_wo ?? 0).why });
       }
       if (row) {
         if (norm2(row.agent_email) === email) return res.json({ entry: toEntry(row, name), replayed: true });

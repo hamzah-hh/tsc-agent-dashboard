@@ -100,16 +100,7 @@ export async function runRosterTests() {
   const rid = () => `req-${String(++n).padStart(8, '0')}`;
   const bookRaw = (login: string, day: string, kind: 'WO' | 'PL' = 'WO', extra: Record<string, any> = {}) =>
     call('POST', '/api/roster/entries', { token: tok(login), body: { day, kind, requestId: rid(), ...extra } });
-  // Every request waits for the TL. Most scenarios need a confirmed first weekday off to start from, so this
-  // books it and has a manager approve it; 2nd, weekend and PL requests are left waiting.
-  const book = async (login: string, day: string, kind: 'WO' | 'PL' = 'WO', extra: Record<string, any> = {}) => {
-    const x = await bookRaw(login, day, kind, extra);
-    if (x.status === 200 && /^A weekly off needs/.test(x.json?.message || '')) {
-      const d = await call('POST', `/api/roster/entries/${x.json.entry.id}/decision`, { token: tok(L.manager), body: { decision: 'approve' } });
-      if (d.status === 200) x.json.entry = d.json.entry;
-    }
-    return x;
-  };
+  const book = bookRaw;
   const asAgent = (i: number) => A(i).login;
   const msg = (r: { json: any }) => `${r.json?.code || ''} ${r.json?.error || ''}`;
 
@@ -153,11 +144,9 @@ export async function runRosterTests() {
 
     // ------------------------------------------------------------------
     section('rostering: booking rules (team A has 6 agents: default weekday limit 2)');
-    r = await bookRaw(asAgent(1), '2026-11-19');
+    r = await book(asAgent(1), '2026-11-19');
     const first = r.json?.entry;
-    check('even the first weekday WO under the limit waits for the TL', r.status === 200 && first?.status === 'pending' && first.needsApproval === true && first.source === 'self', r.text);
-    r = await call('POST', `/api/roster/entries/${first.id}/decision`, { token: tok(L.tlA), body: { decision: 'approve' } });
-    check('and is confirmed when the TL approves', r.status === 200 && r.json.entry.status === 'approved', r.text);
+    check('the first weekday WO of a week, under the limit, is confirmed without the TL', r.status === 200 && first?.status === 'approved' && first.needsApproval === false && first.source === 'self', r.text);
     r = await book(asAgent(2), '2026-11-19');
     check('a second agent takes the second slot (2 of 2)', r.status === 200 && r.json.entry.status === 'approved', r.text);
     r = await book(asAgent(3), '2026-11-19');
@@ -172,7 +161,6 @@ export async function runRosterTests() {
     check('another agent cannot reuse that request id (409)', r.status === 409 && r.json.code === 'REQUEST_REUSED', msg(r));
     r = await call('GET', '/api/roster/me', { token: tok(asAgent(4)) });
     check('the replay created exactly one row', r.json.entries.filter((e: any) => e.day === '2026-11-20').length === 1, r.text.slice(0, 200));
-    await call('POST', `/api/roster/entries/${a4Fri.id}/decision`, { token: tok(L.tlA), body: { decision: 'approve' } });
 
     r = await book(asAgent(1), '2026-11-20');
     const a1Fri = r.json?.entry;
@@ -324,7 +312,7 @@ export async function runRosterTests() {
     r = await call('PUT', '/api/roster/limits', { token: tok(L.tlA), body: { day: '2026-11-26', maxInactive: 1, note: 'Sale' } });
     check('the TL sets a limit of 1 for Thu 26 Nov', r.status === 200 && r.json.maxInactive === 1, r.text);
     r = await book(asAgent(1), '2026-11-26');
-    check('a1 takes the one slot (pending, it is their 2nd... no: first WO that week; confirmed)', r.status === 200, r.text);
+    check('a1 takes the one slot (first WO that week: confirmed)', r.status === 200, r.text);
     r = await book(asAgent(2), '2026-11-26');
     check('a2 is refused: the date limit is 1', r.status === 409 && r.json.code === 'LIMIT_REACHED' && /limit for Thu 26 Nov is 1/.test(r.json.error), msg(r));
 
@@ -415,9 +403,11 @@ export async function runRosterTests() {
     // ------------------------------------------------------------------
     section('rostering: swaps (team C: 5 agents, limit 1 a day; c1-c3 HO Dighe, c4 Store Andheri)');
     const loginC = (i: number) => C(i).login;
+    // a confirmed weekly off to start from: a later booking in a week is a change, so a manager approves it
     const wo = async (login: string, day: string) => {
-      const x = await book(login, day);
-      return x.json?.entry as any;
+      let entry = (await book(login, day)).json?.entry as any;
+      if (entry?.status === 'pending') entry = (await call('POST', `/api/roster/entries/${entry.id}/decision`, { token: tok(L.manager), body: { decision: 'approve' } })).json?.entry;
+      return entry;
     };
     const mine = async (login: string, day: string) => {
       const x = await call('GET', '/api/roster/me', { token: tok(login) });
@@ -731,7 +721,22 @@ export async function runRosterTests() {
       };
       const s1 = await approvedStoreWo(1, '2026-12-17');
       const s2 = await approvedStoreWo(2, '2026-12-16');
-      check('approval reason: a plain weekly off', (await inbox(L.tlB)).some((x) => x.kind === 'approval_needed' && /Needs approval: every weekly off needs approval/.test(x.body)));
+      check('a first weekly off asks nothing of the TL', !(await inbox(L.tlB)).some((x) => x.kind === 'approval_needed' && /17 Dec/.test(x.body)));
+      // only a change needs the TL: another day after a confirmed one was given up is still a change
+      const booked3 = await book(C(3).login, '2026-12-22');
+      const first3 = booked3.json.entry;
+      await call('POST', `/api/roster/entries/${first3.id}/cancel`, { token: tok(C(3).login), body: {} });
+      await call('POST', `/api/roster/entries/${first3.id}/cancel-decision`, { token: tok(L.tlC), body: { decision: 'approve' } });
+      let again = await book(C(3).login, '2026-12-23');
+      check('moving a confirmed weekly off to another day waits for the TL', again.status === 200 && again.json.entry.status === 'pending' && /needs your TL/.test(again.json.message), again.text);
+      check('the TL is told it is a change', (await inbox(L.tlC)).some((x) => x.kind === 'approval_needed' && /23 Dec\. Needs approval: a change to the weekly off/.test(x.body)));
+      const week3 = (await call('GET', '/api/roster/me', { token: tok(C(3).login) })).json.weeks.find((w: any) => w.weekStart === '2026-12-21');
+      check('the dashboard knows that week already had one', week3?.hadWo === true, JSON.stringify(week3));
+      // a request that was only ever waiting, then withdrawn, does not count
+      const sat = (await book(C(4).login, '2026-12-26')).json.entry;
+      await call('POST', `/api/roster/entries/${sat.id}/cancel`, { token: tok(C(4).login), body: {} });
+      again = await book(C(4).login, '2026-12-24');
+      check('after withdrawing a request that was never approved, the next one is still the first', again.status === 200 && again.json.entry.status === 'approved', again.text);
       const key2: string = (await call('POST', '/api/roster/totp/setup', { token: tok(B(2).login), body: {} })).json.secret;
       await call('POST', '/api/roster/totp/confirm', { token: tok(B(2).login), body: { code: totpCode(key2, totpStep(now)) } });
       now += 60_000;
