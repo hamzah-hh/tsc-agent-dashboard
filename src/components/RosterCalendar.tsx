@@ -54,8 +54,8 @@ export function PeriodBar({ view, offset, today, lastDay, onChange }: { view: Ro
   );
 }
 
-const tint = (e: Pick<RosterEntryDTO, 'status' | 'kind'>) =>
-  e.status === 'pending'
+const tint = (e: Pick<RosterEntryDTO, 'status' | 'kind' | 'cancelRequested'>) =>
+  e.status === 'pending' || e.cancelRequested
     ? 'bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200'
     : e.kind === 'PL'
     ? 'bg-indigo-100 text-indigo-900 dark:bg-indigo-500/20 dark:text-indigo-200'
@@ -106,7 +106,7 @@ export function MonthGrid({ period, today, days, entryOn, selected, onSelect }: 
               type="button"
               disabled={past || !info}
               onClick={() => onSelect(day)}
-              aria-label={`${dayLabel(day)}${entry ? `, ${entry.kind}${entry.status === 'pending' ? ' waiting for TL' : ''}` : ''}`}
+              aria-label={`${dayLabel(day)}${entry ? `, ${entry.kind}${entry.cancelRequested ? ' cancel waiting for TL' : entry.status === 'pending' ? ' waiting for TL' : ''}` : ''}`}
               aria-pressed={selected === day}
               className={`min-h-[56px] sm:min-h-[68px] min-w-0 rounded-lg border p-1.5 sm:p-2 text-left flex flex-col justify-between gap-1 transition ${
                 selected === day ? 'border-accent ring-2 ring-accent/60' : day === today ? 'border-accent' : entry ? 'border-transparent' : 'border-slate-200 dark:border-line'
@@ -124,7 +124,7 @@ export function MonthGrid({ period, today, days, entryOn, selected, onSelect }: 
               {entry ? (
                 <span className="text-[11px] font-extrabold leading-tight truncate">
                   {entry.kind}
-                  {entry.status === 'pending' && <span aria-hidden>?</span>}
+                  {(entry.status === 'pending' || entry.cancelRequested) && <span aria-hidden>?</span>}
                 </span>
               ) : info && !past ? (
                 <span className={`text-[10px] leading-tight truncate ${info.weekend ? 'text-slate-400 dark:text-slate-500' : full ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-slate-500 dark:text-slate-400'}`}>

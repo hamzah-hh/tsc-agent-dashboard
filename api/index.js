@@ -4757,14 +4757,12 @@ function effectiveLimit(day, dateLimit, allDaysLimit, teamSize) {
   if (isWeekend(day)) return { limit: null, source: "none" };
   return { limit: defaultWeekdayLimit(teamSize), source: "default" };
 }
-var weeklyOffNeedsTl = (agentType) => agentType === "STORE";
-function bookingOutcome(kind, day, weekWoCount, tlForEveryWo = false) {
+function bookingOutcome(kind, day, weekWoCount) {
   const weekend = isWeekend(day);
   if (kind === "PL") return { status: "pending", needsApproval: true, enforceLimit: !weekend, why: "Planned leave always needs your TL's approval." };
   if (weekend) return { status: "pending", needsApproval: true, enforceLimit: false, why: "A Saturday or Sunday off needs your TL's approval." };
-  if (tlForEveryWo) return { status: "pending", needsApproval: true, enforceLimit: true, why: "Store Callers: every weekly off needs your TL's approval." };
   if (weekWoCount >= 1) return { status: "pending", needsApproval: true, enforceLimit: true, why: "A second weekly off in the same week needs your TL's approval." };
-  return { status: "approved", needsApproval: false, enforceLimit: true, why: "Confirmed: your first weekly off of the week, within the team limit." };
+  return { status: "pending", needsApproval: true, enforceLimit: true, why: "A weekly off needs your TL's approval. Your place under the team limit is held while you wait." };
 }
 var norm = (s) => String(s ?? "").trim().toLowerCase();
 function teamKeyOf(agent) {
@@ -5086,7 +5084,8 @@ function registerRosterRoutes(api, ctx) {
   };
   const ENTRY_COLS = `e.id::text AS id, e.agent_email, e.day::text AS day, e.kind, e.status, e.needs_approval, e.team_key, e.source, e.reason,
     e.over_limit, e.created_by, to_char(e.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at, e.decided_by,
-    to_char(e.decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS decided_at, e.decision_note, e.is_test`;
+    to_char(e.decided_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS decided_at, e.decision_note, e.is_test,
+    (e.cancel_requested_at IS NOT NULL AND e.status = 'approved') AS cancel_requested, e.cancel_note`;
   const toEntry = (row, name) => ({
     id: row.id,
     agentEmail: row.agent_email,
@@ -5095,6 +5094,8 @@ function registerRosterRoutes(api, ctx) {
     kind: row.kind,
     status: row.status,
     needsApproval: Boolean(row.needs_approval),
+    cancelRequested: Boolean(row.cancel_requested),
+    cancelNote: row.cancel_note ?? null,
     source: row.source,
     reason: row.reason,
     overLimit: Boolean(row.over_limit),
@@ -5135,6 +5136,14 @@ function registerRosterRoutes(api, ctx) {
         text: `INSERT INTO roster_audit (actor, actor_role, action, entry_id, agent_email, team_key, day, detail)
                SELECT 'system', 'system', 'expire', id, agent_email, team_key, day, '{}'::jsonb
                FROM roster_entry WHERE status = 'expired' AND updated_at = now()`
+      },
+      // A cancellation nobody decided before the day started: the day off stays
+      { text: `UPDATE roster_entry SET cancel_requested_at = NULL, updated_at = now() WHERE status = 'approved' AND cancel_requested_at IS NOT NULL AND day <= $1::date`, params: [today] },
+      {
+        text: `INSERT INTO app_notification (recipient, kind, title, body, entry_id)
+               SELECT agent_email, 'expired', 'Cancellation not approved in time', 'Your day off on ' || day::text || ' stays as it was.', id
+               FROM roster_entry WHERE status = 'approved' AND updated_at = now() AND day <= $1::date`,
+        params: [today]
       },
       // A swap request nobody finished before it lapsed
       { text: `UPDATE roster_swap SET status = 'expired', updated_at = now() WHERE status IN ('awaiting_partner','awaiting_tl') AND expires_at <= $1::timestamptz`, params: [new Date(nowMs).toISOString()] },
@@ -5201,7 +5210,7 @@ function registerRosterRoutes(api, ctx) {
       try {
         if (isStaff(actor)) {
           if (actor.teamKeys.length) {
-            const p = await db.query(`SELECT count(*)::int AS n FROM roster_entry WHERE status = 'pending' AND team_key = ANY($1::text[]) AND day > $2::date`, [actor.teamKeys, istDay(clock())]);
+            const p = await db.query(`SELECT count(*)::int AS n FROM roster_entry WHERE (status = 'pending' OR (status = 'approved' AND cancel_requested_at IS NOT NULL)) AND team_key = ANY($1::text[]) AND day > $2::date`, [actor.teamKeys, istDay(clock())]);
             badge = p[0]?.n ?? 0;
             const sw = await db.query(`SELECT count(*)::int AS n FROM roster_swap WHERE status = 'awaiting_tl' AND team_key = ANY($1::text[])`, [actor.teamKeys]);
             badge += sw[0]?.n ?? 0;
@@ -5249,7 +5258,6 @@ function registerRosterRoutes(api, ctx) {
       }
       const body = {
         swapByCode: await totpReady(db),
-        woNeedsTl: weeklyOffNeedsTl(agent.agentType),
         today,
         firstDay: firstChangeableDay(viewerRole, nowMs),
         woLastDay: woLast,
@@ -5299,8 +5307,6 @@ function registerRosterRoutes(api, ctx) {
       const enforce = forceApproved ? !override2 : !weekend;
       const defaultCap = weekend ? null : defaultWeekdayLimit(teamSizeOf(actor, key, test));
       const source = actor.role === "agent" ? "self" : actor.role === "tl" ? "tl" : "manager";
-      const tlForEveryWo = weeklyOffNeedsTl(target.agentType);
-      const alwaysWaits = weekend || kind === "WO" && tlForEveryWo;
       const stmts = [
         { text: `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, params: [`roster:agentweek:${email}:${weekStart(day)}`] },
         { text: `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, params: [`roster:teamday:${key}:${day}`] },
@@ -5309,7 +5315,7 @@ function registerRosterRoutes(api, ctx) {
                    SELECT COALESCE(
                      (SELECT max_inactive FROM roster_limit WHERE team_key = $6::text AND day = $2::date),
                      (SELECT max_inactive FROM roster_limit WHERE team_key = $6::text AND day IS NULL),
-                     $15::int) AS n),
+                     $14::int) AS n),
                  used AS (
                    SELECT count(*)::int AS n FROM roster_entry
                    WHERE team_key = $6::text AND day = $2::date AND is_test = $11::boolean
@@ -5321,19 +5327,18 @@ function registerRosterRoutes(api, ctx) {
                    INSERT INTO roster_entry (agent_email, day, kind, status, needs_approval, team_key, agent_type, location, source, reason,
                                              over_limit, created_by, request_id, is_test, decided_by, decided_at)
                    SELECT $1::text, $2::date, $3::text,
-                          CASE WHEN $17::boolean THEN 'approved'
-                               WHEN ($3::text = 'PL' OR $14::boolean OR (SELECT n FROM week) >= 1) THEN 'pending' ELSE 'approved' END,
-                          (($3::text = 'PL' OR $14::boolean OR (SELECT n FROM week) >= 1) AND NOT $17::boolean),
+                          CASE WHEN $16::boolean THEN 'approved' ELSE 'pending' END,
+                          NOT $16::boolean,
                           $6::text, $7::text, $8::text, $4::text, $9::text,
                           ((SELECT n FROM cap) IS NOT NULL AND (SELECT n FROM used) >= (SELECT n FROM cap)),
                           $5::text, $10::text, $11::boolean,
-                          CASE WHEN $17::boolean THEN $5::text END, CASE WHEN $17::boolean THEN now() END
-                   WHERE (NOT $16::boolean OR (SELECT n FROM cap) IS NULL OR (SELECT n FROM used) < (SELECT n FROM cap))
-                     AND ($18::int IS NULL OR $3::text = 'PL' OR (SELECT n FROM week) < $18::int)
+                          CASE WHEN $16::boolean THEN $5::text END, CASE WHEN $16::boolean THEN now() END
+                   WHERE (NOT $15::boolean OR (SELECT n FROM cap) IS NULL OR (SELECT n FROM used) < (SELECT n FROM cap))
+                     AND ($17::int IS NULL OR $3::text = 'PL' OR (SELECT n FROM week) < $17::int)
                    ON CONFLICT DO NOTHING
                    RETURNING id)
                  SELECT (SELECT n FROM cap) AS cap, (SELECT n FROM used) AS used, (SELECT n FROM week) AS week_wo, (SELECT count(*)::int FROM ins) AS inserted`,
-          params: [email, day, kind, source, actor.login, key, target.agentType, norm2(target.location) ? target.location : "", reason, requestId, test, weekStart(day), weekEnd(day), alwaysWaits, defaultCap, enforce, forceApproved, null]
+          params: [email, day, kind, source, actor.login, key, target.agentType, norm2(target.location) ? target.location : "", reason, requestId, test, weekStart(day), weekEnd(day), defaultCap, enforce, forceApproved, null]
         },
         {
           text: `INSERT INTO roster_audit (actor, actor_role, action, entry_id, agent_email, team_key, day, detail, note)
@@ -5350,13 +5355,12 @@ function registerRosterRoutes(api, ctx) {
                SELECT $2::text, CASE WHEN e.status = 'pending' THEN 'approval_needed' ELSE 'booked' END,
                       CASE WHEN e.status = 'pending' THEN $3::text ELSE $4::text END,
                       $5::text || ' on ' || $6::text || CASE WHEN e.over_limit THEN ' (over the limit)' ELSE '' END ||
-                      CASE WHEN e.status = 'pending' THEN '. Needs approval: ' || concat_ws('; ',
+                      CASE WHEN e.status = 'pending' THEN '. Needs approval: ' || COALESCE(NULLIF(concat_ws('; ',
                         CASE WHEN e.kind = 'PL' THEN 'planned leave' END,
                         CASE WHEN e.kind = 'WO' AND $7::boolean THEN 'weekend day off' END,
-                        CASE WHEN e.kind = 'WO' AND $10::boolean THEN 'Store Caller weekly off' END,
                         CASE WHEN e.kind = 'WO' AND other.n > 0 THEN
                           'already has ' || other.n::text || CASE WHEN other.n = 1 THEN ' weekly off' ELSE ' weekly offs' END || ' that week (' || other.days || ')' END
-                      ) ELSE '' END,
+                      ), ''), 'every weekly off needs approval') ELSE '' END,
                       e.id
                FROM roster_entry e
                CROSS JOIN LATERAL (
@@ -5366,7 +5370,7 @@ function registerRosterRoutes(api, ctx) {
                  WHERE o.agent_email = e.agent_email AND o.id <> e.id AND o.kind = 'WO' AND o.status IN ('pending','approved')
                    AND o.day BETWEEN $8::date AND $9::date) other
                WHERE e.request_id = $1::text AND e.created_at = now() AND e.source = 'self'`,
-        params: [requestId, key, `${who} needs your approval`, `${who} booked a day off`, kind === "PL" ? "Planned leave" : "Weekly off", dayLabel(day), weekend, weekStart(day), weekEnd(day), tlForEveryWo]
+        params: [requestId, key, `${who} needs your approval`, `${who} booked a day off`, kind === "PL" ? "Planned leave" : "Weekly off", dayLabel(day), weekend, weekStart(day), weekEnd(day)]
       });
       if (isStaff(actor)) {
         stmts.push({
@@ -5380,7 +5384,7 @@ function registerRosterRoutes(api, ctx) {
       const row = await getEntryByRequest(db, requestId);
       const name = nameOf(actor);
       if (info.inserted === 1 && row) {
-        return res.json({ entry: toEntry(row, name), message: forceApproved ? "Saved." : bookingOutcome(kind, day, info.week_wo ?? 0, tlForEveryWo).why });
+        return res.json({ entry: toEntry(row, name), message: forceApproved ? "Saved." : bookingOutcome(kind, day, info.week_wo ?? 0).why });
       }
       if (row) {
         if (norm2(row.agent_email) === email) return res.json({ entry: toEntry(row, name), replayed: true });
@@ -5395,12 +5399,12 @@ function registerRosterRoutes(api, ctx) {
       throw new RosterError(409, "NOT_ALLOWED", "That could not be saved.");
     })
   );
-  async function changeStatus(db, entry, actor, to, from, note, notify) {
+  async function changeStatus(db, entry, actor, to, from, note, notify, onlyIfCancelAsked = false) {
     const stmts = [
       { text: `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, params: [`roster:teamday:${entry.team_key}:${entry.day}`] },
       {
         text: `UPDATE roster_entry SET status = $2::text, decided_by = $3::text, decided_at = now(), decision_note = $4::text, updated_at = now()
-               WHERE id = $1::uuid AND status = ANY($5::text[]) RETURNING id::text AS id`,
+               WHERE id = $1::uuid AND status = ANY($5::text[])${onlyIfCancelAsked ? " AND cancel_requested_at IS NOT NULL" : ""} RETURNING id::text AS id`,
         params: [entry.id, to, actor.login, note, from]
       },
       {
@@ -5437,6 +5441,90 @@ function registerRosterRoutes(api, ctx) {
     const results = await db.batch(stmts);
     return results[1].length === 1;
   }
+  async function askToCancel(db, entry, actor, note, who) {
+    const what = entry.kind === "PL" ? "planned leave" : "weekly off";
+    const asked = `status = 'approved' AND cancel_requested_at IS NOT NULL AND updated_at = now()`;
+    await db.batch([
+      { text: `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, params: [`roster:teamday:${entry.team_key}:${entry.day}`] },
+      { text: `UPDATE roster_entry SET cancel_requested_at = now(), cancel_note = $2::text, updated_at = now() WHERE id = $1::uuid AND status = 'approved' AND cancel_requested_at IS NULL`, params: [entry.id, note] },
+      {
+        text: `INSERT INTO roster_audit (actor, actor_role, action, entry_id, agent_email, team_key, day, detail, note)
+               SELECT $2::text, $3::text, 'cancel_request', id, agent_email, team_key, day, jsonb_build_object('kind', kind), $4::text
+               FROM roster_entry WHERE id = $1::uuid AND ${asked}`,
+        params: [entry.id, actor.login, actor.role, note]
+      },
+      {
+        text: `INSERT INTO app_notification (recipient, kind, title, body, entry_id)
+               SELECT team_key, 'approval_needed', $2::text, $3::text, id FROM roster_entry WHERE id = $1::uuid AND ${asked}`,
+        params: [entry.id, `${who} wants to cancel a ${what}`, `${dayLabel(entry.day)}. Needs approval: cancelling a confirmed ${what}.`]
+      }
+    ]);
+  }
+  api.post(
+    "/api/roster/entries/:id/cancel-withdraw",
+    route(async (req, res) => {
+      const actor = await actorOrRefuse(req);
+      const db = needDb();
+      const entry = await getEntry(db, String(req.params.id));
+      if (!entry || !inScope(actor, entry.agent_email, entry.team_key)) throw new RosterError(404, "NOT_FOUND", "Entry not found.");
+      if (actor.role !== "agent") throw new RosterError(403, "FORBIDDEN", "Only the agent can withdraw their request.");
+      const results = await db.batch([
+        { text: `UPDATE roster_entry SET cancel_requested_at = NULL, updated_at = now() WHERE id = $1::uuid AND status = 'approved' AND cancel_requested_at IS NOT NULL RETURNING id::text AS id`, params: [entry.id] },
+        {
+          text: `INSERT INTO roster_audit (actor, actor_role, action, entry_id, agent_email, team_key, day, detail)
+                 SELECT $2::text, 'agent', 'cancel_withdraw', id, agent_email, team_key, day, '{}'::jsonb FROM roster_entry WHERE id = $1::uuid AND status = 'approved' AND updated_at = now()`,
+          params: [entry.id, actor.login]
+        }
+      ]);
+      if (results[0].length !== 1) throw new RosterError(409, "STATE", "There is no cancellation waiting for this day.");
+      return res.json({ entry: toEntry(await getEntry(db, entry.id), nameOf(actor)) });
+    })
+  );
+  api.post(
+    "/api/roster/entries/:id/cancel-decision",
+    route(async (req, res) => {
+      const actor = await actorOrRefuse(req);
+      if (!isStaff(actor)) throw new RosterError(403, "FORBIDDEN", "Only a TL or manager can approve or reject.");
+      const db = needDb();
+      const nowMs = clock();
+      await expireOverdue(db, nowMs);
+      const entry = await getEntry(db, String(req.params.id));
+      if (!entry || !inScope(actor, entry.agent_email, entry.team_key)) throw new RosterError(404, "NOT_FOUND", "Entry not found.");
+      if (!entry.cancel_requested) throw new RosterError(409, "STATE", "There is no cancellation waiting for this day.");
+      if (!canChangeDay(entry.day, actor.role, nowMs)) throw new RosterError(409, "CUTOFF", `${dayLabel(entry.day)} has started, so this can no longer be decided.`);
+      const decision = String(req.body?.decision ?? "");
+      const note = clean2(req.body?.note, 300, "The note");
+      const label = entry.kind === "PL" ? "planned leave" : "weekly off";
+      if (decision === "approve") {
+        const changed = await changeStatus(db, entry, actor, "cancelled", ["approved"], note, {
+          recipient: entry.agent_email,
+          kind: "approved",
+          title: "Cancellation approved",
+          body: `Your ${label} on ${dayLabel(entry.day)} is cancelled.`
+        }, true);
+        if (!changed) throw new RosterError(409, "STATE", "This request changed. Reload and try again.");
+      } else if (decision === "reject") {
+        if (!note) throw new RosterError(400, "NOTE_REQUIRED", "Say why you are rejecting this.");
+        const results = await db.batch([
+          { text: `UPDATE roster_entry SET cancel_requested_at = NULL, decided_by = $2::text, decided_at = now(), decision_note = $3::text, updated_at = now() WHERE id = $1::uuid AND status = 'approved' AND cancel_requested_at IS NOT NULL RETURNING id::text AS id`, params: [entry.id, actor.login, note] },
+          {
+            text: `INSERT INTO roster_audit (actor, actor_role, action, entry_id, agent_email, team_key, day, detail, note)
+                   SELECT $2::text, $3::text, 'cancel_reject', id, agent_email, team_key, day, '{}'::jsonb, $4::text FROM roster_entry WHERE id = $1::uuid AND status = 'approved' AND updated_at = now()`,
+            params: [entry.id, actor.login, actor.role, note]
+          },
+          {
+            text: `INSERT INTO app_notification (recipient, kind, title, body, entry_id)
+                   SELECT agent_email, 'rejected', 'Cancellation not approved', $2::text, id FROM roster_entry WHERE id = $1::uuid AND status = 'approved' AND updated_at = now()`,
+            params: [entry.id, `Your ${label} on ${dayLabel(entry.day)} stays: ${note}`]
+          }
+        ]);
+        if (results[0].length !== 1) throw new RosterError(409, "STATE", "This request changed. Reload and try again.");
+      } else {
+        throw new RosterError(400, "BAD_REQUEST", "decision must be approve or reject.");
+      }
+      return res.json({ entry: toEntry(await getEntry(db, entry.id), nameOf(actor)) });
+    })
+  );
   api.post(
     "/api/roster/entries/:id/cancel",
     route(async (req, res) => {
@@ -5455,7 +5543,13 @@ function registerRosterRoutes(api, ctx) {
         throw new RosterError(400, "NOTE_REQUIRED", "Say why you are cancelling this for the agent.");
       }
       const name = nameOf(actor);
-      const notify = actor.role === "agent" ? entry.status === "approved" ? { recipient: entry.team_key, kind: "cancelled", title: `${name(entry.agent_email)} cancelled a day off`, body: `${dayLabel(entry.day)}` } : null : { recipient: entry.agent_email, kind: "cancelled_by_staff", title: "Your roster was updated", body: `${actor.name} cancelled your ${entry.kind === "PL" ? "planned leave" : "weekly off"} on ${dayLabel(entry.day)}.` };
+      if (actor.role === "agent" && entry.status === "approved") {
+        if (!entry.cancel_requested) await askToCancel(db, entry, actor, note, name(entry.agent_email));
+        const fresh = await getEntry(db, entry.id);
+        if (!fresh.cancel_requested) throw new RosterError(409, "STATE", "This entry changed. Reload and try again.");
+        return res.json({ entry: toEntry(fresh, name), message: "Sent to your TL. The day stays off until they approve the cancellation." });
+      }
+      const notify = actor.role === "agent" ? null : { recipient: entry.agent_email, kind: "cancelled_by_staff", title: "Your roster was updated", body: `${actor.name} cancelled your ${entry.kind === "PL" ? "planned leave" : "weekly off"} on ${dayLabel(entry.day)}.` };
       const changed = await changeStatus(db, entry, actor, "cancelled", ["pending", "approved"], note, notify);
       if (!changed) throw new RosterError(409, "STATE", "This entry changed. Reload and try again.");
       return res.json({ entry: toEntry(await getEntry(db, entry.id), name) });
@@ -5586,7 +5680,7 @@ function registerRosterRoutes(api, ctx) {
         db.query(`SELECT ${ENTRY_COLS} FROM roster_entry e WHERE e.team_key = $1 AND e.day BETWEEN $2::date AND $3::date ORDER BY e.day, e.created_at`, [key, weekStart(from), weekEnd(to)]),
         dayInfos(db, actor, key, test, from, to, size, actor.role, nowMs),
         db.query(`SELECT max_inactive FROM roster_limit WHERE team_key = $1 AND day IS NULL`, [key]),
-        db.query(`SELECT count(*)::int AS n FROM roster_entry WHERE team_key = $1 AND status = 'pending'`, [key]),
+        db.query(`SELECT count(*)::int AS n FROM roster_entry WHERE team_key = $1 AND (status = 'pending' OR (status = 'approved' AND cancel_requested_at IS NOT NULL))`, [key]),
         unreadCount(db, actor.inboxKeys)
       ]);
       const entries = entryRows.map((r) => toEntry(r, name));
@@ -5688,7 +5782,7 @@ function registerRosterRoutes(api, ctx) {
       const nowMs = clock();
       await expireOverdue(db, nowMs);
       const keys = actor.teamKeys;
-      const rows = keys.length ? await db.query(`SELECT ${ENTRY_COLS} FROM roster_entry e WHERE e.status = 'pending' AND e.team_key = ANY($1::text[]) ORDER BY e.created_at`, [keys]) : [];
+      const rows = keys.length ? await db.query(`SELECT ${ENTRY_COLS} FROM roster_entry e WHERE (e.status = 'pending' OR (e.status = 'approved' AND e.cancel_requested_at IS NOT NULL)) AND e.team_key = ANY($1::text[]) ORDER BY COALESCE(e.cancel_requested_at, e.created_at)`, [keys]) : [];
       const name = nameOf(actor);
       const entries = rows.map((r) => toEntry(r, name));
       const loads = {};
@@ -5907,7 +6001,7 @@ function registerRosterRoutes(api, ctx) {
     const [rows, busy] = await Promise.all([
       db.query(
         `SELECT ${ENTRY_COLS} FROM roster_entry e
-         WHERE e.kind = 'WO' AND e.status = 'approved' AND e.team_key = $1::text AND e.is_test = $2::boolean AND e.agent_email <> $3::text
+         WHERE e.kind = 'WO' AND e.status = 'approved' AND e.cancel_requested_at IS NULL AND e.team_key = $1::text AND e.is_test = $2::boolean AND e.agent_email <> $3::text
            AND e.day BETWEEN $4::date AND $5::date AND e.day <> $6::date
            AND NOT EXISTS (SELECT 1 FROM roster_swap s WHERE s.status IN ('awaiting_partner','awaiting_tl') AND (s.requester_entry = e.id OR s.partner_entry = e.id))
          ORDER BY e.day, e.agent_email`,
@@ -5958,6 +6052,7 @@ function registerRosterRoutes(api, ctx) {
     if (!theirs || theirs.agent_email === mine.agent_email) throw new RosterError(404, "NOT_FOUND", "That colleague's weekly off was not found.");
     for (const e of [mine, theirs]) {
       if (e.kind !== "WO" || e.status !== "approved") throw new RosterError(409, "NOT_ALLOWED", "Only confirmed weekly offs can be swapped.");
+      if (e.cancel_requested) throw new RosterError(409, "NOT_ALLOWED", "A cancellation is waiting for the TL on one of these days, so it cannot be swapped.");
       if (!canChangeDay(e.day, "agent", nowMs)) throw new RosterError(409, "CUTOFF", `Changes for ${dayLabel(e.day)} have closed. Ask your TL.`);
     }
     const partner = actor.everyone.find((a) => norm2(a.officialEmail) === theirs.agent_email);
@@ -6043,8 +6138,8 @@ function registerRosterRoutes(api, ctx) {
           text: `INSERT INTO roster_swap (requester_email, partner_email, requester_entry, partner_entry, requester_day, partner_day, team_key, agent_type, location, is_test,
                                          status, note, expires_at, created_by, request_id)
                  SELECT $1::text, $2::text, $3::uuid, $4::uuid, $5::date, $6::date, $7::text, $8::text, $9::text, $10::boolean, 'awaiting_partner', $11::text, $12::timestamptz, $13::text, $14::text
-                 WHERE (SELECT count(*) FROM roster_entry WHERE id = $3::uuid AND agent_email = $1::text AND kind = 'WO' AND status = 'approved' AND day = $5::date) = 1
-                   AND (SELECT count(*) FROM roster_entry WHERE id = $4::uuid AND agent_email = $2::text AND kind = 'WO' AND status = 'approved' AND day = $6::date) = 1
+                 WHERE (SELECT count(*) FROM roster_entry WHERE id = $3::uuid AND agent_email = $1::text AND kind = 'WO' AND status = 'approved' AND cancel_requested_at IS NULL AND day = $5::date) = 1
+                   AND (SELECT count(*) FROM roster_entry WHERE id = $4::uuid AND agent_email = $2::text AND kind = 'WO' AND status = 'approved' AND cancel_requested_at IS NULL AND day = $6::date) = 1
                    AND NOT EXISTS (SELECT 1 FROM roster_swap s WHERE s.status IN ('awaiting_partner','awaiting_tl')
                                    AND (s.requester_entry IN ($3::uuid, $4::uuid) OR s.partner_entry IN ($3::uuid, $4::uuid)))
                    AND NOT EXISTS (SELECT 1 FROM roster_entry WHERE agent_email = $1::text AND day = $6::date AND status IN ('pending','approved') AND id <> $3::uuid)
@@ -6088,7 +6183,7 @@ function registerRosterRoutes(api, ctx) {
       await expireOverdue(db, nowMs);
       const mineRows = await db.query(
         `SELECT ${ENTRY_COLS} FROM roster_entry e
-         WHERE e.agent_email = $1::text AND e.kind = 'WO' AND e.status = 'approved' AND e.day >= $2::date
+         WHERE e.agent_email = $1::text AND e.kind = 'WO' AND e.status = 'approved' AND e.cancel_requested_at IS NULL AND e.day >= $2::date
            AND NOT EXISTS (SELECT 1 FROM roster_swap s WHERE s.status IN ('awaiting_partner','awaiting_tl') AND (s.requester_entry = e.id OR s.partner_entry = e.id))
          ORDER BY e.day`,
         [myEmail(actor), istDay(nowMs)]
@@ -6126,21 +6221,10 @@ function registerRosterRoutes(api, ctx) {
       }
       const [mine, theirs] = await Promise.all([getEntry(db, String(body.myEntryId ?? "")), getEntry(db, String(body.partnerEntryId ?? ""))]);
       const partner = checkSwapPair(actor, mine, theirs, nowMs);
-      const needsTl = weeklyOffNeedsTl(actor.agent.agentType);
-      await checkSwapAllowance(db, actor, nowMs, needsTl ? "swap_request" : "swap_apply");
+      await checkSwapAllowance(db, actor, nowMs, "swap_request");
       await useCode(db, theirs.agent_email, code, nowMs, `${partner.name} has`);
       const swapId = crypto4.randomUUID();
       const locks = lockDays(mine.team_key, mine.day, theirs.day);
-      const say = (column, title, text2) => ({
-        text: `INSERT INTO app_notification (recipient, kind, title, body) SELECT ${column}, 'swap_applied', $2::text, $3::text FROM roster_swap WHERE id = $1::uuid AND status = 'applied' AND updated_at = now()`,
-        params: [swapId, title, text2]
-      });
-      const applied = [
-        ...tradeStmts(swapId, actor, null),
-        say("requester_email", "Weekly offs swapped", `Your weekly off is now on ${dayLabel(theirs.day)}.`),
-        say("partner_email", `${actor.agent.name} swapped weekly offs with you`, `Your code was used. Your weekly off is now on ${dayLabel(mine.day)}. If you did not agree, tell your TL.`),
-        say("team_key", "Weekly offs swapped", `${actor.agent.name} now has ${dayLabel(theirs.day)} off and ${partner.name} has ${dayLabel(mine.day)} off.`)
-      ];
       const tell = (column, kind, title, text2) => ({
         text: `INSERT INTO app_notification (recipient, kind, title, body) SELECT ${column}, $2::text, $3::text, $4::text FROM roster_swap WHERE id = $1::uuid AND status = 'awaiting_tl' AND created_at = now()`,
         params: [swapId, kind, title, text2]
@@ -6153,7 +6237,7 @@ function registerRosterRoutes(api, ctx) {
                  FROM roster_swap WHERE id = $1::uuid AND status = 'awaiting_tl' AND created_at = now()`,
           params: [swapId, actor.login]
         },
-        tell("team_key", "swap_approval_needed", `${actor.agent.name} and ${partner.name} want to swap weekly offs`, `${dayLabel(mine.day)} and ${dayLabel(theirs.day)}. Needs approval: Store Caller swap, agreed with ${partner.name}'s code. Open Roster to approve.`),
+        tell("team_key", "swap_approval_needed", `${actor.agent.name} and ${partner.name} want to swap weekly offs`, `${dayLabel(mine.day)} and ${dayLabel(theirs.day)}. Needs approval: weekly off swap, agreed with ${partner.name}'s code. Open Roster to approve.`),
         tell("requester_email", "swap_accepted", "Swap waiting for your TL", `Your weekly off stays on ${dayLabel(mine.day)} until your TL approves.`),
         tell("partner_email", "swap_accepted", `${actor.agent.name} asked to swap weekly offs with you`, `Your code was used. Your weekly off stays on ${dayLabel(theirs.day)} until your TL approves. If you did not agree, tell your TL.`)
       ];
@@ -6163,20 +6247,18 @@ function registerRosterRoutes(api, ctx) {
           text: `INSERT INTO roster_swap (id, requester_email, partner_email, requester_entry, partner_entry, requester_day, partner_day, team_key, agent_type, location, is_test,
                                          status, partner_confirmed_at, decided_by, decided_at, decision_note, expires_at, created_by, request_id)
                  SELECT $14::uuid, $1::text, $2::text, $3::uuid, $4::uuid, $5::date, $6::date, $7::text, $8::text, $9::text, $10::boolean,
-                        CASE WHEN $15::boolean THEN 'awaiting_tl' ELSE 'applied' END, now(),
-                        CASE WHEN NOT $15::boolean THEN $12::text END, CASE WHEN NOT $15::boolean THEN now() END,
-                        CASE WHEN NOT $15::boolean THEN 'Confirmed with the colleague''s code' END, $11::timestamptz, $12::text, $13::text
-                 WHERE (SELECT count(*) FROM roster_entry WHERE id = $3::uuid AND agent_email = $1::text AND kind = 'WO' AND status = 'approved' AND day = $5::date) = 1
-                   AND (SELECT count(*) FROM roster_entry WHERE id = $4::uuid AND agent_email = $2::text AND kind = 'WO' AND status = 'approved' AND day = $6::date) = 1
+                        'awaiting_tl', now(), NULL, NULL, NULL, $11::timestamptz, $12::text, $13::text
+                 WHERE (SELECT count(*) FROM roster_entry WHERE id = $3::uuid AND agent_email = $1::text AND kind = 'WO' AND status = 'approved' AND cancel_requested_at IS NULL AND day = $5::date) = 1
+                   AND (SELECT count(*) FROM roster_entry WHERE id = $4::uuid AND agent_email = $2::text AND kind = 'WO' AND status = 'approved' AND cancel_requested_at IS NULL AND day = $6::date) = 1
                    AND NOT EXISTS (SELECT 1 FROM roster_swap s WHERE s.status IN ('awaiting_partner','awaiting_tl')
                                    AND (s.requester_entry IN ($3::uuid, $4::uuid) OR s.partner_entry IN ($3::uuid, $4::uuid)))
                    AND NOT EXISTS (SELECT 1 FROM roster_entry WHERE agent_email = $1::text AND day = $6::date AND status IN ('pending','approved') AND id <> $3::uuid)
                    AND NOT EXISTS (SELECT 1 FROM roster_entry WHERE agent_email = $2::text AND day = $5::date AND status IN ('pending','approved') AND id <> $4::uuid)
                  ON CONFLICT DO NOTHING
                  RETURNING id::text AS id`,
-          params: [myEmail(actor), theirs.agent_email, mine.id, theirs.id, mine.day, theirs.day, mine.team_key, partner.agentType, partner.location, Boolean(mine.is_test), iso(needsTl ? swapExpiryMs(mine.day, theirs.day, nowMs) : nowMs), actor.login, requestId, swapId, needsTl]
+          params: [myEmail(actor), theirs.agent_email, mine.id, theirs.id, mine.day, theirs.day, mine.team_key, partner.agentType, partner.location, Boolean(mine.is_test), iso(swapExpiryMs(mine.day, theirs.day, nowMs)), actor.login, requestId, swapId]
         },
-        ...needsTl ? waiting : applied
+        ...waiting
       ]);
       if (!results[locks.length][0]) throw new RosterError(409, "SWAP_STALE", "One of the weekly offs changed or is already in another swap. Reload and try again.");
       return res.json({ swap: toSwap(await getSwap(db, swapId), name) });
@@ -6314,8 +6396,8 @@ function registerRosterRoutes(api, ctx) {
         {
           text: `UPDATE roster_swap s SET status = 'applied', decided_by = $2::text, decided_at = now(), decision_note = $3::text, updated_at = now()
                  WHERE s.id = $1::uuid AND s.status = 'awaiting_tl' AND s.expires_at > $4::timestamptz
-                   AND (SELECT count(*) FROM roster_entry e WHERE e.id = s.requester_entry AND e.agent_email = s.requester_email AND e.kind = 'WO' AND e.status = 'approved' AND e.day = s.requester_day) = 1
-                   AND (SELECT count(*) FROM roster_entry e WHERE e.id = s.partner_entry AND e.agent_email = s.partner_email AND e.kind = 'WO' AND e.status = 'approved' AND e.day = s.partner_day) = 1
+                   AND (SELECT count(*) FROM roster_entry e WHERE e.id = s.requester_entry AND e.agent_email = s.requester_email AND e.kind = 'WO' AND e.status = 'approved' AND e.cancel_requested_at IS NULL AND e.day = s.requester_day) = 1
+                   AND (SELECT count(*) FROM roster_entry e WHERE e.id = s.partner_entry AND e.agent_email = s.partner_email AND e.kind = 'WO' AND e.status = 'approved' AND e.cancel_requested_at IS NULL AND e.day = s.partner_day) = 1
                    AND NOT EXISTS (SELECT 1 FROM roster_entry e WHERE e.agent_email = s.requester_email AND e.day = s.partner_day AND e.status IN ('pending','approved') AND e.id <> s.requester_entry)
                    AND NOT EXISTS (SELECT 1 FROM roster_entry e WHERE e.agent_email = s.partner_email AND e.day = s.requester_day AND e.status IN ('pending','approved') AND e.id <> s.partner_entry)
                  RETURNING s.id::text AS id`,

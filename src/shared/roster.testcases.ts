@@ -116,7 +116,7 @@ export const rosterTestCases: TestCaseDefinition[] = [
   },
   {
     id: 108,
-    description: 'Booking outcome: first weekday WO approved at once; 2nd WO in the week, any weekend WO and every PL wait for the TL; weekends skip the limit check',
+    description: 'Booking outcome: every WO (first, 2nd, weekend) and every PL waits for the TL; weekends skip the limit check',
     run: () => {
       const o = (kind: 'WO' | 'PL', day: string, n: number) => {
         const x = bookingOutcome(kind, day, n);
@@ -124,7 +124,7 @@ export const rosterTestCases: TestCaseDefinition[] = [
       };
       return same(
         [o('WO', '2026-11-18', 0), o('WO', '2026-11-19', 1), o('WO', '2026-11-21', 0), o('WO', '2026-11-22', 0), o('PL', '2026-11-18', 0), o('PL', '2026-11-21', 0)].join(' '),
-        'approved+limit pending+limit pending pending pending+limit pending'
+        'pending+limit pending+limit pending pending pending+limit pending'
       );
     },
   },

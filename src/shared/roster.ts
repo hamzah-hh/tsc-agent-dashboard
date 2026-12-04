@@ -180,7 +180,7 @@ export function effectiveLimit(day: string, dateLimit: number | null, allDaysLim
 // ------------------------------------------------------------------ booking outcome
 
 export interface BookingOutcome {
-  /** Confirmed at once, or waiting for the TL. */
+  /** An agent's own booking always waits for the TL. */
   status: 'approved' | 'pending';
   needsApproval: boolean;
   /** The day's limit is checked when the agent sends the request (weekdays only; the TL decides weekends). */
@@ -188,17 +188,13 @@ export interface BookingOutcome {
   why: string;
 }
 
-/** Store Callers (Andheri and Bangalore): every weekly off they book or swap needs their TL's approval. */
-export const weeklyOffNeedsTl = (agentType?: string): boolean => agentType === 'STORE';
-
 /** What happens to an agent's own booking, given how many WOs they already have in that week. */
-export function bookingOutcome(kind: RosterKind, day: string, weekWoCount: number, tlForEveryWo = false): BookingOutcome {
+export function bookingOutcome(kind: RosterKind, day: string, weekWoCount: number): BookingOutcome {
   const weekend = isWeekend(day);
   if (kind === 'PL') return { status: 'pending', needsApproval: true, enforceLimit: !weekend, why: 'Planned leave always needs your TL\'s approval.' };
   if (weekend) return { status: 'pending', needsApproval: true, enforceLimit: false, why: 'A Saturday or Sunday off needs your TL\'s approval.' };
-  if (tlForEveryWo) return { status: 'pending', needsApproval: true, enforceLimit: true, why: 'Store Callers: every weekly off needs your TL\'s approval.' };
   if (weekWoCount >= 1) return { status: 'pending', needsApproval: true, enforceLimit: true, why: 'A second weekly off in the same week needs your TL\'s approval.' };
-  return { status: 'approved', needsApproval: false, enforceLimit: true, why: 'Confirmed: your first weekly off of the week, within the team limit.' };
+  return { status: 'pending', needsApproval: true, enforceLimit: true, why: 'A weekly off needs your TL\'s approval. Your place under the team limit is held while you wait.' };
 }
 
 // ------------------------------------------------------------------ teams
@@ -220,6 +216,9 @@ export interface RosterEntryDTO {
   kind: RosterKind;
   status: RosterStatus;
   needsApproval: boolean;
+  /** a confirmed day the agent has asked to cancel, waiting for the TL */
+  cancelRequested: boolean;
+  cancelNote: string | null;
   source: RosterSource;
   reason?: string | null;
   overLimit: boolean;
@@ -261,8 +260,6 @@ export interface RosterStatusResponse {
 export interface RosterMeResponse {
   /** swaps are agreed with the colleague's authenticator code (otherwise: request, accept, TL approval) */
   swapByCode: boolean;
-  /** every weekly off and swap of this agent needs their TL's approval */
-  woNeedsTl: boolean;
   today: string;
   /** first day the agent may still change, last day for WOs, last day for PL */
   firstDay: string;

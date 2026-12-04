@@ -134,6 +134,8 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
     run(() => rosterApi(getIdToken, 'POST', `/api/roster/entries/${e.id}/decision`, { decision, note: note.trim() || undefined, override: withOverride || undefined }), decision === 'approve' ? 'Approved.' : 'Rejected.');
   const decideSwap = (s: RosterSwapDTO, decision: 'approve' | 'reject') =>
     run(() => rosterApi(getIdToken, 'POST', `/api/roster/swaps/${s.id}/decision`, { decision, note: note.trim() || undefined }), decision === 'approve' ? 'Swap approved: the two weekly offs have traded places.' : 'Swap rejected.');
+  const decideCancel = (e: RosterEntryDTO, decision: 'approve' | 'reject') =>
+    run(() => rosterApi(getIdToken, 'POST', `/api/roster/entries/${e.id}/cancel-decision`, { decision, note: note.trim() || undefined }), decision === 'approve' ? 'Cancellation approved.' : 'Rejected: the day off stays.');
   const revoke = (e: RosterEntryDTO) => run(() => rosterApi(getIdToken, 'POST', `/api/roster/entries/${e.id}/revoke`, { note: note.trim() }), 'Revoked.');
   const setDayOff = (email: string, day: string, kind: 'WO' | 'PL') =>
     run(() => rosterApi(getIdToken, 'POST', '/api/roster/entries', { agentEmail: email, day, kind, requestId: newRequestId(), reason: note.trim() || undefined, override: override || undefined }), 'Saved.');
@@ -255,7 +257,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
           Waiting for you {pendingList.length > 0 && <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">{pendingList.length}</span>}
         </h3>
         {pendingList.length === 0 ? (
-          <p className="text-xs text-slate-500 dark:text-slate-400">Nothing waiting. Weekly offs within the limit are confirmed automatically.</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Nothing waiting. Weekly offs, leave, swaps and cancellations show here for you to approve.</p>
         ) : (
           <ul className="divide-y divide-slate-100 dark:divide-line">
             {pendingList.map((e) => {
@@ -268,15 +270,21 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="font-bold text-slate-950 dark:text-fg">{e.agentName}</span>
                     <span className="font-mono text-slate-700 dark:text-slate-300">{dayLabel(e.day)}</span>
-                    <span className={`px-2 py-0.5 rounded font-bold ${chipClass(e)}`}>{e.kind === 'PL' ? 'Planned leave' : 'Weekly off'}</span>
-                    {load && <span className={full ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-slate-500 dark:text-slate-400'}>{load.limit === null ? `${after} off that day if approved (no limit set)` : `${after} of ${load.limit} off that day if approved`}</span>}
-                    {e.reason && <span className="text-slate-500 dark:text-slate-400">"{e.reason}"</span>}
+                    <span className={`px-2 py-0.5 rounded font-bold ${chipClass(e)}`}>{`${e.cancelRequested ? 'Cancel: ' : ''}${e.kind === 'PL' ? 'Planned leave' : 'Weekly off'}`}</span>
+                    {e.cancelRequested && e.cancelNote && <span className="text-slate-500 dark:text-slate-400">"{e.cancelNote}"</span>}
+                    {load && !e.cancelRequested && <span className={full ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-slate-500 dark:text-slate-400'}>{load.limit === null ? `${after} off that day if approved (no limit set)` : `${after} of ${load.limit} off that day if approved`}</span>}
+                    {!e.cancelRequested && e.reason && <span className="text-slate-500 dark:text-slate-400">"{e.reason}"</span>}
                   </div>
                   {rejecting === e.id ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <input value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="Why? (the agent sees this)" maxLength={300} className={`${input} flex-1 min-w-[12rem]`} aria-label="Reason for rejecting" />
-                      <button disabled={busy || !note.trim()} onClick={() => decide(e, 'reject')} className={danger}>Reject</button>
+                      <button disabled={busy || !note.trim()} onClick={() => (e.cancelRequested ? decideCancel(e, 'reject') : decide(e, 'reject'))} className={danger}>Reject</button>
                       <button onClick={() => { setRejecting(null); setNote(''); }} className={outline}>Back</button>
+                    </div>
+                  ) : e.cancelRequested ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button disabled={busy} onClick={() => decideCancel(e, 'approve')} className={primary}>Approve cancellation</button>
+                      <button disabled={busy} onClick={() => { setRejecting(e.id); setNote(''); }} className={outline}>Reject</button>
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2">
@@ -418,7 +426,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                           aria-label={`${a.name}, ${dayLabel(d.day)}${e ? `, ${statusText(e)}` : ''}`}
                           className={`w-full h-7 rounded text-[10px] font-bold ${selected ? 'ring-1 ring-accent' : ''} ${past ? 'opacity-40' : 'hover:bg-slate-100 dark:hover:bg-hover'}`}
                         >
-                          {e ? <span className={`inline-block px-0.5 rounded ${chipClass(e)}`}>{e.status === 'pending' ? `${e.kind}?` : e.kind}</span> : ''}
+                          {e ? <span className={`inline-block px-0.5 rounded ${chipClass(e)}`}>{e.status === 'pending' || e.cancelRequested ? `${e.kind}?` : e.kind}</span> : ''}
                         </button>
                       </td>
                     );

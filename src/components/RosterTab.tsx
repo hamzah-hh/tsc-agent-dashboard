@@ -37,11 +37,11 @@ export const CHIP: Record<string, string> = {
   closed: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
 };
 
-export const statusText = (e: Pick<RosterEntryDTO, 'status' | 'kind'>) =>
-  e.status === 'pending' ? `${e.kind} · waiting for TL` : e.status === 'approved' ? e.kind : `${e.kind} · ${e.status}`;
+export const statusText = (e: Pick<RosterEntryDTO, 'status' | 'kind' | 'cancelRequested'>) =>
+  e.cancelRequested ? `${e.kind} · cancel waiting for TL` : e.status === 'pending' ? `${e.kind} · waiting for TL` : e.status === 'approved' ? e.kind : `${e.kind} · ${e.status}`;
 
-export const chipClass = (e: Pick<RosterEntryDTO, 'status' | 'kind'>) =>
-  e.status === 'pending' ? CHIP.pending : e.status === 'approved' ? (e.kind === 'PL' ? CHIP.plApproved : CHIP.approved) : CHIP.closed;
+export const chipClass = (e: Pick<RosterEntryDTO, 'status' | 'kind' | 'cancelRequested'>) =>
+  e.status === 'pending' || e.cancelRequested ? CHIP.pending : e.status === 'approved' ? (e.kind === 'PL' ? CHIP.plApproved : CHIP.approved) : CHIP.closed;
 
 /** The agent's roster: a whole pay cycle or month at a time for weekly offs and planned leave, requests and inbox. */
 export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged }: RosterTabProps) {
@@ -109,6 +109,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
   const book = (day: string, kind: 'WO' | 'PL') =>
     act(() => rosterApi(getIdToken, 'POST', '/api/roster/entries', { day, kind, requestId: newRequestId(), reason: note.trim() || undefined }), 'Saved.');
   const cancel = (e: RosterEntryDTO) => act(() => rosterApi(getIdToken, 'POST', `/api/roster/entries/${e.id}/cancel`, {}), 'Cancelled.');
+  const keepDay = (e: RosterEntryDTO) => act(() => rosterApi(getIdToken, 'POST', `/api/roster/entries/${e.id}/cancel-withdraw`, {}), 'Kept: your day off stays.');
   const startSwap = async (e: RosterEntryDTO) => {
     setSwapEntry(e);
     setCandidates(null);
@@ -184,14 +185,8 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
             Tap a day to take a weekly off (up to {dayLabel(data.woLastDay)}) or request planned leave (up to {dayLabel(data.plLastDay)}).
           </p>
           <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
-            {data.woNeedsTl ? (
-              <li>Every weekly off, weekly off swap and planned leave: your TL approves</li>
-            ) : (
-              <>
-                <li>First WO Mon to Fri: first come, first served, confirmed at once while the team is under its limit</li>
-                <li>Sat/Sun WO, a 2nd WO in a week and all planned leave: your TL approves</li>
-              </>
-            )}
+            <li>Weekly offs, planned leave, swaps and cancellations: your TL approves each one</li>
+            <li>Mon to Fri places go first come, first served: your request holds one while it waits</li>
           </ul>
         </div>
       </div>
@@ -253,14 +248,19 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
               {!readOnly && !sel?.locked && openSwapEntries.has(selEntry.id) && (
                 <span className="text-xs text-slate-500 dark:text-slate-400">In a swap request: settle it below first.</span>
               )}
-              {!readOnly && !sel?.locked && !openSwapEntries.has(selEntry.id) && selEntry.kind === 'WO' && selEntry.status === 'approved' && !data.swapByCode && (
+              {!readOnly && !sel?.locked && !openSwapEntries.has(selEntry.id) && selEntry.kind === 'WO' && selEntry.status === 'approved' && !selEntry.cancelRequested && !data.swapByCode && (
                 <button disabled={busy} onClick={() => startSwap(selEntry)} className="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-line text-slate-700 dark:text-fg-2 hover:bg-slate-50 dark:hover:bg-hover disabled:opacity-50">
                   Swap with a colleague
                 </button>
               )}
-              {!readOnly && !sel?.locked && !openSwapEntries.has(selEntry.id) && (
+              {!readOnly && !sel?.locked && selEntry.cancelRequested && (
+                <button disabled={busy} onClick={() => keepDay(selEntry)} className="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-line text-slate-700 dark:text-fg-2 hover:bg-slate-50 dark:hover:bg-hover disabled:opacity-50">
+                  Keep this day off
+                </button>
+              )}
+              {!readOnly && !sel?.locked && !openSwapEntries.has(selEntry.id) && !selEntry.cancelRequested && (
                 <button disabled={busy} onClick={() => cancel(selEntry)} className="px-3 py-1.5 rounded-lg text-xs font-bold border border-rose-300 text-rose-700 dark:border-rose-500/40 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/10 disabled:opacity-50">
-                  Cancel
+                  {selEntry.status === 'approved' ? 'Request cancellation' : 'Cancel'}
                 </button>
               )}
               {!readOnly && sel?.locked && (
@@ -283,7 +283,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
                   <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                     {selected > data.woLastDay
                       ? `Weekly offs open up to ${dayLabel(data.woLastDay)}.`
-                      : dayBlocked('WO') || (fullOnWeekday ? "Team limit reached for this day. Pick another day, or ask your TL." : bookingOutcome('WO', selected, weekWo(selected), data.woNeedsTl).why)}
+                      : dayBlocked('WO') || (fullOnWeekday ? "Team limit reached for this day. Pick another day, or ask your TL." : bookingOutcome('WO', selected, weekWo(selected)).why)}
                   </span>
                 </button>
                 <button
@@ -315,7 +315,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
         <div className={`${CARD} text-center text-xs text-slate-500 dark:text-slate-400`}>Tap a day in the calendar to plan it.</div>
       )}
 
-      {!readOnly && data.swapByCode && <WoSwapCards getIdToken={getIdToken} version={data} needsTl={data.woNeedsTl} onSwapped={() => { load(); onChanged?.(); }} />}
+      {!readOnly && data.swapByCode && <WoSwapCards getIdToken={getIdToken} version={data} onSwapped={() => { load(); onChanged?.(); }} />}
 
       {swapEntry && (
         <div className={CARD}>
@@ -400,11 +400,16 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
                   <span className={`px-2 py-0.5 rounded font-bold ${chipClass(e)}`}>{statusText(e)}</span>
                   {e.source !== 'self' && <span className="text-slate-500 dark:text-slate-400">{e.source === 'swap' ? 'from a swap' : `set by ${e.source === 'tl' ? 'your TL' : 'a manager'}`}</span>}
                   {e.decisionNote && <span className="text-slate-500 dark:text-slate-400">"{e.decisionNote}"</span>}
-                  {!readOnly && (e.status === 'pending' || e.status === 'approved') && !openSwapEntries.has(e.id) && !(dayInfo.get(e.day)?.locked ?? true) && (
-                    <button disabled={busy} onClick={() => cancel(e)} className="ml-auto text-rose-700 dark:text-rose-300 font-semibold hover:underline disabled:opacity-50">
-                      Cancel
-                    </button>
-                  )}
+                  {!readOnly && (e.status === 'pending' || e.status === 'approved') && !openSwapEntries.has(e.id) && !(dayInfo.get(e.day)?.locked ?? true) &&
+                    (e.cancelRequested ? (
+                      <button disabled={busy} onClick={() => keepDay(e)} className="ml-auto text-slate-700 dark:text-fg-2 font-semibold hover:underline disabled:opacity-50">
+                        Keep this day off
+                      </button>
+                    ) : (
+                      <button disabled={busy} onClick={() => cancel(e)} className="ml-auto text-rose-700 dark:text-rose-300 font-semibold hover:underline disabled:opacity-50">
+                        {e.status === 'approved' ? 'Request cancellation' : 'Cancel'}
+                      </button>
+                    ))}
                 </li>
               ))}
           </ul>

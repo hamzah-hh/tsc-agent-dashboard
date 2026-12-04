@@ -92,6 +92,9 @@ export async function runApiTests() {
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
+  // Building the in-memory database between calls can block for seconds: an idle connection must not be dropped
+  // meanwhile, or fetch reuses the closed socket and fails with ECONNRESET
+  server.keepAliveTimeout = 120_000;
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (method: string, path: string, opts: { token?: string; body?: any; headers?: Record<string, string> } = {}) => {
     const headers: Record<string, string> = { ...(opts.headers || {}) };
