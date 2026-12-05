@@ -9,7 +9,7 @@ import {
   RosterNotificationDTO,
   RosterSwapDTO,
   RosterView,
-  SwapCandidateDTO,
+  SwapColleagueDTO,
   addDays,
   bookingOutcome,
   dayLabel,
@@ -56,8 +56,10 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
   const [unread, setUnread] = useState(0);
   const [swaps, setSwaps] = useState<RosterSwapDTO[]>([]);
   const [swapEntry, setSwapEntry] = useState<RosterEntryDTO | null>(null);
-  const [candidates, setCandidates] = useState<SwapCandidateDTO[] | null>(null);
+  // Colleagues only: an agent gets a colleague's weekly off from the TL, never from the app
+  const [candidates, setCandidates] = useState<SwapColleagueDTO[] | null>(null);
   const [partnerPick, setPartnerPick] = useState('');
+  const [partnerDay, setPartnerDay] = useState('');
   const [swapNote, setSwapNote] = useState('');
 
   const load = useCallback(async () => {
@@ -114,10 +116,11 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
     setSwapEntry(e);
     setCandidates(null);
     setPartnerPick('');
+    setPartnerDay('');
     setSwapNote('');
     setMessage(null);
     try {
-      setCandidates((await rosterApi<{ candidates: SwapCandidateDTO[] }>(getIdToken, 'GET', `/api/roster/swap-candidates?entryId=${e.id}`)).candidates);
+      setCandidates((await rosterApi<{ colleagues: SwapColleagueDTO[] }>(getIdToken, 'GET', `/api/roster/swap-candidates?entryId=${e.id}`)).colleagues);
     } catch (err: any) {
       setMessage({ ok: false, text: err?.message || 'Could not load colleagues to swap with.' });
       setSwapEntry(null);
@@ -125,7 +128,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
   };
   const sendSwap = () =>
     act(async () => {
-      await rosterApi(getIdToken, 'POST', '/api/roster/swaps', { myEntryId: swapEntry!.id, partnerEntryId: partnerPick, requestId: newRequestId(), note: swapNote.trim() || undefined });
+      await rosterApi(getIdToken, 'POST', '/api/roster/swaps', { myEntryId: swapEntry!.id, partnerEmail: partnerPick, partnerDay, requestId: newRequestId(), note: swapNote.trim() || undefined });
       setSwapEntry(null);
       return { message: 'Swap request sent. Your colleague has to accept, then your TL approves.' };
     }, 'Swap request sent.');
@@ -324,28 +327,40 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
         <div className={CARD}>
           <h3 className="text-sm font-bold text-slate-950 dark:text-fg mb-1">Swap your weekly off on {dayLabel(swapEntry.day)}</h3>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">
-            You can swap with a colleague of the same caller type and location, under the same team leader, in the same week. They have to accept, then your TL approves.
+            You can swap with a colleague of the same caller type and location, under the same team leader, in the same week. Ask your TL which day your colleague has off: the app does not show other agents' weekly offs. They have to accept, then your TL approves.
           </p>
           {candidates === null ? (
             <p className="text-xs text-slate-500 dark:text-slate-400">Looking for colleagues...</p>
           ) : candidates.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">Nobody can swap with you this week: no colleague of your type and team has a different weekly off in the same week.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Nobody to swap with: there is no other agent of your caller type, location and TL.</p>
           ) : (
-            <fieldset className="space-y-1.5">
-              <legend className="sr-only">Pick a colleague and their weekly off</legend>
-              {candidates.map((c) => (
-                <label key={c.entryId} className="flex items-center gap-2 text-xs text-slate-800 dark:text-fg cursor-pointer">
-                  <input type="radio" name="swap-partner" value={c.entryId} checked={partnerPick === c.entryId} onChange={() => setPartnerPick(c.entryId)} />
-                  <span className="font-semibold">{c.agentName}</span>
-                  <span className="text-slate-500 dark:text-slate-400">has {dayLabel(c.day)} off</span>
-                </label>
-              ))}
-            </fieldset>
+            <div className="grid gap-2 sm:grid-cols-2 max-w-lg">
+              <label className="text-xs text-slate-800 dark:text-fg">
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1">Colleague</span>
+                <select value={partnerPick} onChange={(e) => setPartnerPick(e.target.value)} className="w-full border border-slate-300 dark:border-line bg-white dark:bg-panel text-slate-800 dark:text-fg rounded-lg px-2 py-1.5 text-xs">
+                  <option value="">Select a colleague</option>
+                  {candidates.map((c) => (
+                    <option key={c.agentEmail} value={c.agentEmail}>{c.agentName}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs text-slate-800 dark:text-fg">
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1">Their weekly off (ask your TL)</span>
+                <select value={partnerDay} onChange={(e) => setPartnerDay(e.target.value)} className="w-full border border-slate-300 dark:border-line bg-white dark:bg-panel text-slate-800 dark:text-fg rounded-lg px-2 py-1.5 text-xs">
+                  <option value="">Select their day</option>
+                  {Array.from({ length: 7 }, (_, i) => addDays(weekStart(swapEntry.day), i))
+                    .filter((d) => d !== swapEntry.day)
+                    .map((d) => (
+                      <option key={d} value={d}>{dayLabel(d)}</option>
+                    ))}
+                </select>
+              </label>
+            </div>
           )}
           {candidates && candidates.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <input value={swapNote} maxLength={300} onChange={(e) => setSwapNote(e.target.value)} placeholder="Note for your colleague (optional)" aria-label="Note for your colleague" className="flex-1 min-w-[14rem] border border-slate-300 dark:border-line bg-white dark:bg-panel text-slate-800 dark:text-fg rounded-lg px-3 py-1.5 text-xs" />
-              <button disabled={busy || !partnerPick} onClick={sendSwap} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-900 text-white dark:bg-accent dark:text-on-accent disabled:opacity-50">
+              <button disabled={busy || !partnerPick || !partnerDay} onClick={sendSwap} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-900 text-white dark:bg-accent dark:text-on-accent disabled:opacity-50">
                 Send swap request
               </button>
             </div>

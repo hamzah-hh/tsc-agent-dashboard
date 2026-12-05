@@ -423,10 +423,12 @@ export async function runRosterTests() {
     check('four weekly offs on four days, each confirmed (team C limit is 1 a day)', [e1, e2, e3, e4].every((e) => e?.status === 'approved'), JSON.stringify([e1, e2, e3, e4].map((e) => e?.status)));
 
     r = await call('GET', `/api/roster/swap-candidates?entryId=${e1.id}`, { token: tok(loginC(1)) });
-    check('c1 can swap with c2 and c3 (same type, location and TL, same week) but not with c4 (a Store caller)',
-      r.status === 200 && r.json.candidates.map((c: any) => c.agentName + ':' + c.day).join() === 'Caller 2:2026-11-25,Caller 3:2026-11-26', JSON.stringify(r.json));
+    const c1Names = ((r.json?.colleagues || []) as any[]).map((c) => c.agentName);
+    check('c1 may swap with c2 and c3 (same type, location and TL) but not c4 (a Store caller)',
+      r.status === 200 && c1Names.includes('Caller 2') && c1Names.includes('Caller 3') && !c1Names.includes('Caller 4'), JSON.stringify(r.json));
+    check('… and is never told the weekly off of a colleague: names only, no days', !/2026-11-2[5-7]/.test(r.text) && ((r.json?.colleagues || []) as any[]).every((c) => c.day === undefined && c.entryId === undefined), r.text);
     r = await call('GET', `/api/roster/swap-candidates?entryId=${e4.id}`, { token: tok(loginC(4)) });
-    check('the Store caller has nobody to swap with', r.status === 200 && r.json.candidates.length === 0, r.text);
+    check('the Store caller is offered no HO caller', r.status === 200 && !((r.json?.colleagues || []) as any[]).some((c) => /Caller [123]$/.test(c.agentName)), r.text);
     r = await call('GET', `/api/roster/swap-candidates?entryId=${e1.id}`, { token: tok(loginC(2)) });
     check('nobody else can ask for candidates for your day (404)', r.status === 404);
     r = await call('GET', `/api/roster/swap-candidates?entryId=${e1.id}`, { token: tok(L.tlC) });
@@ -435,20 +437,27 @@ export async function runRosterTests() {
       const x = await call('GET', '/api/roster/me', { token: tok(asAgent(1)) });
       return (x.json.entries as any[]).find((e) => e.day === '2026-11-26' && e.status === 'approved');
     })();
-    const swapBody = (my: any, partner: any, extra: any = {}) => ({ myEntryId: my.id, partnerEntryId: partner.id, requestId: rid(), ...extra });
+    // The agent types the colleague and the day (told by the TL); the app never lists them
+    const swapBody = (my: any, partner: any, extra: any = {}) => ({ myEntryId: my.id, partnerEmail: partner.agentEmail, partnerDay: partner.day, requestId: rid(), ...extra });
     r = await call('POST', '/api/roster/swaps', { token: tok(loginC(1)), body: swapBody(e1, e4) });
     check('swapping with a Store caller is refused (NOT_ELIGIBLE: type and location differ)', r.status === 409 && r.json.code === 'NOT_ELIGIBLE', msg(r));
     r = await call('POST', '/api/roster/swaps', { token: tok(loginC(1)), body: swapBody(e1, a1Entry) });
     check('swapping with another team\'s agent is refused', r.status === 409 && r.json.code === 'NOT_ELIGIBLE', msg(r));
     r = await call('POST', '/api/roster/swaps', { token: tok(loginC(1)), body: swapBody(e1, e1) });
     check('swapping with yourself is refused', r.status === 404 || r.status === 409, msg(r));
+    r = await call('POST', '/api/roster/swaps', { token: tok(loginC(2)), body: { myEntryId: e2.id, partnerEmail: e3.agentEmail, partnerDay: '2026-11-27', requestId: rid() } });
+    check('a wrong day for a colleague is refused (NO_MATCH), telling them to ask the TL', r.status === 409 && r.json.code === 'NO_MATCH' && /TL/.test(r.json.error), msg(r));
+    const probes = await rosterDb.query(`SELECT count(*)::int AS n FROM roster_audit WHERE action = 'swap_request' AND detail->>'noMatch' = 'true' AND agent_email = $1`, [e2.agentEmail]);
+    check('… and the miss counts toward the weekly swap limit, so days cannot be guessed one by one', probes[0]?.n === 1, JSON.stringify(probes));
+    // clean up, so the scenarios below start with c2's weekly allowance unused
+    await rosterDb.query(`DELETE FROM roster_audit WHERE detail->>'noMatch' = 'true'`);
 
     // request, accept, approve
     r = await call('POST', '/api/roster/swaps', { token: tok(loginC(1)), body: swapBody(e1, e2, { note: 'Doctor visit' }) });
     const sw1 = r.json?.swap;
     check('c1 asks c2 to swap Tue 24 for Wed 25 (waits for c2)', r.status === 200 && sw1?.status === 'awaiting_partner' && sw1.requesterDay === '2026-11-24' && sw1.partnerDay === '2026-11-25', r.text);
     check('c2 is told in the app', (await inboxOf(loginC(2))).some((n) => n.kind === 'swap_request' && /Tue 24 Nov/.test(n.body)));
-    const again = await call('POST', '/api/roster/swaps', { token: tok(loginC(1)), body: { myEntryId: e1.id, partnerEntryId: e2.id, requestId: r.json && sw1 ? 'req-swap-replay' : rid() } });
+    const again = await call('POST', '/api/roster/swaps', { token: tok(loginC(1)), body: { myEntryId: e1.id, partnerEmail: e2.agentEmail, partnerDay: e2.day, requestId: r.json && sw1 ? 'req-swap-replay' : rid() } });
     check('a second request while one is open is refused (SWAP_OPEN)', again.status === 409 && again.json.code === 'SWAP_OPEN', msg(again));
     r = await call('POST', `/api/roster/entries/${e1.id}/cancel`, { token: tok(loginC(1)), body: {} });
     check('a weekly off that is in an open swap cannot be cancelled by the agent (SWAP_OPEN)', r.status === 409 && r.json.code === 'SWAP_OPEN', msg(r));
@@ -641,10 +650,10 @@ export async function runRosterTests() {
       process.env.TOTP_ENC_KEY = 'test-only-key-0123456789-abcdefghij';
       r = await call('GET', '/api/roster/me', { token: tok(C(1).login) });
       check('with the key: the page is told to use codes', r.json.swapByCode === true, r.text.slice(0, 100));
-      r = await call('POST', '/api/roster/swaps', { token: tok(C(1).login), body: { myEntryId: w1.id, partnerEntryId: w2.id, requestId: rid() } });
+      r = await call('POST', '/api/roster/swaps', { token: tok(C(1).login), body: { myEntryId: w1.id, partnerEmail: w2.agentEmail, partnerDay: w2.day, requestId: rid() } });
       check('the older request flow is closed (USE_CODE)', r.status === 409 && r.json.code === 'USE_CODE', msg(r));
 
-      const swap = (code: string, requestId = rid(), who = C(1).login) => call('POST', '/api/roster/swaps/with-code', { token: tok(who), body: { myEntryId: w1.id, partnerEntryId: w2.id, code, requestId } });
+      const swap = (code: string, requestId = rid(), who = C(1).login) => call('POST', '/api/roster/swaps/with-code', { token: tok(who), body: { myEntryId: w1.id, partnerEmail: w2.agentEmail, partnerDay: w2.day, code, requestId } });
       r = await swap('123456');
       check('a colleague without a code cannot be swapped with (NO_CODE)', r.status === 409 && r.json.code === 'NO_CODE', msg(r));
 
@@ -667,12 +676,19 @@ export async function runRosterTests() {
       check('a TL cannot set up a code', r.status === 403, msg(r));
 
       r = await call('GET', '/api/roster/swap-options', { token: tok(C(1).login) });
-      const option = (r.json.options as any[])?.find((o) => o.entryId === w2.id);
-      check('B sees A\'s Wednesday against their own Thursday, ready to swap', option?.day === '2026-12-16' && option.myDay === '2026-12-17' && option.ready === true, r.text.slice(0, 200));
+      const mate = (r.json.colleagues as any[])?.find((c) => c.agentEmail === w2.agentEmail);
+      check('B sees their own Thursday and A as ready to swap', r.json.mine?.some((m: any) => m.entryId === w1.id && m.day === '2026-12-17') && mate?.ready === true, r.text.slice(0, 300));
+      check('… but never the Wednesday of A: colleagues come without days', !r.text.includes('2026-12-16') && !r.text.includes(w2.id), r.text.slice(0, 300));
 
       now += 90_000;
       r = await swap(bad());
       check('a wrong code does not swap', r.status === 400 && r.json.code === 'BAD_CODE', msg(r));
+      const wrongDay = (code: string) => call('POST', '/api/roster/swaps/with-code', { token: tok(C(1).login), body: { myEntryId: w1.id, partnerEmail: w2.agentEmail, partnerDay: '2026-12-18', code, requestId: rid() } });
+      r = await wrongDay(bad());
+      check('a wrong day with a wrong code says only that the code is wrong (no hint about the day)', r.status === 400 && r.json.code === 'BAD_CODE', msg(r));
+      r = await wrongDay(good());
+      check('with the code of A, a wrong day is refused (NO_MATCH) and nothing is swapped', r.status === 409 && r.json.code === 'NO_MATCH' && /TL/.test(r.json.error), msg(r));
+      now += 30_000;
       const spent = good();
       const reqId = 'req-code-swap-0001';
       r = await swap(spent, reqId);
@@ -692,7 +708,7 @@ export async function runRosterTests() {
       const mineNow = async (i: number) => ((await call('GET', '/api/roster/me', { token: tok(C(i).login) })).json.entries as any[]).find((e) => e.status === 'approved' && e.day >= '2026-12-14' && e.day <= '2026-12-20');
       const n1 = await mineNow(1);
       const n2 = await mineNow(2);
-      const back = (code: string) => call('POST', '/api/roster/swaps/with-code', { token: tok(C(1).login), body: { myEntryId: n1.id, partnerEntryId: n2.id, code, requestId: rid() } });
+      const back = (code: string) => call('POST', '/api/roster/swaps/with-code', { token: tok(C(1).login), body: { myEntryId: n1.id, partnerEmail: n2.agentEmail, partnerDay: n2.day, code, requestId: rid() } });
       r = await back(spent);
       check('a used code cannot be used again (CODE_USED)', r.status === 409 && r.json.code === 'CODE_USED', msg(r));
       for (let k = 0; k < 4; k++) r = await back(bad());
@@ -740,7 +756,7 @@ export async function runRosterTests() {
       const key2: string = (await call('POST', '/api/roster/totp/setup', { token: tok(B(2).login), body: {} })).json.secret;
       await call('POST', '/api/roster/totp/confirm', { token: tok(B(2).login), body: { code: totpCode(key2, totpStep(now)) } });
       now += 60_000;
-      r = await call('POST', '/api/roster/swaps/with-code', { token: tok(B(1).login), body: { myEntryId: s1.id, partnerEntryId: s2.id, code: totpCode(key2, totpStep(now)), requestId: rid() } });
+      r = await call('POST', '/api/roster/swaps/with-code', { token: tok(B(1).login), body: { myEntryId: s1.id, partnerEmail: s2.agentEmail, partnerDay: s2.day, code: totpCode(key2, totpStep(now)), requestId: rid() } });
       check('a Store code swap waits for the TL', r.status === 200 && r.json.swap.status === 'awaiting_tl', r.text);
       const storeSwap = r.json.swap?.id;
       const storeDays = async (i: number) => ((await call('GET', '/api/roster/me', { token: tok(B(i).login) })).json.entries as any[]).filter((e) => e.status === 'approved' && e.day >= '2026-12-14' && e.day <= '2026-12-20').map((e) => e.day).join();

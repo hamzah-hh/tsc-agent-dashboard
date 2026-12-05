@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeftRight, KeyRound } from 'lucide-react';
-import { RosterTotpResponse, SwapOptionDTO, dayLabel } from '../shared/roster';
+import { RosterTotpResponse, SwapOptionsResponse, addDays, dayLabel, weekStart } from '../shared/roster';
 import { newRequestId, rosterApi } from '../utils/rosterApi';
 import { CARD } from './MetricTile';
 
@@ -93,11 +93,11 @@ function SetupKey({ secret }: { secret: string }) {
 
 /** An agent's WO Swap section (the colleague types or reads out their code here) and their own code setup. */
 export function WoSwapCards({ getIdToken, version, onSwapped }: { getIdToken: () => Promise<string>; version: unknown; onSwapped: () => void }) {
-  const [options, setOptions] = useState<SwapOptionDTO[] | null>(null);
+  const [options, setOptions] = useState<SwapOptionsResponse | null>(null);
   const [enrolled, setEnrolled] = useState<boolean | null>(null);
-  const [day, setDay] = useState('');
-  const [partner, setPartner] = useState('');
   const [give, setGive] = useState('');
+  const [partner, setPartner] = useState('');
+  const [theirDay, setTheirDay] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -108,10 +108,10 @@ export function WoSwapCards({ getIdToken, version, onSwapped }: { getIdToken: ()
   const load = useCallback(async () => {
     try {
       const [o, t] = await Promise.all([
-        rosterApi<{ options: SwapOptionDTO[] }>(getIdToken, 'GET', '/api/roster/swap-options'),
+        rosterApi<SwapOptionsResponse>(getIdToken, 'GET', '/api/roster/swap-options'),
         rosterApi<RosterTotpResponse>(getIdToken, 'GET', '/api/roster/totp'),
       ]);
-      setOptions(o.options);
+      setOptions(o);
       setEnrolled(Boolean(t.enrolled));
     } catch (err: any) {
       setMessage({ ok: false, text: err?.message || 'Could not load the swap options.' });
@@ -123,29 +123,29 @@ export function WoSwapCards({ getIdToken, version, onSwapped }: { getIdToken: ()
     load();
   }, [load, version]);
 
-  const days = [...new Set((options || []).map((o) => o.day))].sort();
-  const onDay = (options || []).filter((o) => o.day === day);
-  const colleagues = [...new Map(onDay.map((o) => [o.entryId, o])).values()];
-  const mine = onDay.filter((o) => o.entryId === partner);
-  const chosen = mine.find((o) => o.myEntryId === give) || (mine.length === 1 ? mine[0] : undefined);
+  // The app never shows a colleague's days off: the agent gets the day from their TL and picks it here
+  const mine = options?.mine || [];
+  const colleagues = options?.colleagues || [];
+  const myWo = mine.find((m) => m.entryId === give) || (mine.length === 1 ? mine[0] : undefined);
+  const mate = colleagues.find((c) => c.agentEmail === partner);
+  const weekDays = myWo ? Array.from({ length: 7 }, (_, i) => addDays(weekStart(myWo.day), i)).filter((d) => d !== myWo.day) : [];
 
-  const pickDay = (d: string) => {
-    setDay(d);
-    setPartner('');
+  const reset = () => {
     setGive('');
+    setPartner('');
+    setTheirDay('');
     setCode('');
-    setMessage(null);
   };
 
   const confirmSwap = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chosen) return;
+    if (!myWo || !mate || !theirDay) return;
     setBusy(true);
     setMessage(null);
     try {
-      await rosterApi(getIdToken, 'POST', '/api/roster/swaps/with-code', { myEntryId: chosen.myEntryId, partnerEntryId: chosen.entryId, code, requestId: newRequestId() });
-      pickDay('');
-      setMessage({ ok: true, text: `Sent to your TL. Your weekly off stays on ${dayLabel(chosen.myDay)} until they approve.` });
+      await rosterApi(getIdToken, 'POST', '/api/roster/swaps/with-code', { myEntryId: myWo.entryId, partnerEmail: mate.agentEmail, partnerDay: theirDay, code, requestId: newRequestId() });
+      reset();
+      setMessage({ ok: true, text: `Sent to your TL. Your weekly off stays on ${dayLabel(myWo.day)} until they approve.` });
       onSwapped();
     } catch (err: any) {
       setCode('');
@@ -186,55 +186,64 @@ export function WoSwapCards({ getIdToken, version, onSwapped }: { getIdToken: ()
           <ArrowLeftRight className="w-4 h-4" /> WO Swap
         </h3>
         <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">
-          Agree it with your colleague first. Pick their day and name, then enter the code from their Google Authenticator. Your TL then approves the swap.
+          Agree it with your colleague first. Ask your TL which day your colleague has off: the app does not show other agents' weekly offs. Then pick your day, your colleague and their day, and enter the code from their Google Authenticator. Your TL then approves the swap.
         </p>
         {options === null ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">Loading...</p>
-        ) : days.length === 0 ? (
+        ) : mine.length === 0 || colleagues.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Nothing to swap right now. You need a confirmed weekly off, and a colleague of your caller type, location and TL with one on another day of the same week.
+            {mine.length === 0
+              ? 'Nothing to swap right now. You need a confirmed weekly off that can still be changed.'
+              : 'Nobody to swap with: there is no other agent of your caller type, location and TL.'}
           </p>
         ) : (
           <form onSubmit={confirmSwap} className="space-y-3">
-            <div>
-              <label htmlFor="swap-day" className={label}>1. Day you want off</label>
-              <select id="swap-day" value={day} onChange={(e) => pickDay(e.target.value)} className={field}>
-                <option value="">Select a day</option>
-                {days.map((d) => (
-                  <option key={d} value={d}>{dayLabel(d)}</option>
-                ))}
-              </select>
-            </div>
-            {day && (
+            {mine.length > 1 && (
               <div>
-                <label htmlFor="swap-agent" className={label}>2. Colleague who has it</label>
-                <select id="swap-agent" value={partner} onChange={(e) => { setPartner(e.target.value); setGive(''); setCode(''); setMessage(null); }} className={field}>
+                <label htmlFor="swap-give" className={label}>1. Your weekly off to give</label>
+                <select id="swap-give" value={give} onChange={(e) => { setGive(e.target.value); setTheirDay(''); setCode(''); setMessage(null); }} className={field}>
+                  <option value="">Select your day</option>
+                  {mine.map((m) => (
+                    <option key={m.entryId} value={m.entryId}>{dayLabel(m.day)}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {mine.length === 1 && myWo && (
+              <p className="text-xs text-slate-800 dark:text-fg">
+                1. Your weekly off to give: <strong>{dayLabel(myWo.day)}</strong>
+              </p>
+            )}
+            {myWo && (
+              <div>
+                <label htmlFor="swap-agent" className={label}>2. Colleague</label>
+                <select id="swap-agent" value={partner} onChange={(e) => { setPartner(e.target.value); setCode(''); setMessage(null); }} className={field}>
                   <option value="">Select a colleague</option>
                   {colleagues.map((c) => (
-                    <option key={c.entryId} value={c.entryId} disabled={!c.ready}>
-                      {c.agentName}{c.ready ? '' : ' (code not set up)'}
+                    <option key={c.agentEmail} value={c.agentEmail} disabled={c.ready === false}>
+                      {c.agentName}{c.ready === false ? ' (code not set up)' : ''}
                     </option>
                   ))}
                 </select>
               </div>
             )}
-            {mine.length > 1 && (
+            {myWo && mate && (
               <div>
-                <label htmlFor="swap-give" className={label}>Which of your weekly offs do you give them?</label>
-                <select id="swap-give" value={give} onChange={(e) => setGive(e.target.value)} className={field}>
-                  <option value="">Select your day</option>
-                  {mine.map((m) => (
-                    <option key={m.myEntryId} value={m.myEntryId}>{dayLabel(m.myDay)}</option>
+                <label htmlFor="swap-their-day" className={label}>3. {mate.agentName}'s weekly off (ask your TL)</label>
+                <select id="swap-their-day" value={theirDay} onChange={(e) => { setTheirDay(e.target.value); setCode(''); setMessage(null); }} className={field}>
+                  <option value="">Select their day</option>
+                  {weekDays.map((d) => (
+                    <option key={d} value={d}>{dayLabel(d)}</option>
                   ))}
                 </select>
               </div>
             )}
-            {chosen && (
+            {myWo && mate && theirDay && (
               <div className="rounded-lg border border-slate-200 dark:border-line p-3 space-y-2">
                 <p className="text-xs text-slate-800 dark:text-fg">
-                  You get <strong>{dayLabel(chosen.day)}</strong>. {chosen.agentName} gets <strong>{dayLabel(chosen.myDay)}</strong>.
+                  You get <strong>{dayLabel(theirDay)}</strong>. {mate.agentName} gets <strong>{dayLabel(myWo.day)}</strong>.
                 </p>
-                <label htmlFor="swap-code" className={label}>3. {chosen.agentName}'s code</label>
+                <label htmlFor="swap-code" className={label}>4. {mate.agentName}'s code</label>
                 <CodeInput id="swap-code" value={code} onChange={setCode} />
                 <button type="submit" disabled={busy || code.length !== 6} className={primary}>
                   Confirm swap

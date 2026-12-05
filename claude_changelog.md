@@ -120,6 +120,7 @@ Code: `src/shared/roster.ts`, `server-roster.ts`. History and detail: `docs/ROST
 - Cut-off: agent until 18:00 the day before; TL until the day starts; Manager/Super Admin any time with a reason.
 - No limit on bookings or cancellations. Swaps: 2 requests a week, 1 open at a time, expire after 72 h or at the earlier cut-off.
 - Swap eligibility: same caller type, location and TL; same week; both WOs confirmed.
+- **Agents never see a colleague's weekly offs** (owner, 5 Dec): they get the day from their TL. The swap screens list only the agent's own swappable WOs and the names of eligible colleagues (`colleaguesFor` in `server-roster.ts`; `SwapOptionsResponse` / `SwapColleagueDTO` in `src/shared/roster.ts`). The agent picks the colleague and types the colleague's day (any other day of the same week). Requests carry `partnerEmail` + `partnerDay`, never an entry id. Code flow: the colleague's code is checked **before** the day, so a wrong day with a wrong code only says the code is wrong; a wrong day with the right code answers `NO_MATCH` ("check the day with your TL"). Older request flow (codes off): a miss also answers `NO_MATCH` and is written to `roster_audit` as a `swap_request` with `noMatch`, so it counts toward the 2-a-week limit and days cannot be guessed one by one. Agents still see per-day slot counts (how many are off), never names.
 - Staff-set entries are confirmed at once. The roster has **no effect on incentives**.
 - Switch: Admin > Rostering. An empty pilot list means every team.
 
@@ -245,7 +246,7 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 2. Check the Admin cycle screen on the live site, and record the production address here.
 3. Find the cause of the Neon data transfer (owner: "we will identify"); 1.14 GB used by 5 Dec.
 4. The agent guide's editable HTML source exists only in a temporary folder, so a future edit may mean rebuilding it.
-5. Update or retire the stale docs in 9.2. Update the agent guide if December uses slab mode or switches.
+5. Update or retire the stale docs in 9.2. Update the agent guide: the WO Swap steps changed on 5 Dec (ask the TL for the colleague's day), and slab mode or switches if December uses them.
 6. Not built: absenteeism data (absent days); retention and purge; relational tables for performance data (Postgres phase B); per-tab sync into them; retiring Firestore.
 7. Unmerged: branch `worktree-agent-a2f4f33e9bf9588fd` (`f8bafac`, Postgres relational foundation, not wired in).
 8. Unconfirmed assumptions: the five Pre Sales ones in `docs/GUIDELINE.md` C2.
@@ -259,6 +260,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **5 Dec** WO Swap no longer shows colleagues' weekly offs; the agent asks the TL and types the colleague's day (see section 6).
 - **5 Dec** (all pushed and deployed; detail in 9.1 and 9.3)
   - `f15c8c7` **Incentive type switches** per plan: revenue incentive, quality, connects, talk time, store-visit rider; Pre Sales calls, talk time, quality gate. Off = pays ₹0, hidden on agent screens, no coaching tips. Requested so cycles without quality data can drop the quality bonus.
   - `8deef6c` **Slab mode**: revenue classes by fixed rupee slabs (owner's example 36.5L / 43.7L / 62.3L / 86.1L at 0.10 / 0.35 / 0.40 / 0.50%) as an alternative to % of target, chosen per plan. All agent screens, projections and the simulator follow it; slab table gains a Max Gross Incentive column.

@@ -390,10 +390,27 @@ export interface RosterTotpResponse {
   agents?: Array<{ email: string; name: string }>;
 }
 
-/** One possible swap: my weekly off against a colleague's. */
+/** One possible swap: my weekly off against a colleague's. (Old shape, no longer sent to agents.) */
 export interface SwapOptionDTO extends SwapCandidateDTO {
   myEntryId: string;
   myDay: string;
   /** the colleague has set up their authenticator code */
   ready: boolean;
+}
+
+/**
+ * A colleague an agent may swap with (same caller type, location and TL). Never carries their days off:
+ * agents get a colleague's weekly off from their TL, not from the app.
+ */
+export interface SwapColleagueDTO {
+  agentEmail: string;
+  agentName: string;
+  /** has set up their authenticator code (only sent when swaps use codes) */
+  ready?: boolean;
+}
+
+/** GET /api/roster/swap-options: my weekly offs that can still be swapped, and who I may swap with. */
+export interface SwapOptionsResponse {
+  mine: Array<{ entryId: string; day: string }>;
+  colleagues: SwapColleagueDTO[];
 }
