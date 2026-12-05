@@ -1,0 +1,245 @@
+# TSC Agent Dashboard: handover summary and change log
+
+Written for a new Claude session first, and for a human taking over second. **Read this instead of re-exploring the repo.** Open the named files only when you need detail.
+
+Last updated: **2026-12-05**, at commit `5dd03d0`. When you change behaviour, update sections 1, 6 and 11 in the same piece of work.
+
+---
+
+## 1. State right now (check this first)
+
+| Item | State on 2026-12-05 |
+|---|---|
+| **Incentive cycle** | `diwali-2026` (1 Oct to 30 Nov) is **over** and still the active cycle. December rows are filtered out until a new cycle is set up. See 9.1 |
+| Last sync | 1 Dec, ok, data up to 30 Nov |
+| Database | Neon Postgres, migrations **010 to 014 all applied** |
+| Rostering | **On for all teams** (pilot list empty). Test mode off |
+| Swap codes (TOTP) | Working: agents have set up codes |
+| Web push | Working: devices are subscribed |
+| Git | App code on `main` was all pushed on 5 Dec; this file was committed after that. Check `git status` for unpushed commits. Vercel deploys `main` automatically |
+| Live site | Not visually checked after the 3-4 Dec roster pushes |
+| Uncommitted | `docs/TSC_Agent_Guide.pdf` (agent guide, 9 pages, matches the 4 Dec rules) |
+
+Database facts above came from a read-only query of production on 2026-12-05. Re-query rather than trusting them later.
+
+## 2. What the product is
+
+An incentive and roster dashboard for The Sleep Company's call sales team (about 70 agents).
+
+- **Agents** see their own incentive (actual and simulated), revenue, call metrics, breaks, raw data, and book weekly offs, planned leave and swaps.
+- **TLs** see their own team, location leaderboards, team summary, and approve roster requests.
+- **Managers** see everything, read-only apart from roster actions.
+- **Super Admin** (the owner, Hamza) also gets Admin, Sync Status and settings.
+- **Cohort report viewers** (a short list in `server-cohort-report.ts`) see a private Talk Time Cohort report.
+
+Source of truth for performance data is a **Google Sheet**. An Apps Script pushes it to the app. The roster and notifications live only in the database.
+
+## 3. Stack and architecture
+
+- **Frontend:** React 19, Vite 8, Tailwind v4, Recharts, lucide-react. Dark-first theme with a light switch. Views are lazy loaded.
+- **API:** Express. All routes are in `server-routes.ts` plus `server-roster.ts`. Used by `server.ts`, by the Vite dev server (`vite-api-plugin.ts`) and by Vercel (`api/_source.ts`).
+- **Hosting:** Vercel, region `sin1`, one function `api/index.js`, 60 s max (`vercel.json`).
+- **`api/index.js` is a committed bundle.** After changing any server or shared code run `npm run build:api` and commit it. CI fails if it differs.
+- **Auth:** Firebase Authentication, Google sign-in only. The server verifies the ID token and requires a verified email.
+- **Database:** Neon Postgres (project `divine-fog-03953452`, Singapore; branches `production`, `preview`).
+  - `doc_store`: one jsonb row per former Firestore document (`DB_MODE=postgres`). Holds config, cycles, agents, access, sync logs, raw data, reports.
+  - Relational tables: `roster_limit`, `roster_entry`, `roster_swap`, `roster_audit`, `roster_totp`, `app_notification`, `push_subscription`, `schema_migrations`.
+- **Firestore** (project `tsc-data-506812`) is untouched since the 9 Nov cut-over and is only the rollback (`DB_MODE=firestore` and redeploy). Its data is now stale. `firebase-applet-config.json` belongs to Auth/client setup.
+- **AI:** optional Gemini 2.5 Flash rewording of coaching text (`server-ai.ts`). Numbers are validated; it never touches a payout.
+
+### Request flow
+Browser signs in with Google, sends the ID token to `/api/*`. `identify()` resolves the role: `config/app.superAdmins`, then `managers`, then `access/{email}` (tl or agent), then the agent list as a fallback.
+
+### Sync flow
+Apps Script (`apps-script/Code.gs`, daily about 1:30 PM IST or "Sync Now") posts to `/api/sync` with the `X-Sync-Key` header. A sheet with an `Agents` tab uses the clean layout (`server-clean-sheet.ts` builds daily rows), then `processImport` in `server-import.ts` calculates and saves agents, access records, leaderboards and the sync log. Unchanged records are not rewritten. A successful sync sends a "Dashboard updated" push. Tabs and columns: `apps-script/README.md`. **Changing `Code.gs` requires pasting it into the sheet's script editor by hand.**
+
+## 4. File map
+
+| Path | What it holds |
+|---|---|
+| `server-routes.ts` | Main API: health, sync, auth session, agent and team data, leaderboards, admin |
+| `server-roster.ts` | Roster, swaps, TOTP, notifications and push routes |
+| `server-roster-db.ts` | Neon connection for roster tables, migration runner |
+| `server-import.ts`, `server-clean-sheet.ts` | Sync pipeline |
+| `server-db.ts`, `server-pg.ts`, `server-firebase-admin.ts` | Database facade, Postgres backend, backend choice |
+| `server-raw-data.ts` | Raw orders and visits, stored in chunks |
+| `server-totp.ts`, `server-push.ts` | Authenticator codes, web push |
+| `server-team-ops.ts`, `server-business-overview.ts`, `server-cohort-report.ts` | Breaks/targets, business overview, private report |
+| `server-login-tracker.ts` | Agent portal time limit (default 30 min AM and 30 min PM) |
+| `server-scope.ts` | `isAgentOfTl` |
+| `src/shared/incentive.ts`, `plans.ts` | **The only incentive calculation**, used by browser and server |
+| `src/shared/roster.ts` | Pure roster rules, used by browser and server |
+| `src/App.tsx` | Sign-in, session, role routing, login timer |
+| `src/components/AgentView.tsx`, `StaffPortal.tsx` | Agent and staff shells |
+| `src/components/RosterTab.tsx`, `StaffRosterTab.tsx`, `RosterCalendar.tsx`, `WoSwapCode.tsx` | Roster UI |
+| `db/migrations/` | Numbered SQL, forward only |
+| `public/sw.js`, `manifest.webmanifest` | Installable app and push |
+| `scripts/` | `migrate.ts`, `monitor.ts`, `push-keys.cjs`, `totp-key.cjs`, `copy-firestore-to-pg.ts` |
+| `tests/`, `src/shared/*.testcases.ts` | Server tests (fake Firestore, PGlite) and rule tests |
+
+Large files: `TestCenter.tsx` (2.3k lines, Admin console), `server-routes.ts`, `server-roster.ts`, `server-import.ts` (1.5k to 1.9k). Grep before reading.
+
+## 5. Incentive rules
+
+Defaults live in `src/shared/plans.ts`; the stored cycle record overrides them.
+
+**Revenue agents (HO, Store)**
+- Target for the whole cycle: HO ₹90,00,000; Store ₹1,30,00,000.
+- Class needs sales **more than** the limit: A >90% (0.15%), B >100% (0.30%), C >120% (0.45%), D >160% (0.60%). Otherwise NQ. The rate applies to all sales.
+- Bonuses (High / Mid thresholds): Quality ≥90 / ≥85; unique connects a day ≥145 / ≥140; talk minutes a day ≥180 / ≥165. Amounts depend on class.
+- Store-visit rider: HO 110/160/200/220, Store 225/290/360/420 visits give ₹2,200/4,000/5,000/7,000.
+- Averages are per active day (worked days from the Dialer tab, half days 0.5), rounded half-up before the band lookup.
+
+**Pre Sales**
+- Quality gate ≥85, otherwise both incentives are ₹0. No audit counts as not met.
+- Calls a day 101+/116+/131+ and talk seconds per call (weighted by calls) 166+/181+/211+ each pay ₹500/1,000/2,000.
+- No revenue, class or rider; not on revenue leaderboards.
+
+**Do not confuse** these bonus thresholds with the Team Summary productivity targets (135 connects, 2h 45m talk, break limits), which only colour figures red.
+
+**Attribution:** orders count on `Credit_Date` (else `Date`). Only people in the `Agents` tab count; a non-Active status excludes them. Some test and named inactive people are hidden at sync by code.
+
+## 6. Roster rules (current, as of 4 Dec)
+
+Code: `src/shared/roster.ts`, `server-roster.ts`. History and detail: `docs/ROSTERING_FINAL_PLAN.md` (read its last section first; older sections are partly superseded).
+
+- Dates are IST. Weeks are Monday to Sunday. Views: **pay cycle** (25th to 24th, default) and calendar month.
+- **Confirmed at once only:** the first Monday to Friday weekly off (WO) of a week with a place free. First come, first served.
+- **Needs TL approval:** any other or changed day (including rebooking after cancelling a confirmed one), a second WO, weekends, planned leave (PL), every swap, cancelling a confirmed day.
+- A cancel request leaves the day approved until decided; it lapses if the day starts. A still-pending request is withdrawn at once.
+- Pending weekday requests hold a place. Team limit default: team size / 5 rounded up, weekdays only; TLs can override per team or date.
+- Booking window: WO to the end of the current month and pay cycle (at least 2 weeks ahead); PL 60 days.
+- Cut-off: agent until 18:00 the day before; TL until the day starts; Manager/Super Admin any time with a reason.
+- No limit on bookings or cancellations. Swaps: 2 requests a week, 1 open at a time, expire after 72 h or at the earlier cut-off.
+- Swap eligibility: same caller type, location and TL; same week; both WOs confirmed.
+- Staff-set entries are confirmed at once. The roster has **no effect on incentives**.
+- Switch: Admin > Rostering. An empty pilot list means every team.
+
+**Swap codes (TOTP):** on when `TOTP_ENC_KEY` (32+ chars) is set and migration 013 ran; otherwise the older request, accept, approve flow. The agent sets up once by QR code or key (**Google Authenticator** is the only app the owner wants named; it cannot be enforced technically). Agent B enters colleague A's 6-digit code; the swap then **waits for the TL**. RFC 6238 SHA-1, 30 s, ±1 step; secrets AES-256-GCM with the agent email as AAD; a code works once; 5 failures lock for 15 minutes (attempt counted atomically before checking). TL or manager can reset. Changing the key forces everyone to set up again.
+
+**Notifications:** in-app inbox plus web push (needs VAPID keys). On iPhone the app must be added to the Home Screen.
+
+## 7. Environment variables
+
+Set in Vercel by the owner. **Never print values; never put keys in code or chat.** `.env.example` is incomplete; this list is from the code.
+
+| Variable | Purpose |
+|---|---|
+| `DB_MODE` | `postgres` in production; `firestore` (code default) or `local` |
+| `DATABASE_URL`, `DATABASE_URL_UNPOOLED` | Neon; unpooled is preferred for migrations |
+| `SYNC_KEY` | Required for sync |
+| `MONITOR_KEY` | Read-only `/api/monitor` |
+| `FIREBASE_SERVICE_ACCOUNT` | Server credential (JSON or base64) |
+| `GEMINI_API_KEY` | Optional AI text |
+| `TOTP_ENC_KEY` | Swap codes (`npm run totp:key`) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web push (`npm run push:keys`) |
+| `SUPER_ADMIN_EMAILS`, `MANAGER_EMAILS` | Seeding a new database only |
+| `COHORT_REPORT_VIEWERS` | Replaces the built-in viewer list |
+| `AI_SYNC_BUDGET_MS`, `AI_START_DEADLINE_MS`, `SLOW_API_MS` | Tuning |
+
+`server-service-account.ts` is a placeholder with an empty key.
+
+## 8. Develop, test, release
+
+```
+npm install
+npm run dev            # http://localhost:3000
+npm run lint           # type-check
+npm test               # rule and calculation tests
+npm run test:server    # database and API tests, no network needed
+npm run build && npm run build:api
+npm run db:migrate     # applies new SQL files (uses the database URL variables)
+```
+
+- In `test:server`, Firestore 403 messages in the log are expected noise. Judge by the final "N of N" line.
+- Builds can be slow (the repo sits in OneDrive). Use long timeouts.
+- Release: checks, commit, push `main`; Vercel deploys. **Apply a new migration before pushing code that needs it.** Then check `/api/health` shows `ok` and `storage: postgres`.
+- Rollback: redeploy the previous Vercel deployment. Migrations are additive.
+
+## 9. Gotchas and procedures
+
+### 9.1 Starting a new incentive cycle (needed now)
+There is **no admin screen or API** for this. `POST /api/admin/config` cannot change `activeCycleId` or plans.
+1. Get the new dates, targets and rules from the owner.
+2. Add a `cycles/<id>` row and set `activeCycleId` in `config/app` (both rows in `doc_store`). Confirm with the owner before writing to production.
+3. Update `CYCLE_START` and `CYCLE_END` in the Apps Script properties, then Sync Now.
+4. Check hard-coded Diwali wording and defaults: `server-ai.ts`, `server-import.ts` (default cycle), sheet column names in the Targets tab.
+
+The roster borrows the previous cycle's agents only for the first 14 days counted from the **new cycle's start date**. A cycle starting 1 Dec that is set up late has little or none of that cover, so sync the new cycle's sheet straight away.
+
+### 9.2 Others
+- **Neon free plan:** hitting the monthly transfer limit took the app down in late Nov (the API now answers 503 `DB_QUOTA` when this happens). A sync succeeded again on 1 Dec. The cause of about 5.5 GB transfer is **still unknown**; `[db-read]` lines in Vercel logs show large reads.
+- Vercel caps a request at 60 s and bodies at about 4.5 MB (the sync gzips). The sync is order-sensitive for this reason.
+- Server caches (about 30 s to 2 min, agents by data version) are cleared after sync and admin writes. A direct database edit shows up only after they expire.
+- The tracked docs below are **stale in places**. Trust the code, then this file.
+
+| Doc | Problem |
+|---|---|
+| `README.md` | Describes Firestore; old test counts |
+| `docs/GUIDELINE.md` | AI Studio, Firebase console, old `MainSheet` layout |
+| `maintenance.md` | Old `ai.studio` address, old Apps Script, claims embedded credentials |
+| `CHANGES.md` | Stops at 18 Nov |
+| `docs/ROSTERING_PLAN.md` | Mail design that was dropped |
+| `docs/POSTGRES_MIGRATION_PLAN.md` | Only phase A (bridge) was done on `main` |
+| `docs/ROSTERING_FINAL_PLAN.md` | Current only in its last section where it conflicts |
+
+## 10. Owner decisions and working preferences
+
+**Product decisions**
+- No Microsoft/Entra sign-in, no email, no mail OTP, no Netcore (21 Nov). Google sign-in stays. Web push plus inbox is the notification route. Authenticator codes for swaps were requested later (3 Dec) and built.
+- TLs and managers may export CSV (a TL only their team). Only the owner purges data.
+- The old `MainSheet` layout is no longer used; its code can eventually be removed.
+
+**How to work with the owner**
+- Commit UI changes without asking. **Pushing: the saved notes disagree.** An 18 Oct instruction says to push UI commits straight away; the later index line says push only when asked. Pushing deploys, so ask until the owner settles it. Data model, sync, config or infrastructure changes always need a check first.
+- Never print connection strings or keys. The owner sets Vercel variables.
+- Do not commit `.claude/`.
+- Git has no author identity on the owner's machine: use `git -c user.name=unknown -c user.email=unknown@localhost commit`, never edit git config.
+- A privacy plugin there blocks shell commands that read files containing the owner's email beside other identity data. Use file search and read tools for those files.
+
+**Writing style in the product:** plain English, short sentences, say what happens next.
+
+## 11. Open items
+
+1. **Set up the next incentive cycle** (9.1).
+2. Find the cause of the Neon data transfer.
+3. Check the live site after the 3-4 Dec roster changes; try one real code swap end to end (no swap recorded yet).
+4. Decide whether to commit the agent guide. Its editable HTML source exists only in a temporary folder, so a future edit may mean rebuilding it.
+5. Update or retire the stale docs in 9.2.
+6. Not built: admin panel for cycles, rules, deductions and absenteeism; retention and purge; relational tables for performance data (Postgres phase B); per-tab sync into them; retiring Firestore.
+7. Unmerged: branch `worktree-agent-a2f4f33e9bf9588fd` (`f8bafac`, Postgres relational foundation, not wired in).
+8. Unconfirmed assumptions: the five Pre Sales ones in `docs/GUIDELINE.md` C2.
+9. A test agent ("Real Riya") was reported on the live dashboard on 3 Dec and handled in a separate session; confirm it is gone.
+
+---
+
+## 12. Change log (newest first)
+
+Full detail: `git log`. Older drop notes: `CHANGES.md`.
+
+### December 2026
+- **5 Dec** Handover file added. Agent guide updated for the approval rules (not committed).
+- **4 Dec** TL approval tightened: Store callers (`e540673`), then everyone with cancel requests and migration 014 (`88d5cb3`), then relaxed so only a week's first weekday WO is self-service (`5dd03d0`).
+- **3 Dec** Pay cycle and calendar month views, whole-month WO booking (`6d9a802`). Cancellation limit removed (`f8c233f`). Swap with colleague's authenticator code, migration 013 (`9e574dd`). QR setup, Google Authenticator wording (`6887a98`). CSV export by chosen period, approved days only (`30b6d98`, `65008ae`). Approval notices say why (`569e4ca`).
+
+### November 2026
+- **30 Nov** Clear message at the Neon limit; large reads logged (`c4b5cad`).
+- **21 Nov** Web push, installable app, admin test card, "Dashboard updated" push; migration 012.
+- **18-19 Nov** Agent view restructured into Home, Revenue, Call Metrics, Breaks & Adherence, Raw Data. Rostering phase 1 and swaps (migrations 010, 011), switch and pilot list. Smaller first load, server and client caches. Design pass. Cycle-change carry-over for the roster.
+- **16 Nov** Sortable tables, month-to-date date filters everywhere, summary tiles, light-mode fixes.
+- **10 Nov** Brand theme refresh, lazy loading, quality to 2 decimals.
+- **7-9 Nov** **Moved to Neon Postgres** (`doc_store` bridge, cut over 9 Nov). API moved to Singapore. Own-breaks tests.
+- **5 Nov** Agents' own day-on-day breaks and Call Metrics & Breaks tab.
+
+### October 2026
+- **26-28** Agent day-on-day calls table; sync kept inside 60 s.
+- **21-24** Firestore quota cuts; pick which sheets to sync; April-onwards attribution report; CSV on every table; sign-in fallback to the agent list.
+- **17-20** Business Overview and .xlsx export; Diwali projection; data status bar; team AOV and summary row; test and inactive people hidden.
+- **16** Company revenue in the cohort report; Firebase project move tried and reverted the next day.
+- **13** Team Summary & Targets page; private cohort report; wider compact tables; sync under 60 s; sign-in asks only name and email.
+- **11-12** Clean six-tab sheet layout; `Credit_Date` fix; visit activity fix; monitor script.
+- **10** Security pass: removed built-in sync keys and data leaks, free-tier read limits, Pre Sales worked-day fix.
+- **8-9** Baseline import from Google AI Studio; leaderboard order; Vercel deployment with committed API bundle.
+
+### September 2026 (before this git history)
+Pre Sales plan and demo users; error handling made strict; TL scoping fixes; shared API for dev and production; go-live tooling (see `CHANGES.md` v2 and v3).
