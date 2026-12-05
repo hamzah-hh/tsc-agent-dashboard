@@ -18,7 +18,7 @@ Last updated: **2026-12-05**, at commit `5dd03d0`. When you change behaviour, up
 | Web push | Working: devices are subscribed |
 | Git | App code on `main` was all pushed on 5 Dec; this file was committed after that. Check `git status` for unpushed commits. Vercel deploys `main` automatically |
 | Live site | Not visually checked after the 3-4 Dec roster pushes |
-| Uncommitted | `docs/TSC_Agent_Guide.pdf` (agent guide, 9 pages, matches the 4 Dec rules) |
+| Agent guide | `docs/TSC_Agent_Guide.pdf` (9 pages, matches the 4 Dec rules) |
 
 Database facts above came from a read-only query of production on 2026-12-05. Re-query rather than trusting them later.
 
@@ -204,7 +204,7 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 1. **Set up the next incentive cycle** (9.1).
 2. Find the cause of the Neon data transfer.
 3. Check the live site after the 3-4 Dec roster changes; try one real code swap end to end (no swap recorded yet).
-4. Decide whether to commit the agent guide. Its editable HTML source exists only in a temporary folder, so a future edit may mean rebuilding it.
+4. The agent guide's editable HTML source exists only in a temporary folder, so a future edit may mean rebuilding it.
 5. Update or retire the stale docs in 9.2.
 6. Not built: admin panel for cycles, rules, deductions and absenteeism; retention and purge; relational tables for performance data (Postgres phase B); per-tab sync into them; retiring Firestore.
 7. Unmerged: branch `worktree-agent-a2f4f33e9bf9588fd` (`f8bafac`, Postgres relational foundation, not wired in).
@@ -218,7 +218,7 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
-- **5 Dec** Handover file added. Agent guide updated for the approval rules (not committed).
+- **5 Dec** Handover file added. Agent guide updated for the approval rules and committed.
 - **4 Dec** TL approval tightened: Store callers (`e540673`), then everyone with cancel requests and migration 014 (`88d5cb3`), then relaxed so only a week's first weekday WO is self-service (`5dd03d0`).
 - **3 Dec** Pay cycle and calendar month views, whole-month WO booking (`6d9a802`). Cancellation limit removed (`f8c233f`). Swap with colleague's authenticator code, migration 013 (`9e574dd`). QR setup, Google Authenticator wording (`6887a98`). CSV export by chosen period, approved days only (`30b6d98`, `65008ae`). Approval notices say why (`569e4ca`).
 
