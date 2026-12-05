@@ -1,5 +1,4 @@
 import { adminDb } from './server-firebase-admin';
-import { isAiConfigured } from './server-ai';
 import { ensureSeedData, loadAgents } from './server-import';
 import { AgentType, SyncLogRecord } from './src/shared/types';
 
@@ -148,15 +147,6 @@ export async function buildReadiness(): Promise<Readiness> {
     if (otherWarnings.length > 0) {
       add('sync-warnings', 'Sync warnings', 'warn', otherWarnings.slice(0, 3).join(' | ') + (otherWarnings.length > 3 ? ` (+${otherWarnings.length - 3} more)` : ''));
     }
-  }
-
-  // 7. AI text
-  if (!appConfig.aiEnabled) {
-    add('ai', 'AI coaching text', 'ok', 'Off: agents see the rule-based coaching text.');
-  } else if (!isAiConfigured()) {
-    add('ai', 'AI coaching text', 'fail', 'AI text is on, but GEMINI_API_KEY is not set on the server. Add it in the AI Studio secrets, or switch AI text off.');
-  } else {
-    add('ai', 'AI coaching text', 'ok', 'On, and the Gemini key is set. Text is written after each sync; the numbers are validated.');
   }
 
   return {

@@ -46,7 +46,7 @@ Source of truth for performance data is a **Google Sheet**. An Apps Script pushe
   - `doc_store`: one jsonb row per former Firestore document (`DB_MODE=postgres`). Holds config, cycles, agents, access, sync logs, raw data, reports.
   - Relational tables: `roster_limit`, `roster_entry`, `roster_swap`, `roster_audit`, `roster_totp`, `app_notification`, `push_subscription`, `schema_migrations`.
 - **Firestore** (project `tsc-data-506812`) is untouched since the 9 Nov cut-over and is only the rollback (`DB_MODE=firestore` and redeploy). Its data is now stale. `firebase-applet-config.json` belongs to Auth/client setup.
-- **AI:** optional Gemini 2.5 Flash rewording of coaching text (`server-ai.ts`). Numbers are validated; it never touches a payout.
+- **Coaching removed (5 Dec, owner: "no value add").** No coaching tips, no "Performance Pulse" headline, no Gemini AI text. `server-ai.ts`, `src/shared/suggestions.ts` and `src/shared/aiText.ts` were deleted; `config/app.aiEnabled` / `aiTone` and stored `aiSuggestions` on old agent records are ignored. The `@google/genai` package is still in `package.json` but unused (can be uninstalled).
 
 ### Request flow
 Browser signs in with Google, sends the ID token to `/api/*`. `identify()` resolves the role: `config/app.superAdmins`, then `managers`, then `access/{email}` (tl or agent), then the agent list as a fallback.
@@ -93,10 +93,10 @@ Defaults live in `src/shared/plans.ts`; the stored cycle record overrides them.
   - **Ach. % mode** (default, Diwali): class needs sales **more than** a % of target: A >90% (0.15%), B >100% (0.30%), C >120% (0.45%), D >160% (0.60%). Otherwise NQ.
   - **Slab mode**: class needs sales **of at least** a rupee amount (`classes[].minSales`), whatever the target. Example from the owner: 36.5L 0.10%, 43.7L 0.35%, 62.3L 0.40%, 86.1L 0.50%. The target is still required (agents see it and achievement %). `getRevenuePlan` fills each slab's `abovePct` from the target **for screen scales only**; labels come from `src/shared/classes.ts` (`limitText`, `classLimitText`, `notQualifiedText`).
 - Either way the rate applies to all sales, and classes are fixed as NQ, A, B, C, D (bonus amounts are keyed by class).
-- **Incentive type switches** (`plan.disabled`, Admin checkboxes): revenue incentive, quality, connects, talk time bonus, store-visit rider; Pre Sales: calls, talk time, quality gate. A switched-off type pays ₹0 (engine), is hidden on agent screens (`isOn(plan, key)` from `plans.ts`) and gets no coaching tips. Revenue off keeps the class (bonuses use it) and skips deductions. Pre Sales gate off pays whatever the Quality Score. At least one type per plan must stay on.
+- **Incentive type switches** (`plan.disabled`, Admin checkboxes): revenue incentive, quality, connects, talk time bonus, store-visit rider; Pre Sales: calls, talk time, quality gate. A switched-off type pays ₹0 (engine), is hidden on agent screens (`isOn(plan, key)` from `plans.ts`). Revenue off keeps the class (bonuses use it) and skips deductions. Pre Sales gate off pays whatever the Quality Score. At least one type per plan must stay on.
 - **Achievement Ladder** (`plan.ladder`, HO/Store, set per cycle in Admin; switch key `ladder`): for revenue **below 100% of target**, the highest step reached (`sales*100 >= target*minPct`, steps below 100%) pays. Configurable: `payType` fixed ₹ (owner's choice) or a rate on all sales; `combine` **replace** (owner's choice: below 100% the class rate pays ₹0, the class still counts for bonuses), `onlyNQ` (only agents with no class), or `stack` (on top). From 100% the ladder pays nothing.
 - **Behaviour Kicker** (`plan.kicker`, switch key `kicker`): one fixed amount when active days (worked days, half days 0.5) ≥ `minActiveDays` **and** Quality Score ≥ `minQuality` (no audit = not met). All three configurable.
-- **Location structures** (`cycle.locationPlans`, e.g. `{ Andheri: { STORE: plan } }`): a cycle can give one location its own HO or Store structure; agents of that type at that location (name matched ignoring case and spaces) get it, everyone else gets `plans.HO` / `plans.STORE`. Lookup: `getRevenuePlan(cycle, type, location)` / `locationPlanOf` in `plans.ts`, used by `AgentView`, coaching tips and the sync (`server-import.ts`). Admin: "Add separate structure" (type + location from `config/app.locations`, Pre Sales excluded; starts as a copy of the type's structure), "Copy rules from" on every HO/Store structure (copies everything into the open one), and "Remove this structure". Up to 10 locations; each is checked with its location in the error text.
+- **Location structures** (`cycle.locationPlans`, e.g. `{ Andheri: { STORE: plan } }`): a cycle can give one location its own HO or Store structure; agents of that type at that location (name matched ignoring case and spaces) get it, everyone else gets `plans.HO` / `plans.STORE`. Lookup: `getRevenuePlan(cycle, type, location)` / `locationPlanOf` in `plans.ts`, used by `AgentView` and the sync (`server-import.ts`). Admin: "Add separate structure" (type + location from `config/app.locations`, Pre Sales excluded; starts as a copy of the type's structure), "Copy rules from" on every HO/Store structure (copies everything into the open one), and "Remove this structure". Up to 10 locations; each is checked with its location in the error text.
 - Plans without these settings behave exactly as before. The editor gives every plan placeholder settings (80% ₹1,000 / 90% ₹2,000; 22 days, 85 quality, ₹1,500) **switched off**; tick them in "Incentive types paid" to use them. Results carry `result.ladder` / `result.kicker`; shown on Home, Revenue payout lines, the slab section ("4. Extra incentives this cycle") and the Simulator (which gains an Active Days input).
 - Bonuses (High / Mid thresholds): Quality ≥90 / ≥85; unique connects a day ≥145 / ≥140; talk minutes a day ≥180 / ≥165. Amounts depend on class.
 - Store-visit rider: HO 110/160/200/220, Store 225/290/360/420 visits give ₹2,200/4,000/5,000/7,000.
@@ -143,12 +143,12 @@ Set in Vercel by the owner. **Never print values; never put keys in code or chat
 | `SYNC_KEY` | Required for sync |
 | `MONITOR_KEY` | Read-only `/api/monitor` |
 | `FIREBASE_SERVICE_ACCOUNT` | Server credential (JSON or base64) |
-| `GEMINI_API_KEY` | Optional AI text |
+| `GEMINI_API_KEY` | **No longer used** (coaching removed 5 Dec); can be deleted in Vercel |
 | `TOTP_ENC_KEY` | Swap codes (`npm run totp:key`) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web push (`npm run push:keys`) |
 | `SUPER_ADMIN_EMAILS`, `MANAGER_EMAILS` | Seeding a new database only |
 | `COHORT_REPORT_VIEWERS` | Replaces the built-in viewer list |
-| `AI_SYNC_BUDGET_MS`, `AI_START_DEADLINE_MS`, `SLOW_API_MS` | Tuning |
+| `SLOW_API_MS` | Tuning (`AI_SYNC_BUDGET_MS`, `AI_START_DEADLINE_MS` are no longer used) |
 
 `server-service-account.ts` is a placeholder with an empty key.
 
@@ -180,7 +180,7 @@ Admin > **Incentive cycles and rules** (`CycleSettings.tsx`; routes `GET/POST /a
 - The cycle's sheet is also used for the raw-data fallback; `config/app.googleSpreadsheetUrl` is the fallback for cycles without one.
 - Editing the active cycle's rules changes payouts at the next sync.
 - `CYCLE_START`/`CYCLE_END` script properties only matter for the old `MainSheet` layout.
-- Still hard-coded Diwali wording: `server-ai.ts` prompt, `server-import.ts` default cycle, `AgentView.tsx` fallback, Targets tab column names in `server-clean-sheet.ts`.
+- Still hard-coded Diwali wording: `server-import.ts` default cycle, `AgentView.tsx` fallback, Targets tab column names in `server-clean-sheet.ts`.
 - Deduction rules can be set, but `absentDays` never arrives from the sheet, so only quality-score deductions do anything.
 
 The roster borrows the previous cycle's agents only for the first 14 days counted from the **new cycle's start date**. A cycle starting 1 Dec that is set up late has little or none of that cover, so sync the new cycle's sheet straight away.
@@ -204,7 +204,7 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 - Switches: an off type pays 0 (bonus band `None`, rider tier 0); revenue off keeps the class and skips deductions; Pre Sales `qualityGate` off makes `eligible` true; `calls`/`talkSeconds` off pays 0 for that line.
 - `getRevenuePlan` (`plans.ts`) gives slab classes an `abovePct` worked out from the target, **only** so the % scales on screens can place them. `isOn(plan, key)` and `isSlabPlan(plan)` are the helpers screens use. `server-import.ts` reads `cycle.plans[type]` directly; that is fine because the engine never uses `abovePct` in slab mode.
 
-**Screens that follow slab mode and the switches**: `HomeTab`, `TargetTab` (console text, markers, class cards, KPI cards), `MilestoneLadder`, `ActualTab` (payout lines, milestone cards, bonus cards), `TierSlabSection` (Sales Slab column, Max Gross Incentive column in slab mode rounded half-up like payouts, hidden tabs/cards), `SimulatorTab` (presets, sliders, result lines), `PreSalesActualTab`, `PreSalesSimulatorTab`, and coaching tips (`suggestions.ts`, by suggestion id). Leaderboards and team tables still show raw metrics such as quality score.
+**Screens that follow slab mode and the switches**: `HomeTab`, `TargetTab` (console text, markers, class cards, KPI cards), `MilestoneLadder`, `ActualTab` (payout lines, milestone cards, bonus cards), `TierSlabSection` (Sales Slab column, Max Gross Incentive column in slab mode rounded half-up like payouts, hidden tabs/cards), `SimulatorTab` (presets, sliders, result lines), `PreSalesActualTab` and `PreSalesSimulatorTab`. Leaderboards and team tables still show raw metrics such as quality score.
 
 **Admin editor** (`CycleSettings.tsx`): per plan, an "Incentive types paid in this cycle" checkbox row, an Ach. % / Slab mode selector (switching fills the other mode's limits from the target), slab table with lakh hints and "pays at least"; rates are typed in percent and stored as fractions.
 
@@ -264,6 +264,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **5 Dec** **Coaching removed** (owner: no value add): the Revenue tab's "Performance Pulse / AI Coaching Advice" banner and "Daily Coaching Checklist", the same two on the Pre Sales tab, the Gemini AI text step in every sync (syncs no longer report `aiOk`/`aiSkipped`), the Admin "AI Coaching Suggestions" section and its routes `/api/admin/test-ai` and `/api/admin/generate-ai-all` (now 404), the readiness "AI" check, and `aiEnabled`/`aiTone` handling. Deleted `server-ai.ts`, `suggestions.ts`, `aiText.ts` and their tests (calc cases 25, 28 and the tips part of 36; the API "AI text" section became a plain sync sequence). `GEMINI_API_KEY` dropped from `.env.example`. The agent guide's Revenue page still says "Includes coaching tips".
 - **5 Dec** Separate incentive structures per location (e.g. Andheri, Bangalore) and "Copy rules from" between structures (see section 5).
 - **5 Dec** New incentives: Achievement Ladder (below 100% of target, steps by achievement %) and Behaviour Kicker (minimum active days and Quality Score), configurable per plan (see section 5). Agent guide pages 8-9 rebuilt for the new swap steps (`5234d7d`).
 - **5 Dec** WO Swap no longer shows colleagues' weekly offs; the agent asks the TL and types the colleague's day (see section 6).

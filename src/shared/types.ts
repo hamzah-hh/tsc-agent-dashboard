@@ -166,8 +166,6 @@ export interface AppConfig {
   tierMap: Record<string, AgentType>;
   locations: string[];
   testMode: boolean;
-  aiEnabled: boolean;
-  aiTone: 'english' | 'hinglish';
   googleSpreadsheetUrl?: string;
   loginTracker?: LoginTrackerConfig;
   /** Rostering switch: off until `enabled`; with `pilotTeams` (TL emails) only those teams see it, empty = everyone. */
@@ -291,35 +289,6 @@ export interface AgentRecord {
   result: IncentiveResult;
   isTest?: boolean;
   updatedAt: string;
-  aiSuggestions?: {
-    lastDataDate: string;
-    headline?: string;
-    items?: Array<{ id: string; text: string }>;
-    // Set by the server. `fingerprint` ties the text to the exact numbers it was written for
-    // (see aiFingerprint in aiText.ts); text whose fingerprint no longer matches is not shown.
-    generatedAt?: string;
-    model?: string;
-    fingerprint?: string;
-  };
-}
-
-export interface Suggestion {
-  id: string;
-  type:
-    | 'nextClass'
-    | 'ordersNeeded'
-    | 'fastestBonus'
-    | 'storeVisits'
-    | 'projection'
-    | 'warning'
-    | 'streak'
-    | 'milestone'
-    | 'headline';
-  priority: number;
-  gainRupees: number;
-  numbers: Record<string, number>;
-  defaultText: string;
-  difficult: boolean;
 }
 
 export interface LeaderboardRow {

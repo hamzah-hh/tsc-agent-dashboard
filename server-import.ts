@@ -19,7 +19,6 @@ import {
 } from './src/shared/plans';
 import { buildLocationRows, isTestAgentIdentifier } from './src/shared/leaderboard';
 import { buildTeamRevenue } from './src/shared/revenue';
-import { aiFingerprint, aiTextIsCurrent } from './src/shared/aiText';
 import {
   AgentRecord,
   AppConfig,
@@ -30,7 +29,6 @@ import {
   RawQualityRow,
   SyncLogRecord,
 } from './src/shared/types';
-import { isAiConfigured, runBatchAiGeneration } from './server-ai';
 import { DEFAULT_RAW_SHEET_URL, saveRawPayload, syncRawSheetData } from './server-raw-data';
 import { buildFromCleanSheet, CleanSheetTabs } from './server-clean-sheet';
 import { saveTeamOps } from './server-team-ops';
@@ -381,10 +379,6 @@ const PRE_SALES_HEADERS = ['Inbound_Calls', 'Avg_TT_per_day'];
 // The first Super Admin of a brand-new project. Override with SUPER_ADMIN_EMAILS (comma separated).
 const DEFAULT_SUPER_ADMIN = 'agha.h489@gmail.com';
 
-/** No new AI call is started after this long in a sync, so Gemini can never hold up a sync. */
-const DEFAULT_AI_SYNC_BUDGET_MS = 20000;
-/** Latest moment, from the start of a sync request, to start an AI call (see the AI step in processImport). */
-const AI_START_DEADLINE_MS = 18000;
 
 function envEmails(name: string): string[] {
   loadEnv();
@@ -415,8 +409,6 @@ export function defaultAppConfig(): AppConfig {
     tierMap: defaultTierMap(),
     locations: ['Dighe (Pre Sales)', 'Dighe', 'Andheri', 'Bangalore'],
     testMode: true,
-    aiEnabled: false,
-    aiTone: 'english',
     googleSpreadsheetUrl: 'https://docs.google.com/spreadsheets/d/1cyAdyup2UontNJecjnZYdS4ndBq8qZtX9JJ5qiuq8mk/edit?usp=sharing',
     legacyManagerMigrated: true,
   };
@@ -683,19 +675,6 @@ export async function clearTestData(
   };
 }
 
-/** Saves new AI text on the agent records. Only the aiSuggestions field is written. */
-export async function saveAiText(cycleId: string, agents: AgentRecord[]): Promise<void> {
-  const col = adminDb.collection('cycles').doc(cycleId).collection('agents');
-  const batch = adminDb.batch();
-  for (const agent of agents) {
-    if (agent.aiSuggestions) {
-      batch.set(col.doc(agent.officialEmail), { aiSuggestions: agent.aiSuggestions }, { merge: true });
-    }
-  }
-  batch.set(adminDb.collection('config').doc('app'), { dataVersion: newDataVersion() }, { merge: true });
-  await batch.commit();
-}
-
 export interface ProcessImportResult {
   result: 'ok' | 'error';
   rows?: number;
@@ -703,17 +682,11 @@ export interface ProcessImportResult {
   lastDataDate?: string;
   warnings: string[];
   error?: string;
-  aiOk?: number;
-  aiFailed?: number;
-  aiSkipped?: number;
-  aiPending?: number;
   /** Raw_Revenue / Raw_Visit outcome; error is set when the raw data could not be saved. */
   rawData?: { ordersCount: number; visitsCount: number; error?: string };
 }
 
 export interface ProcessImportOptions {
-  /** How long the sync may spend on AI text after the data is saved. */
-  aiBudgetMs?: number;
   revenueRows?: any[];
   leaderMappingRows?: any[];
   excludedAgentsRows?: any[];
@@ -1123,15 +1096,6 @@ export async function processImport(
         updatedAt: new Date().toISOString(),
       };
 
-      // Keep the AI text of an agent whose numbers did not change (the record is rewritten in full below)
-      if (
-        appConfig.aiEnabled &&
-        existing?.aiSuggestions?.fingerprint &&
-        existing.aiSuggestions.fingerprint === aiFingerprint(agentRecord)
-      ) {
-        agentRecord.aiSuggestions = existing.aiSuggestions;
-      }
-
       updatedAgents.push(agentRecord);
 
       // Access records
@@ -1264,55 +1228,6 @@ export async function processImport(
 
     console.log(`[Sync] data saved after ${Date.now() - startedAt} ms`);
 
-    // 7. AI text, best effort, within a time budget. The data above is already saved.
-    const ai = { ok: 0, failed: 0, skipped: 0, pending: 0 };
-    if (appConfig.aiEnabled && updatedAgents.length > 0) {
-      const need = updatedAgents.filter((a) => !aiTextIsCurrent(a));
-      ai.skipped = updatedAgents.length - need.length;
-
-      if (need.length > 0) {
-        if (!isAiConfigured()) {
-          ai.failed = need.length;
-          warnings.push(
-            'AI text is switched on, but GEMINI_API_KEY is not set on the server. Agents see the rule-based text.'
-          );
-        } else {
-          try {
-            // Vercel stops the function at 60 s. A Gemini call can take 20 s (10 s timeout + 1 retry), so no
-            // new call starts later than AI_START_DEADLINE_MS after the request began; the rest stays pending.
-            const configured =
-              options.aiBudgetMs ?? (Number(process.env.AI_SYNC_BUDGET_MS) || DEFAULT_AI_SYNC_BUDGET_MS);
-            const left = (Number(process.env.AI_START_DEADLINE_MS) || AI_START_DEADLINE_MS) - (Date.now() - startedAt);
-            const budget = Math.max(0, Math.min(configured, left));
-            const run = await runBatchAiGeneration(need, cycle, appConfig, { budgetMs: budget });
-            if (run.pendingCount > 0) {
-              warnings.push(
-                `AI text: ${run.pendingCount} agent(s) left for the next sync (time limit). The Admin tab's "Generate AI text" can finish them now.`
-              );
-            }
-            ai.ok = run.okCount;
-            ai.failed = run.failedCount;
-            ai.pending = run.pendingCount;
-            await saveAiText(cycleId, run.generatedAgents);
-          } catch (aiErr: any) {
-            console.error('AI text step failed after the data was saved:', aiErr);
-            warnings.push(`AI text generation failed: ${aiErr?.message || String(aiErr)}`);
-            ai.failed = need.length - ai.ok;
-          }
-        }
-      }
-
-      // Complete the sync log entry (its warnings array is the same one the response returns)
-      try {
-        await syncLogRef.set(
-          { warnings, aiOk: ai.ok, aiFailed: ai.failed, aiSkipped: ai.skipped, aiPending: ai.pending },
-          { merge: true }
-        );
-      } catch (logErr) {
-        console.error('Failed to complete the sync log entry:', logErr);
-      }
-    }
-
     console.log(`[Sync] finished after ${Date.now() - startedAt} ms`);
     return {
       result: 'ok',
@@ -1321,9 +1236,6 @@ export async function processImport(
       lastDataDate: overallLastDate,
       warnings,
       rawData,
-      ...(appConfig.aiEnabled
-        ? { aiOk: ai.ok, aiFailed: ai.failed, aiSkipped: ai.skipped, aiPending: ai.pending }
-        : {}),
     };
   } catch (err: any) {
     const errorMsg = err?.message || String(err);
@@ -1422,7 +1334,6 @@ export async function processReportTabs(tabs: CleanSheetTabs): Promise<{ result:
 export async function processCleanSheetImport(
   source: 'apps-script' | 'import' | 'test',
   tabs: CleanSheetTabs,
-  options: Pick<ProcessImportOptions, 'aiBudgetMs'> = {}
 ): Promise<ProcessImportResult> {
   const startedAt = Date.now();
   const { appConfig, cycle } = await ensureSeedData();
@@ -1430,7 +1341,7 @@ export async function processCleanSheetImport(
   const built = buildFromCleanSheet(tabs, cycle);
 
   // Breaks, Targets and the private cohort report are saved first: they are independent of the incentive
-  // data, and saving them after the AI step could run past Vercel's time limit and lose them.
+  // data, and saving them last could run past Vercel's time limit and lose them.
   const early: string[] = [];
   try {
     await saveTeamOps(activeCycleId, built.breaks, built.targets);
@@ -1450,7 +1361,6 @@ export async function processCleanSheetImport(
   }
 
   return processImport(source, built.mainRows, built.qualityRows, {
-    ...options,
     startedAt,
     revenueRows: built.revenueRows,
     leaderMappingRows: built.leaderMappingRows,

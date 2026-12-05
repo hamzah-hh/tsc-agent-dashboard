@@ -9,10 +9,8 @@ import {
 import { defaultHOPlan, defaultPreSalesPlan, defaultSTOREPlan, getRevenuePlan } from './plans';
 import { minSalesForClass } from './planning';
 import { AgentRecord, AgentTotals, AgentType, Cycle, Plan, ProcessedMetrics } from './types';
-import { buildSuggestions } from './suggestions';
 import { calculateRemainingWorkingDays } from './planning';
 import { classLimitText, classRank, classSteps, notQualifiedText, scaleMaxPct } from './classes';
-import { aiFingerprint, aiTextIsCurrent } from './aiText';
 import { buildLocationRows, rankRevenueRows } from './leaderboard';
 
 // --- helper for cases 31-32: the slab example, with a ₹90L target ---
@@ -738,24 +736,6 @@ export const testCases: TestCaseDefinition[] = [
 
   // 25. Quality warning: "within 1 point of a band limit" (design section 8.1), not only exactly at it
   {
-    id: 25,
-    description: 'Quality warning shows at a band limit and 1 point above it (85, 86, 90, 91), not at 84, 87, 89 or 92',
-    run: () => {
-      const warns = (score: number) =>
-        buildSuggestions(hoRecordWithQuality(score), defaultHOPlan, testCycle).some((s) => s.id === 'warning-quality');
-      const got: Record<number, boolean> = {};
-      for (const s of [84, 85, 86, 87, 89, 90, 91, 92]) got[s] = warns(s);
-      const want: Record<number, boolean> = { 84: false, 85: true, 86: true, 87: false, 89: false, 90: true, 91: true, 92: false };
-      return {
-        passed: Object.keys(want).every((k) => got[+k] === want[+k]),
-        expected: JSON.stringify(want),
-        actual: JSON.stringify(got),
-      };
-    },
-  },
-
-  // 26. Working days left with no data yet: 61 calendar days x 6 / 7, the same in every time zone
-  {
     id: 26,
     description: 'No data yet: remaining working days from 30 Sep to 30 Nov = 61 x 6/7 = 52.3',
     run: () => {
@@ -804,36 +784,6 @@ export const testCases: TestCaseDefinition[] = [
   },
 
   // 28. AI text is only shown for the exact numbers it was written for
-  {
-    id: 28,
-    description: 'AI text fingerprint: valid for the same numbers, dropped when sales or the audit score change',
-    run: () => {
-      const a = hoRecordWithQuality(88);
-      const withText: AgentRecord = {
-        ...a,
-        aiSuggestions: { lastDataDate: a.lastDataDate, fingerprint: aiFingerprint(a), headline: 'Keep going' },
-      };
-      const changedSales: AgentRecord = { ...withText, totals: { ...withText.totals, sales: withText.totals.sales + 1000 } };
-      const changedQuality: AgentRecord = { ...withText, quality: { ...withText.quality, score: 90 } };
-      const oldStyle: AgentRecord = { ...a, aiSuggestions: { lastDataDate: a.lastDataDate, headline: 'x' } };
-      const oldStyleNewDate: AgentRecord = { ...oldStyle, lastDataDate: '2026-10-11' };
-      const got = [
-        aiTextIsCurrent(withText),
-        aiTextIsCurrent(changedSales),
-        aiTextIsCurrent(changedQuality),
-        aiTextIsCurrent(a),
-        aiTextIsCurrent(oldStyle),
-        aiTextIsCurrent(oldStyleNewDate),
-      ];
-      const want = [true, false, false, false, true, false];
-      return {
-        passed: got.every((v, i) => v === want[i]),
-        expected: want.join(', '),
-        actual: got.join(', '),
-      };
-    },
-  },
-  // 29. Revenue leaderboards rank by revenue, not by the bucketed incentive payout
   {
     id: 29,
     description: 'Leaderboard: Dighe/Andheri/Bangalore rank by revenue (top seller #1 even with a smaller incentive); Pre Sales keeps its incentive order',
@@ -976,16 +926,12 @@ export const testCases: TestCaseDefinition[] = [
   },
   {
     id: 36,
-    description: 'Pre Sales: quality gate off pays without a Quality Score; talk incentive off pays 0; tips skip switched-off types',
+    description: 'Pre Sales: quality gate off pays without a Quality Score; talk incentive off pays 0',
     run: () => {
       const plan = { ...defaultPreSalesPlan, disabled: ['qualityGate', 'talkSeconds'] as any };
       const r = calculatePreSales({ avgCalls: 120, avgTalkSeconds: 300, qualityScore: null }, plan);
-      const hoOff = { ...defaultHOPlan, disabled: ['quality', 'connects', 'talkMinutes', 'visits'] as any };
-      const rec = hoRecordWithQuality(70);
-      const tips = buildSuggestions({ ...rec, result: calculateFromMetrics(metricsFromTotals(rec.totals, rec.quality, null), hoOff) }, hoOff, testCycle);
-      const bad = tips.filter((t) => /quality|connects|talk|storeVisits|avg/i.test(t.id));
-      const actual = `eligible=${r.preSales?.eligible} calls=${r.preSales?.calls.amount} talk=${r.preSales?.talk.amount} total=${r.total} offTips=${bad.map((t) => t.id).join(',') || 'none'}`;
-      const expected = 'eligible=true calls=1000 talk=0 total=1000 offTips=none';
+      const actual = `eligible=${r.preSales?.eligible} calls=${r.preSales?.calls.amount} talk=${r.preSales?.talk.amount} total=${r.total}`;
+      const expected = 'eligible=true calls=1000 talk=0 total=1000';
       return { passed: actual === expected, expected, actual };
     },
   },

@@ -780,19 +780,6 @@ function normalizeEmail(email) {
   if (!email || typeof email !== "string") return "";
   return email.trim().toLowerCase();
 }
-function formatCurrencyINR(amount) {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0
-  }).format(amount);
-}
-function formatNumberINR(amount, decimals = 0) {
-  return new Intl.NumberFormat("en-IN", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals
-  }).format(amount);
-}
 function roundHalfUp(x) {
   return Math.floor(x + 0.5 + 1e-9);
 }
@@ -1269,23 +1256,6 @@ function locationPlanOf(cycle, type, location) {
   const hit = Object.entries(cycle.locationPlans).find(([loc]) => sameLocation(loc, location));
   return hit?.[1]?.[type];
 }
-function getRevenuePlan(cycle, type, location) {
-  return withSlabPositions(locationPlanOf(cycle, type, location) ?? cycle?.plans?.[type] ?? (type === "HO" ? defaultHOPlan : defaultSTOREPlan));
-}
-function isOn(plan, key) {
-  return !(plan?.disabled || []).includes(key);
-}
-function withSlabPositions(plan) {
-  if (plan.classMode !== "slab") return plan;
-  const target = plan.target > 0 ? plan.target : 0;
-  return {
-    ...plan,
-    classes: plan.classes.map((c) => ({
-      ...c,
-      abovePct: target > 0 ? Math.round((c.minSales ?? 0) * 1e4 / target) / 100 : 0
-    }))
-  };
-}
 function getPreSalesPlan(cycle) {
   return cycle?.plans?.PRE_SALES ?? defaultPreSalesPlan;
 }
@@ -1526,852 +1496,6 @@ function buildTeamRevenue(location, cycleId, mainRows, rawRevenueRows) {
     daily: dailyList,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
-}
-
-// src/shared/aiText.ts
-function aiFingerprint(a) {
-  const t = a.totals || {};
-  return [
-    a.agentType,
-    a.lastDataDate,
-    a.result?.total,
-    a.result?.className,
-    t.activeDays,
-    t.sales,
-    t.connects,
-    t.talkSeconds,
-    t.visitsAttributed,
-    t.calls ?? 0,
-    t.ttWeightedSum ?? 0,
-    a.quality?.audits,
-    a.quality?.score
-  ].join("|");
-}
-function aiTextIsCurrent(a) {
-  const ai = a?.aiSuggestions;
-  if (!a || !ai) return false;
-  if (ai.fingerprint) return ai.fingerprint === aiFingerprint(a);
-  return ai.lastDataDate === a.lastDataDate;
-}
-
-// server-ai.ts
-import { GoogleGenAI, Type } from "@google/genai";
-
-// src/shared/planning.ts
-function calculateCalendarDays(fromDateStr, toDateStr) {
-  if (!fromDateStr || !toDateStr) return 0;
-  const from = /* @__PURE__ */ new Date(fromDateStr + "T00:00:00Z");
-  const to = /* @__PURE__ */ new Date(toDateStr + "T00:00:00Z");
-  const diffMs = to.getTime() - from.getTime();
-  const diffDays = Math.round(diffMs / (1e3 * 60 * 60 * 24));
-  return Math.max(0, diffDays);
-}
-function calculateRemainingWorkingDays(lastDataDate, startDate, endDate, workingDaysPerWeek) {
-  let calendarDays;
-  if (lastDataDate && lastDataDate.trim()) {
-    calendarDays = calculateCalendarDays(lastDataDate, endDate);
-  } else {
-    const start = /* @__PURE__ */ new Date(startDate + "T00:00:00Z");
-    start.setUTCDate(start.getUTCDate() - 1);
-    const dayBeforeStart = start.toISOString().split("T")[0];
-    calendarDays = calculateCalendarDays(dayBeforeStart, endDate);
-  }
-  const rawWorkingDays = Math.max(0, calendarDays) * workingDaysPerWeek / 7;
-  return Math.round(rawWorkingDays * 10) / 10;
-}
-function minSalesForClass(plan, className) {
-  const planClass = plan.classes.find((c) => c.name === className);
-  if (!planClass) return 0;
-  if (plan.classMode === "slab") return Math.round(planClass.minSales ?? 0);
-  return Math.floor(plan.target * planClass.abovePct / 100) + 1;
-}
-function requiredPerDay(targetSales, currentSales, remainingWorkingDays) {
-  if (remainingWorkingDays <= 0) return 0;
-  const gap = Math.max(0, targetSales - currentSales);
-  return gap / remainingWorkingDays;
-}
-function calculateProjection(currentVal, activeDays, remainingWorkingDays) {
-  if (activeDays <= 0) return currentVal;
-  return currentVal + currentVal / activeDays * remainingWorkingDays;
-}
-
-// src/shared/suggestions.ts
-function suggestionType(id) {
-  if (id === "warning-quality-gate") return "qualityGate";
-  if (/connects|avgConnects/.test(id)) return "connects";
-  if (id === "fastestBonus-talk") return "talkSeconds";
-  if (/talk|avgTalkMinutes/.test(id)) return "talkMinutes";
-  if (id === "warning-quality") return "quality";
-  if (id.startsWith("storeVisits-")) return "visits";
-  if (/calls/.test(id)) return "calls";
-  return "revenue";
-}
-function buildSuggestions(agentRecord, plan, cycle) {
-  if (!agentRecord || !agentRecord.totals || agentRecord.totals.activeDays <= 0) {
-    return [];
-  }
-  const { totals, quality, absentDays, daily, lastDataDate, result } = agentRecord;
-  const currentTotal = result.total;
-  const activeDays = totals.activeDays;
-  const currentSales = totals.sales;
-  const remainingWorkingDays = calculateRemainingWorkingDays(
-    lastDataDate,
-    cycle.startDate,
-    cycle.endDate,
-    cycle.workingDaysPerWeek
-  );
-  const currentDailyAvgSales = activeDays > 0 ? currentSales / activeDays : 0;
-  const currentMetrics = metricsFromTotals(totals, quality, absentDays);
-  const suggestions = [];
-  function testGain(metricsDelta) {
-    const updatedMetrics = { ...currentMetrics, ...metricsDelta };
-    const simulatedResult = calculateFromMetrics(updatedMetrics, plan);
-    return Math.max(0, simulatedResult.total - currentTotal);
-  }
-  const startMs = (/* @__PURE__ */ new Date(cycle.startDate + "T00:00:00Z")).getTime();
-  const endMs = (/* @__PURE__ */ new Date(cycle.endDate + "T00:00:00Z")).getTime();
-  const totalCycleCalendarDays = Math.max(
-    1,
-    Math.round((endMs - startMs) / (1e3 * 60 * 60 * 24)) + 1
-  );
-  const lastDataMs = lastDataDate ? (/* @__PURE__ */ new Date(lastDataDate + "T00:00:00Z")).getTime() : startMs;
-  const elapsedDays = Math.max(
-    1,
-    Math.min(
-      totalCycleCalendarDays,
-      Math.round((lastDataMs - startMs) / (1e3 * 60 * 60 * 24)) + 1
-    )
-  );
-  const headlineSuggestion = {
-    id: "headline",
-    type: "headline",
-    priority: 100,
-    gainRupees: 0,
-    numbers: {
-      day: elapsedDays,
-      totalDays: totalCycleCalendarDays,
-      achievementPct: result.achievementPct
-    },
-    defaultText: `Day ${elapsedDays} of ${totalCycleCalendarDays}: you are at ${formatNumberINR(
-      result.achievementPct,
-      1
-    )}% of target.`,
-    difficult: false
-  };
-  const currentClassIdx = plan.classes.findIndex((c) => c.name === result.className);
-  if (currentClassIdx >= 0 && currentClassIdx < plan.classes.length - 1) {
-    const nextClass = plan.classes[currentClassIdx + 1];
-    const targetMinSales = minSalesForClass(plan, nextClass.name);
-    const gap = Math.max(0, targetMinSales - currentSales);
-    if (gap > 0) {
-      const gain = testGain({ sales: targetMinSales });
-      const reqDaily = requiredPerDay(targetMinSales, currentSales, remainingWorkingDays);
-      const isDifficult = currentDailyAvgSales > 0 && reqDaily > 2 * currentDailyAvgSales;
-      suggestions.push({
-        id: `nextClass-${nextClass.name}`,
-        type: "nextClass",
-        priority: 50,
-        gainRupees: gain,
-        numbers: { gap, gain, reqDaily, minSales: targetMinSales },
-        defaultText: `${formatCurrencyINR(gap)} more revenue moves you to Class ${nextClass.name}. Your payout increases by ${formatCurrencyINR(gain)}.`,
-        difficult: isDifficult
-      });
-      if (totals.orders > 0) {
-        const aov = currentSales / totals.orders;
-        if (aov > 0) {
-          const neededOrders = Math.ceil(gap / aov);
-          suggestions.push({
-            id: `ordersNeeded-${nextClass.name}`,
-            type: "ordersNeeded",
-            priority: 45,
-            gainRupees: gain,
-            numbers: { neededOrders, aov, gap },
-            defaultText: `That is about ${formatNumberINR(
-              neededOrders
-            )} more orders at your average order value.`,
-            difficult: isDifficult
-          });
-        }
-      }
-    }
-  }
-  const bonusCandidates = [];
-  if (result.connects.band !== "High") {
-    const nextLimit = result.connects.band === "Mid" ? plan.bonuses.connects.high : plan.bonuses.connects.mid;
-    const currentConnectsTotal = totals.connects;
-    const currentAvgConnects = currentMetrics.avgConnects;
-    if (remainingWorkingDays > 0 && currentAvgConnects > 0) {
-      const extraPerDay = (nextLimit * (activeDays + remainingWorkingDays) - currentConnectsTotal) / remainingWorkingDays - currentAvgConnects;
-      if (extraPerDay > 0) {
-        const gain = testGain({ avgConnects: nextLimit });
-        bonusCandidates.push({
-          name: "Unique Connects",
-          unit: "connects",
-          limit: nextLimit,
-          extraPerDay: Math.ceil(extraPerDay),
-          pctOfCurrent: extraPerDay / currentAvgConnects,
-          gain,
-          metricKey: "avgConnects"
-        });
-      }
-    }
-  }
-  if (result.talk.band !== "High") {
-    const nextLimit = result.talk.band === "Mid" ? plan.bonuses.talkMinutes.high : plan.bonuses.talkMinutes.mid;
-    const currentTalkMinutesTotal = totals.talkSeconds / 60;
-    const currentAvgTalk = currentMetrics.avgTalkMinutes;
-    if (remainingWorkingDays > 0 && currentAvgTalk > 0) {
-      const extraPerDay = (nextLimit * (activeDays + remainingWorkingDays) - currentTalkMinutesTotal) / remainingWorkingDays - currentAvgTalk;
-      if (extraPerDay > 0) {
-        const gain = testGain({ avgTalkMinutes: nextLimit });
-        bonusCandidates.push({
-          name: "Talk Time",
-          unit: "minutes",
-          limit: nextLimit,
-          extraPerDay: Math.ceil(extraPerDay),
-          pctOfCurrent: extraPerDay / currentAvgTalk,
-          gain,
-          metricKey: "avgTalkMinutes"
-        });
-      }
-    }
-  }
-  const openCandidates = bonusCandidates.filter((c) => isOn(plan, c.metricKey === "avgConnects" ? "connects" : "talkMinutes"));
-  bonusCandidates.length = 0;
-  bonusCandidates.push(...openCandidates);
-  if (bonusCandidates.length > 0) {
-    bonusCandidates.sort((a, b) => a.pctOfCurrent - b.pctOfCurrent);
-    const best = bonusCandidates[0];
-    suggestions.push({
-      id: `fastestBonus-${best.metricKey}`,
-      type: "fastestBonus",
-      priority: 60,
-      gainRupees: best.gain,
-      numbers: {
-        extraPerDay: best.extraPerDay,
-        gain: best.gain,
-        nextLimit: best.limit
-      },
-      defaultText: `The fastest bonus to unlock is ${best.name}. You need ${best.extraPerDay} more ${best.unit} each day (+${formatCurrencyINR(best.gain)}).`,
-      difficult: false
-    });
-  }
-  const currentTierNum = result.rider.tier;
-  const currentTierIndex = plan.visitTiers.findIndex((t) => t.tier === currentTierNum);
-  const nextTier = currentTierIndex === -1 ? plan.visitTiers[0] : plan.visitTiers[currentTierIndex + 1];
-  if (nextTier) {
-    const gap = Math.max(0, nextTier.min - totals.visitsAttributed);
-    const gain = testGain({ visitsAttributed: nextTier.min });
-    suggestions.push({
-      id: `storeVisits-tier${nextTier.tier}`,
-      type: "storeVisits",
-      priority: 40,
-      gainRupees: gain,
-      numbers: { gap, tier: nextTier.tier, gain },
-      defaultText: `You need ${formatNumberINR(gap)} more store visits to reach Tier ${nextTier.tier} (+${formatCurrencyINR(gain)}).`,
-      difficult: false
-    });
-  }
-  const projectedSales = Math.round(
-    calculateProjection(currentSales, activeDays, remainingWorkingDays)
-  );
-  const projectedVisits = Math.round(
-    calculateProjection(totals.visitsAttributed, activeDays, remainingWorkingDays)
-  );
-  const projectedResult = calculateFromMetrics(
-    {
-      ...currentMetrics,
-      sales: projectedSales,
-      visitsAttributed: projectedVisits
-    },
-    plan
-  );
-  suggestions.push({
-    id: "projection",
-    type: "projection",
-    priority: 30,
-    gainRupees: 0,
-    numbers: {
-      projectedSales,
-      projectedVisits,
-      projectedTotal: projectedResult.total,
-      achievementPct: projectedResult.achievementPct
-    },
-    defaultText: `At your current speed, you will finish at ${formatNumberINR(
-      projectedResult.achievementPct,
-      0
-    )}% (Class ${projectedResult.className}) with ${formatCurrencyINR(
-      projectedResult.total
-    )}.`,
-    difficult: false
-  });
-  const activeEntries = (daily || []).filter((d) => d.day > 0);
-  const last7Active = activeEntries.slice(-7);
-  if (last7Active.length > 0) {
-    const sumActiveDays7 = last7Active.reduce((acc, d) => acc + d.day, 0);
-    if (result.connects.band === "High" || result.connects.band === "Mid") {
-      const currentBandLimit = result.connects.band === "High" ? plan.bonuses.connects.high : plan.bonuses.connects.mid;
-      const lowerBandName = result.connects.band === "High" ? "Mid" : "None";
-      const sumConnects7 = last7Active.reduce((acc, d) => acc + d.connects, 0);
-      const avg7Connects = sumActiveDays7 > 0 ? Math.round(sumConnects7 / sumActiveDays7) : 0;
-      if (avg7Connects < currentBandLimit && currentMetrics.avgConnects >= currentBandLimit) {
-        const lowerLimit = result.connects.band === "High" ? plan.bonuses.connects.mid : plan.bonuses.connects.mid - 1;
-        const loss = currentTotal - calculateFromMetrics({ ...currentMetrics, avgConnects: lowerLimit }, plan).total;
-        suggestions.push({
-          id: "warning-connects",
-          type: "warning",
-          priority: 1e3,
-          gainRupees: 0,
-          numbers: { avg7: avg7Connects, loss },
-          defaultText: `Warning: your Connects average in the last 7 days is ${avg7Connects}. You can drop from ${result.connects.band} to ${lowerBandName} (-${formatCurrencyINR(loss)}).`,
-          difficult: false
-        });
-      }
-    }
-    if (result.talk.band === "High" || result.talk.band === "Mid") {
-      const currentBandLimit = result.talk.band === "High" ? plan.bonuses.talkMinutes.high : plan.bonuses.talkMinutes.mid;
-      const lowerBandName = result.talk.band === "High" ? "Mid" : "None";
-      const sumTalkSec7 = last7Active.reduce((acc, d) => acc + d.talkSeconds, 0);
-      const avg7TalkMin = sumActiveDays7 > 0 ? Math.round(sumTalkSec7 / 60 / sumActiveDays7) : 0;
-      if (avg7TalkMin < currentBandLimit && currentMetrics.avgTalkMinutes >= currentBandLimit) {
-        const lowerLimit = result.talk.band === "High" ? plan.bonuses.talkMinutes.mid : plan.bonuses.talkMinutes.mid - 1;
-        const loss = currentTotal - calculateFromMetrics({ ...currentMetrics, avgTalkMinutes: lowerLimit }, plan).total;
-        suggestions.push({
-          id: "warning-talk",
-          type: "warning",
-          priority: 1e3,
-          gainRupees: 0,
-          numbers: { avg7: avg7TalkMin, loss },
-          defaultText: `Warning: your Talk Time average in the last 7 days is ${avg7TalkMin} min. You can drop from ${result.talk.band} to ${lowerBandName} (-${formatCurrencyINR(loss)}).`,
-          difficult: false
-        });
-      }
-    }
-  }
-  if (currentMetrics.qualityScore !== null) {
-    const q = currentMetrics.qualityScore;
-    const { high, mid } = plan.bonuses.quality;
-    const bandName = q >= high ? q - high <= 1 ? "High" : null : q >= mid && q - mid <= 1 ? "Mid" : null;
-    if (bandName) {
-      const lowerBand = bandName === "High" ? "Mid" : "None";
-      suggestions.push({
-        id: "warning-quality",
-        type: "warning",
-        priority: 1e3,
-        gainRupees: 0,
-        numbers: { score: q },
-        defaultText: `Warning: your Quality score (${q}) is right on the edge of the ${bandName} band. One low score will drop you to ${lowerBand}.`,
-        difficult: false
-      });
-    }
-  }
-  if (activeEntries.length >= 3) {
-    let connectsStreak = 0;
-    for (let i = activeEntries.length - 1; i >= 0; i--) {
-      if (activeEntries[i].connects >= plan.bonuses.connects.high) {
-        connectsStreak++;
-      } else {
-        break;
-      }
-    }
-    if (connectsStreak >= 3) {
-      suggestions.push({
-        id: "streak-connects",
-        type: "streak",
-        priority: 35,
-        gainRupees: 0,
-        numbers: { streak: connectsStreak, limit: plan.bonuses.connects.high },
-        defaultText: `${connectsStreak} days in a row at ${plan.bonuses.connects.high}+ connects. Keep the streak alive!`,
-        difficult: false
-      });
-    }
-    let talkStreak = 0;
-    for (let i = activeEntries.length - 1; i >= 0; i--) {
-      const dailyTalkMin = Math.round(activeEntries[i].talkSeconds / 60);
-      if (dailyTalkMin >= plan.bonuses.talkMinutes.high) {
-        talkStreak++;
-      } else {
-        break;
-      }
-    }
-    if (talkStreak >= 3) {
-      suggestions.push({
-        id: "streak-talk",
-        type: "streak",
-        priority: 35,
-        gainRupees: 0,
-        numbers: { streak: talkStreak, limit: plan.bonuses.talkMinutes.high },
-        defaultText: `${talkStreak} days in a row at ${plan.bonuses.talkMinutes.high}+ minutes talk time. Keep the streak alive!`,
-        difficult: false
-      });
-    }
-  }
-  if (currentSales >= 1e6) {
-    const milestoneSales = Math.floor(currentSales / 1e6) * 1e6;
-    suggestions.push({
-      id: `milestone-${milestoneSales}`,
-      type: "milestone",
-      priority: 20,
-      gainRupees: 0,
-      numbers: { milestoneSales },
-      defaultText: `You crossed ${formatCurrencyINR(milestoneSales)} in revenue!`,
-      difficult: false
-    });
-  }
-  const shown = suggestions.filter((s) => isOn(plan, suggestionType(s.id)));
-  const warnings = shown.filter((s) => s.type === "warning");
-  const others = shown.filter((s) => s.type !== "warning");
-  others.sort((a, b) => b.gainRupees - a.gainRupees || b.priority - a.priority);
-  const topSuggestions = [...warnings, ...others].slice(0, 5);
-  return [headlineSuggestion, ...topSuggestions];
-}
-function buildPreSalesSuggestions(agentRecord, plan, cycle) {
-  if (!agentRecord || !agentRecord.totals || agentRecord.totals.activeDays <= 0) {
-    return [];
-  }
-  const { totals, quality, daily, lastDataDate } = agentRecord;
-  const activeDays = totals.activeDays;
-  const metrics = preSalesMetricsFromTotals(totals, quality, plan);
-  const calc = calculatePreSales(metrics, plan);
-  const ps = calc.preSales;
-  if (!ps) return [];
-  const remaining = calculateRemainingWorkingDays(
-    lastDataDate,
-    cycle.startDate,
-    cycle.endDate,
-    cycle.workingDaysPerWeek
-  );
-  const gate = plan.qualityGate;
-  const callsTiers = [...plan.calls].sort((a, b) => a.min - b.min);
-  const talkTiers = [...plan.talkSeconds].sort((a, b) => a.min - b.min);
-  const totalCalls = totals.calls ?? 0;
-  const suggestions = [];
-  const startMs = (/* @__PURE__ */ new Date(cycle.startDate + "T00:00:00Z")).getTime();
-  const endMs = (/* @__PURE__ */ new Date(cycle.endDate + "T00:00:00Z")).getTime();
-  const totalDays = Math.max(1, Math.round((endMs - startMs) / (1e3 * 60 * 60 * 24)) + 1);
-  const lastMs = lastDataDate ? (/* @__PURE__ */ new Date(lastDataDate + "T00:00:00Z")).getTime() : startMs;
-  const elapsed = Math.max(
-    1,
-    Math.min(totalDays, Math.round((lastMs - startMs) / (1e3 * 60 * 60 * 24)) + 1)
-  );
-  let headlineText;
-  if (ps.eligible) {
-    headlineText = `Day ${elapsed} of ${totalDays}: you have earned ${formatCurrencyINR(calc.total)} so far.`;
-  } else if (ps.potentialTotal > 0) {
-    headlineText = `Day ${elapsed} of ${totalDays}: reach a Quality Score of ${gate}% to unlock ${formatCurrencyINR(ps.potentialTotal)}.`;
-  } else {
-    headlineText = `Day ${elapsed} of ${totalDays}: keep going. Your first payout starts at ${callsTiers[0]?.min ?? 0} calls a day.`;
-  }
-  const headlineSuggestion = {
-    id: "headline",
-    type: "headline",
-    priority: 100,
-    gainRupees: 0,
-    numbers: { day: elapsed, totalDays, total: calc.total },
-    defaultText: headlineText,
-    difficult: false
-  };
-  const score = metrics.qualityScore;
-  if (score === null) {
-    suggestions.push({
-      id: "warning-quality-gate",
-      type: "warning",
-      priority: 1e3,
-      gainRupees: 0,
-      numbers: { gate, potential: ps.potentialTotal },
-      defaultText: `No Quality audit yet. You need a Quality Score of ${gate}% or more to receive your Calls and Talk Time incentives.`,
-      difficult: false
-    });
-  } else if (score < gate) {
-    suggestions.push({
-      id: "warning-quality-gate",
-      type: "warning",
-      priority: 1e3,
-      gainRupees: 0,
-      numbers: { score, gate, potential: ps.potentialTotal },
-      defaultText: ps.potentialTotal > 0 ? `Your Quality Score is ${score}%. Reach ${gate}% to unlock ${formatCurrencyINR(ps.potentialTotal)}.` : `Your Quality Score is ${score}%. You need ${gate}% or more to receive your incentives.`,
-      difficult: false
-    });
-  } else if (score - gate <= 1 && ps.potentialTotal > 0) {
-    suggestions.push({
-      id: "warning-quality-gate",
-      type: "warning",
-      priority: 1e3,
-      gainRupees: 0,
-      numbers: { score, gate, potential: ps.potentialTotal },
-      defaultText: `Warning: your Quality Score (${score}) is right on the edge of the ${gate}% you need. One low audit can lock ${formatCurrencyINR(ps.potentialTotal)}.`,
-      difficult: false
-    });
-  }
-  const nextCalls = callsTiers.find((t) => t.min > metrics.avgCalls);
-  if (nextCalls && remaining > 0) {
-    const extra = (nextCalls.min * (activeDays + remaining) - totalCalls) / remaining - metrics.avgCalls;
-    if (extra > 0) {
-      const gain = nextCalls.payout - pickPreSalesTier(plan.calls, metrics.avgCalls).payout;
-      suggestions.push({
-        id: "fastestBonus-calls",
-        type: "fastestBonus",
-        priority: 60,
-        gainRupees: gain,
-        numbers: { extraPerDay: Math.ceil(extra), gain, nextLimit: nextCalls.min },
-        defaultText: `The next calls tier starts at ${nextCalls.min} calls a day. You need ${Math.ceil(extra)} more calls each day (+${formatCurrencyINR(gain)}).`,
-        difficult: metrics.avgCalls > 0 && extra > metrics.avgCalls
-      });
-    }
-  }
-  const nextTalk = talkTiers.find((t) => t.min > metrics.avgTalkSeconds);
-  if (nextTalk && remaining > 0 && metrics.avgTalkSeconds > 0) {
-    const weightCalls = totals.ttWeightCalls ?? 0;
-    const futureCalls = totalCalls / activeDays * remaining;
-    let neededAvg;
-    if (plan.talkMethod === "weighted" && weightCalls > 0 && futureCalls > 0) {
-      neededAvg = (nextTalk.min * (weightCalls + futureCalls) - (totals.ttWeightedSum ?? 0)) / futureCalls;
-    } else {
-      neededAvg = (nextTalk.min * ((totals.ttRows ?? 0) + remaining) - (totals.ttSum ?? 0)) / remaining;
-    }
-    const extra = neededAvg - metrics.avgTalkSeconds;
-    if (extra > 0) {
-      const gain = nextTalk.payout - pickPreSalesTier(plan.talkSeconds, metrics.avgTalkSeconds).payout;
-      suggestions.push({
-        id: "fastestBonus-talk",
-        type: "fastestBonus",
-        priority: 55,
-        gainRupees: gain,
-        numbers: { extraSeconds: Math.ceil(extra), gain, nextLimit: nextTalk.min },
-        defaultText: `The next talk time tier starts at ${nextTalk.min} seconds. You need about ${Math.ceil(extra)} more seconds on each call from now on (+${formatCurrencyINR(gain)}).`,
-        difficult: extra > metrics.avgTalkSeconds
-      });
-    }
-  }
-  const activeEntries = (daily || []).filter((d) => d.day > 0);
-  if (activeEntries.length >= 3 && callsTiers.length > 0) {
-    const limit = callsTiers[0].min;
-    let streak = 0;
-    for (let i = activeEntries.length - 1; i >= 0; i--) {
-      if ((activeEntries[i].calls ?? 0) >= limit) streak++;
-      else break;
-    }
-    if (streak >= 3) {
-      suggestions.push({
-        id: "streak-calls",
-        type: "streak",
-        priority: 35,
-        gainRupees: 0,
-        numbers: { streak, limit },
-        defaultText: `${streak} days in a row at ${limit}+ calls. Keep the streak alive!`,
-        difficult: false
-      });
-    }
-  }
-  const shown = suggestions.filter((s) => isOn(plan, suggestionType(s.id)));
-  const warnings = shown.filter((s) => s.type === "warning");
-  const others = shown.filter((s) => s.type !== "warning");
-  others.sort((a, b) => b.gainRupees - a.gainRupees || b.priority - a.priority);
-  return [headlineSuggestion, ...[...warnings, ...others].slice(0, 5)];
-}
-function buildAgentSuggestions(agentRecord, cycle) {
-  if (!agentRecord) return [];
-  if (agentRecord.agentType === "PRE_SALES") {
-    return buildPreSalesSuggestions(agentRecord, getPreSalesPlan(cycle), cycle);
-  }
-  return buildSuggestions(agentRecord, getRevenuePlan(cycle, agentRecord.agentType, agentRecord.location), cycle);
-}
-
-// server-ai.ts
-var GEMINI_MODEL = "gemini-2.5-flash";
-var genAI = null;
-var genAIKey = "";
-function getGenAI() {
-  loadEnv();
-  const key = process.env.GEMINI_API_KEY || "";
-  if (!key) return null;
-  if (!genAI || genAIKey !== key) {
-    genAI = new GoogleGenAI({ apiKey: key });
-    genAIKey = key;
-  }
-  return genAI;
-}
-function isAiConfigured() {
-  loadEnv();
-  return Boolean(process.env.GEMINI_API_KEY);
-}
-var geminiOverride = null;
-function extractNumbers(text2) {
-  if (!text2) return [];
-  const cleaned = text2.replace(/,/g, "").replace(/[₹]/g, "").replace(/\bRs\.?\s*/gi, "").replace(/\s+%/g, "%");
-  const matches = cleaned.match(/\d+(?:\.\d+)?%?/g);
-  if (!matches) return [];
-  return matches.map((m) => m.trim());
-}
-function areNumberSetsEqual(arr1, arr2) {
-  if (arr1.length !== arr2.length) return false;
-  const s1 = [...arr1].sort();
-  const s2 = [...arr2].sort();
-  return s1.every((val, idx) => val === s2[idx]);
-}
-function countWords(text2) {
-  if (!text2) return 0;
-  return text2.trim().split(/\s+/).filter(Boolean).length;
-}
-var SYSTEM_INSTRUCTION = "You write short, upbeat coaching messages for call sales agents of a mattress company during the Diwali sales season. For each item, rewrite defaultText in a fun, energetic, motivating way. Rules: 1) Keep every number exactly as it appears in defaultText, with the same digits, the rupee sign, and the Indian comma format. 2) Do not add any other number. 3) Max 25 words for each item. 4) Max 1 emoji for each item. 5) Never shame or pressure; no words like failure, poor, or bad. 6) Tone: if tone is english, use simple friendly English; if tone is hinglish, use casual Hindi-English mix in Latin script. 7) You can use Diwali, festival lights, rangoli, or cricket ideas. 8) Do not use a person's name. 9) For the headline item, write a headline of max 12 words and return it in the headline field. Return only JSON.";
-async function callGeminiWithTimeoutAndRetry(payloadString) {
-  if (geminiOverride) return geminiOverride(payloadString);
-  const client = getGenAI();
-  if (!client) {
-    throw new Error("GEMINI_API_KEY is not configured on server.");
-  }
-  const callOnce = async () => {
-    let timeoutId;
-    const timeoutPromise = new Promise((_, reject) => {
-      timeoutId = setTimeout(() => {
-        reject(new Error("Gemini API call timed out after 10000ms"));
-      }, 1e4);
-    });
-    try {
-      const responsePromise = client.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: payloadString,
-        config: {
-          systemInstruction: SYSTEM_INSTRUCTION,
-          temperature: 0.9,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              headline: { type: Type.STRING },
-              items: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    id: { type: Type.STRING },
-                    text: { type: Type.STRING }
-                  },
-                  required: ["id", "text"]
-                }
-              }
-            },
-            required: ["headline", "items"]
-          }
-        }
-      });
-      const res = await Promise.race([responsePromise, timeoutPromise]);
-      return res;
-    } finally {
-      clearTimeout(timeoutId);
-    }
-  };
-  try {
-    return await callOnce();
-  } catch (err) {
-    await new Promise((resolve) => setTimeout(resolve, 1e3));
-    return await callOnce();
-  }
-}
-async function generateAiText(agentRecord, cycle, appConfig) {
-  const suggestions = buildAgentSuggestions(agentRecord, cycle);
-  if (!suggestions || suggestions.length === 0) {
-    return {
-      success: false,
-      report: [],
-      error: "No suggestions generated for this agent."
-    };
-  }
-  const remainingWorkingDays = calculateRemainingWorkingDays(
-    agentRecord.lastDataDate,
-    cycle.startDate,
-    cycle.endDate,
-    cycle.workingDaysPerWeek
-  );
-  const inputPayload = {
-    tone: appConfig.aiTone || "english",
-    agentType: agentRecord.agentType,
-    // Revenue class and achievement only exist for HO / Store agents
-    ...agentRecord.agentType === "PRE_SALES" ? {} : {
-      className: agentRecord.result?.className || "NQ",
-      achievementPct: agentRecord.result?.achievementPct || 0
-    },
-    daysLeft: remainingWorkingDays,
-    items: suggestions.map((s) => ({
-      id: s.id,
-      type: s.type,
-      numbers: s.numbers,
-      gainRupees: s.gainRupees,
-      defaultText: s.defaultText
-    }))
-  };
-  const payloadString = JSON.stringify(inputPayload);
-  let rawResponse;
-  try {
-    rawResponse = await callGeminiWithTimeoutAndRetry(payloadString);
-  } catch (err) {
-    return {
-      success: false,
-      report: [],
-      error: err?.message || "Gemini call failed"
-    };
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(rawResponse.text || "{}");
-  } catch (err) {
-    return {
-      success: false,
-      report: [],
-      error: "Failed to parse Gemini JSON output"
-    };
-  }
-  const report = [];
-  const validItems = [];
-  const suggestionMap = /* @__PURE__ */ new Map();
-  suggestions.forEach((s) => suggestionMap.set(s.id, s));
-  let validHeadline = void 0;
-  const headlineSuggestion = suggestions.find((s) => s.type === "headline");
-  const headlineText = parsed.headline || "";
-  if (headlineSuggestion) {
-    const defaultNumbers = extractNumbers(headlineSuggestion.defaultText);
-    const geminiNumbers = extractNumbers(headlineText);
-    const wCount = countWords(headlineText);
-    if (!headlineText.trim()) {
-      report.push({
-        id: "headline",
-        defaultText: headlineSuggestion.defaultText,
-        geminiText: "",
-        status: "dropped",
-        reason: "Empty headline returned by model"
-      });
-    } else if (wCount > 12) {
-      report.push({
-        id: "headline",
-        defaultText: headlineSuggestion.defaultText,
-        geminiText: headlineText,
-        status: "dropped",
-        reason: `Word count exceeded (${wCount} > 12 words)`
-      });
-    } else if (!areNumberSetsEqual(defaultNumbers, geminiNumbers)) {
-      report.push({
-        id: "headline",
-        defaultText: headlineSuggestion.defaultText,
-        geminiText: headlineText,
-        status: "dropped",
-        reason: `Numbers mismatch. Expected [${defaultNumbers.join(", ")}], got [${geminiNumbers.join(", ")}]`
-      });
-    } else {
-      validHeadline = headlineText;
-      report.push({
-        id: "headline",
-        defaultText: headlineSuggestion.defaultText,
-        geminiText: headlineText,
-        status: "passed"
-      });
-    }
-  }
-  const returnedItems = parsed.items || [];
-  for (const item of returnedItems) {
-    if (item.id === "headline") continue;
-    const s = suggestionMap.get(item.id);
-    if (!s) {
-      report.push({
-        id: item.id,
-        defaultText: "\u2014",
-        geminiText: item.text,
-        status: "dropped",
-        reason: "Unknown item id"
-      });
-      continue;
-    }
-    const defaultNumbers = extractNumbers(s.defaultText);
-    const geminiNumbers = extractNumbers(item.text);
-    const wCount = countWords(item.text);
-    if (wCount > 25) {
-      report.push({
-        id: item.id,
-        defaultText: s.defaultText,
-        geminiText: item.text,
-        status: "dropped",
-        reason: `Word count exceeded (${wCount} > 25 words)`
-      });
-    } else if (!areNumberSetsEqual(defaultNumbers, geminiNumbers)) {
-      report.push({
-        id: item.id,
-        defaultText: s.defaultText,
-        geminiText: item.text,
-        status: "dropped",
-        reason: `Numbers mismatch. Expected [${defaultNumbers.join(", ")}], got [${geminiNumbers.join(", ")}]`
-      });
-    } else {
-      validItems.push({ id: item.id, text: item.text });
-      report.push({
-        id: item.id,
-        defaultText: s.defaultText,
-        geminiText: item.text,
-        status: "passed"
-      });
-    }
-  }
-  for (const s of suggestions) {
-    if (s.id === "headline") continue;
-    if (!returnedItems.some((it) => it.id === s.id)) {
-      report.push({
-        id: s.id,
-        defaultText: s.defaultText,
-        geminiText: "\u2014",
-        status: "dropped",
-        reason: "Item was not generated by model"
-      });
-    }
-  }
-  return {
-    success: true,
-    aiSuggestions: {
-      lastDataDate: agentRecord.lastDataDate,
-      generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      model: GEMINI_MODEL,
-      fingerprint: aiFingerprint(agentRecord),
-      ...validHeadline ? { headline: validHeadline } : {},
-      items: validItems
-    },
-    report
-  };
-}
-async function runBatchAiGeneration(agents, cycle, appConfig, options = {}) {
-  let okCount = 0;
-  let failedCount = 0;
-  let pendingCount = 0;
-  const updatedAgents = [...agents];
-  const generatedAgents = [];
-  const deadline = options.budgetMs !== void 0 ? Date.now() + options.budgetMs : Infinity;
-  let currentIndex = 0;
-  let completed = 0;
-  async function worker() {
-    while (currentIndex < updatedAgents.length) {
-      const idx = currentIndex++;
-      const agent = updatedAgents[idx];
-      if (Date.now() >= deadline) {
-        pendingCount++;
-        continue;
-      }
-      try {
-        const result = await generateAiText(agent, cycle, appConfig);
-        if (result.success && result.aiSuggestions) {
-          agent.aiSuggestions = result.aiSuggestions;
-          generatedAgents.push(agent);
-          okCount++;
-        } else {
-          failedCount++;
-        }
-      } catch (_e) {
-        failedCount++;
-      } finally {
-        completed++;
-        if (options.onProgress) options.onProgress(completed, updatedAgents.length);
-      }
-    }
-  }
-  const concurrency = Math.min(3, agents.length);
-  const workers = Array.from({ length: concurrency }, () => worker());
-  await Promise.all(workers);
-  return { okCount, failedCount, pendingCount, updatedAgents, generatedAgents };
 }
 
 // server-raw-data.ts
@@ -3717,8 +2841,6 @@ function normalizeRawQualityRow(row) {
 }
 var PRE_SALES_HEADERS = ["Inbound_Calls", "Avg_TT_per_day"];
 var DEFAULT_SUPER_ADMIN = "agha.h489@gmail.com";
-var DEFAULT_AI_SYNC_BUDGET_MS = 2e4;
-var AI_START_DEADLINE_MS = 18e3;
 function envEmails(name) {
   loadEnv();
   return (process.env[name] || "").split(/[,;\s]+/).map(normalizeEmail).filter(Boolean);
@@ -3742,8 +2864,6 @@ function defaultAppConfig() {
     tierMap: defaultTierMap(),
     locations: ["Dighe (Pre Sales)", "Dighe", "Andheri", "Bangalore"],
     testMode: true,
-    aiEnabled: false,
-    aiTone: "english",
     googleSpreadsheetUrl: "https://docs.google.com/spreadsheets/d/1cyAdyup2UontNJecjnZYdS4ndBq8qZtX9JJ5qiuq8mk/edit?usp=sharing",
     legacyManagerMigrated: true
   };
@@ -3937,17 +3057,6 @@ async function clearTestData(appConfig) {
     deletedAccess,
     deletedSyncLogs: logsSnap.size
   };
-}
-async function saveAiText(cycleId, agents) {
-  const col = adminDb.collection("cycles").doc(cycleId).collection("agents");
-  const batch = adminDb.batch();
-  for (const agent of agents) {
-    if (agent.aiSuggestions) {
-      batch.set(col.doc(agent.officialEmail), { aiSuggestions: agent.aiSuggestions }, { merge: true });
-    }
-  }
-  batch.set(adminDb.collection("config").doc("app"), { dataVersion: newDataVersion() }, { merge: true });
-  await batch.commit();
 }
 async function processImport(source, mainRows, qualityRows = [], options = {}) {
   const startedAt = options.startedAt ?? Date.now();
@@ -4246,9 +3355,6 @@ async function processImport(source, mainRows, qualityRows = [], options = {}) {
         isTest: agentIsTest,
         updatedAt: (/* @__PURE__ */ new Date()).toISOString()
       };
-      if (appConfig.aiEnabled && existing?.aiSuggestions?.fingerprint && existing.aiSuggestions.fingerprint === aiFingerprint(agentRecord)) {
-        agentRecord.aiSuggestions = existing.aiSuggestions;
-      }
       updatedAgents.push(agentRecord);
       if (agentRecord.personalEmail) {
         agentAccessEntries.push({
@@ -4347,47 +3453,6 @@ async function processImport(source, mainRows, qualityRows = [], options = {}) {
     batch.set(adminDb.collection("config").doc("app"), { dataVersion: newDataVersion() }, { merge: true });
     await batch.commit();
     console.log(`[Sync] data saved after ${Date.now() - startedAt} ms`);
-    const ai = { ok: 0, failed: 0, skipped: 0, pending: 0 };
-    if (appConfig.aiEnabled && updatedAgents.length > 0) {
-      const need = updatedAgents.filter((a) => !aiTextIsCurrent(a));
-      ai.skipped = updatedAgents.length - need.length;
-      if (need.length > 0) {
-        if (!isAiConfigured()) {
-          ai.failed = need.length;
-          warnings.push(
-            "AI text is switched on, but GEMINI_API_KEY is not set on the server. Agents see the rule-based text."
-          );
-        } else {
-          try {
-            const configured = options.aiBudgetMs ?? (Number(process.env.AI_SYNC_BUDGET_MS) || DEFAULT_AI_SYNC_BUDGET_MS);
-            const left = (Number(process.env.AI_START_DEADLINE_MS) || AI_START_DEADLINE_MS) - (Date.now() - startedAt);
-            const budget = Math.max(0, Math.min(configured, left));
-            const run = await runBatchAiGeneration(need, cycle, appConfig, { budgetMs: budget });
-            if (run.pendingCount > 0) {
-              warnings.push(
-                `AI text: ${run.pendingCount} agent(s) left for the next sync (time limit). The Admin tab's "Generate AI text" can finish them now.`
-              );
-            }
-            ai.ok = run.okCount;
-            ai.failed = run.failedCount;
-            ai.pending = run.pendingCount;
-            await saveAiText(cycleId, run.generatedAgents);
-          } catch (aiErr) {
-            console.error("AI text step failed after the data was saved:", aiErr);
-            warnings.push(`AI text generation failed: ${aiErr?.message || String(aiErr)}`);
-            ai.failed = need.length - ai.ok;
-          }
-        }
-      }
-      try {
-        await syncLogRef.set(
-          { warnings, aiOk: ai.ok, aiFailed: ai.failed, aiSkipped: ai.skipped, aiPending: ai.pending },
-          { merge: true }
-        );
-      } catch (logErr) {
-        console.error("Failed to complete the sync log entry:", logErr);
-      }
-    }
     console.log(`[Sync] finished after ${Date.now() - startedAt} ms`);
     return {
       result: "ok",
@@ -4395,8 +3460,7 @@ async function processImport(source, mainRows, qualityRows = [], options = {}) {
       agents: updatedAgents.length,
       lastDataDate: overallLastDate,
       warnings,
-      rawData,
-      ...appConfig.aiEnabled ? { aiOk: ai.ok, aiFailed: ai.failed, aiSkipped: ai.skipped, aiPending: ai.pending } : {}
+      rawData
     };
   } catch (err) {
     const errorMsg = err?.message || String(err);
@@ -4476,7 +3540,7 @@ async function processReportTabs(tabs) {
   }
   return { result: "ok", partial: true, rows: 0, agents: 0, lastDataDate: "", saved, warnings };
 }
-async function processCleanSheetImport(source, tabs, options = {}) {
+async function processCleanSheetImport(source, tabs) {
   const startedAt = Date.now();
   const { appConfig, cycle } = await ensureSeedData();
   const activeCycleId = appConfig.activeCycleId;
@@ -4496,7 +3560,6 @@ async function processCleanSheetImport(source, tabs, options = {}) {
     early.push(`Business Overview not saved: ${err?.message || String(err)}`);
   }
   return processImport(source, built.mainRows, built.qualityRows, {
-    ...options,
     startedAt,
     revenueRows: built.revenueRows,
     leaderMappingRows: built.leaderMappingRows,
@@ -4619,13 +3682,6 @@ async function buildReadiness() {
     if (otherWarnings.length > 0) {
       add("sync-warnings", "Sync warnings", "warn", otherWarnings.slice(0, 3).join(" | ") + (otherWarnings.length > 3 ? ` (+${otherWarnings.length - 3} more)` : ""));
     }
-  }
-  if (!appConfig.aiEnabled) {
-    add("ai", "AI coaching text", "ok", "Off: agents see the rule-based coaching text.");
-  } else if (!isAiConfigured()) {
-    add("ai", "AI coaching text", "fail", "AI text is on, but GEMINI_API_KEY is not set on the server. Add it in the AI Studio secrets, or switch AI text off.");
-  } else {
-    add("ai", "AI coaching text", "ok", "On, and the Gemini key is set. Text is written after each sync; the numbers are validated.");
   }
   return {
     checks,
@@ -7182,8 +6238,7 @@ function cleanEmailList(value, field) {
 function publicConfig(appConfig) {
   return {
     activeCycleId: appConfig.activeCycleId,
-    testMode: Boolean(appConfig.testMode),
-    aiEnabled: Boolean(appConfig.aiEnabled)
+    testMode: Boolean(appConfig.testMode)
   };
 }
 function createApiApp(options = {}) {
@@ -7583,11 +6638,9 @@ function createApiApp(options = {}) {
     "/api/admin/config",
     route(async (req, res) => {
       const { user, appConfig } = await requireSuperAdmin(req);
-      const { aiEnabled, aiTone, testMode, managers, superAdmins, googleSpreadsheetUrl, loginTracker, roster } = req.body || {};
+      const { testMode, managers, superAdmins, googleSpreadsheetUrl, loginTracker, roster } = req.body || {};
       const updates = {};
       if (typeof googleSpreadsheetUrl === "string") updates.googleSpreadsheetUrl = googleSpreadsheetUrl.trim();
-      if (typeof aiEnabled === "boolean") updates.aiEnabled = aiEnabled;
-      if (aiTone === "english" || aiTone === "hinglish") updates.aiTone = aiTone;
       if (typeof testMode === "boolean") updates.testMode = testMode;
       if (loginTracker && typeof loginTracker === "object") {
         const current = appConfig.loginTracker || DEFAULT_LOGIN_TRACKER_CONFIG;
@@ -7634,8 +6687,7 @@ function createApiApp(options = {}) {
         cycle,
         server: {
           storage: adminDb.kind,
-          syncKeyConfigured: Boolean(process.env.SYNC_KEY),
-          aiKeyConfigured: isAiConfigured()
+          syncKeyConfigured: Boolean(process.env.SYNC_KEY)
         }
       });
     })
@@ -7714,56 +6766,6 @@ function createApiApp(options = {}) {
     route(async (req, res) => {
       await requireSuperAdmin(req);
       return res.json(await buildReadiness());
-    })
-  );
-  api.post(
-    "/api/admin/test-ai",
-    route(async (req, res) => {
-      const { appConfig, cycle } = await requireSuperAdmin(req);
-      const cycleId = appConfig.activeCycleId;
-      const agents = adminDb.collection("cycles").doc(cycleId).collection("agents");
-      let targetAgent = null;
-      const requestedEmail = normalizeEmail(req.body?.officialEmail);
-      if (requestedEmail) {
-        const snap = await agents.doc(requestedEmail).get();
-        if (snap.exists) targetAgent = snap.data();
-      }
-      if (!targetAgent) {
-        const first = await agents.limit(1).get();
-        if (!first.empty) targetAgent = first.docs[0].data();
-      }
-      if (!targetAgent) {
-        throw new HttpError(404, "No agents found in active cycle. Import dummy data first.");
-      }
-      const aiResult = await generateAiText(targetAgent, cycle, appConfig);
-      return res.json({
-        agentName: targetAgent.name,
-        officialEmail: targetAgent.officialEmail,
-        agentType: targetAgent.agentType,
-        success: aiResult.success,
-        headline: aiResult.aiSuggestions?.headline,
-        report: aiResult.report,
-        error: aiResult.error
-      });
-    })
-  );
-  api.post(
-    "/api/admin/generate-ai-all",
-    route(async (req, res) => {
-      const { appConfig, cycle } = await requireSuperAdmin(req);
-      if (!isAiConfigured()) throw new HttpError(400, "GEMINI_API_KEY is not set on the server.");
-      const cycleId = appConfig.activeCycleId;
-      const agents = await loadAgents(cycleId);
-      if (agents.length === 0) return res.json({ status: "ok", okCount: 0, failedCount: 0, pendingCount: 0, total: 0 });
-      const run = await runBatchAiGeneration(agents, cycle, appConfig, { budgetMs: 12e4 });
-      await saveAiText(cycleId, run.generatedAgents);
-      return res.json({
-        status: "ok",
-        okCount: run.okCount,
-        failedCount: run.failedCount,
-        pendingCount: run.pendingCount,
-        total: agents.length
-      });
     })
   );
   api.get(

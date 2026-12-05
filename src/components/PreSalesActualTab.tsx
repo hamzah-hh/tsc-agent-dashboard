@@ -9,7 +9,7 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from 'recharts';
-import { AgentRecord, Cycle, PreSalesPlan, PreSalesTier, Suggestion } from '../shared/types';
+import { AgentRecord, Cycle, PreSalesPlan, PreSalesTier } from '../shared/types';
 import {
   calculatePreSales,
   formatCurrencyINR,
@@ -17,10 +17,7 @@ import {
   preSalesMetricsFromTotals,
 } from '../shared/incentive';
 import { calculateRemainingWorkingDays } from '../shared/planning';
-import { buildPreSalesSuggestions } from '../shared/suggestions';
-import { aiTextIsCurrent } from '../shared/aiText';
 import { AnimatedCounter } from './AnimatedCounter';
-import { fireMilestoneBurst } from '../utils/confetti';
 import { ExportCsvButton } from './ExportCsvButton';
 import { csvName, csvStamp } from '../utils/csv';
 import { soundFx } from '../utils/audio';
@@ -49,7 +46,6 @@ interface PreSalesActualTabProps {
   onNavigateToSimulator?: () => void;
 }
 
-type ShownSuggestion = Suggestion & { isAiText: boolean };
 
 interface LadderRow {
   key: string;
@@ -164,7 +160,6 @@ function TierCard({
 
 export function PreSalesActualTab({ agentRecord, plan, cycle, onNavigateToSimulator }: PreSalesActualTabProps) {
   // Hooks stay above every early return
-  const [completedItems, setCompletedItems] = useState<Record<string, boolean>>({});
   // Data-date range for the daily chart and its CSV (the headline numbers stay for the whole cycle)
   const workedDays = (agentRecord?.daily || []).filter((d) => d.day > 0);
   const firstDay = workedDays.reduce((m, d) => (!m || d.date < m ? d.date : m), '');
@@ -206,31 +201,6 @@ export function PreSalesActualTab({ agentRecord, plan, cycle, onNavigateToSimula
   const nextCalls = callsTiers.find((t) => t.min > metrics.avgCalls);
   const nextTalk = talkTiers.find((t) => t.min > metrics.avgTalkSeconds);
 
-  const toggleItem = (id: string) => {
-    soundFx.playPop();
-    setCompletedItems((prev) => {
-      const next = !prev[id];
-      if (next) fireMilestoneBurst(0.5, 0.7);
-      return { ...prev, [id]: next };
-    });
-  };
-
-  // Suggestions (rule text, or the verified AI text when it matches the latest data)
-  const rawSuggestions = buildPreSalesSuggestions(agentRecord, plan, cycle);
-  const aiMatches = aiTextIsCurrent(agentRecord);
-  const suggestions: ShownSuggestion[] = rawSuggestions.map((s) => {
-    if (s.type === 'headline' && aiMatches && agentRecord.aiSuggestions?.headline) {
-      return { ...s, defaultText: agentRecord.aiSuggestions.headline, isAiText: true };
-    }
-    if (aiMatches && agentRecord.aiSuggestions?.items) {
-      const match = agentRecord.aiSuggestions.items.find((item) => item.id === s.id);
-      if (match) return { ...s, defaultText: match.text, isAiText: true };
-    }
-    return { ...s, isAiText: false };
-  });
-  const headline = suggestions.find((s) => s.type === 'headline');
-  const actionSuggestions = suggestions.filter((s) => s.type !== 'headline');
-
   const dailyInRange = (daily || []).filter((d) => inDateRange(d.date, from, to));
   const chartData = dailyInRange
     .filter((d) => d.day > 0)
@@ -245,37 +215,6 @@ export function PreSalesActualTab({ agentRecord, plan, cycle, onNavigateToSimula
 
   return (
     <div className="space-y-6">
-      {/* Headline */}
-      {headline && (
-        <div className="bg-brand-900 dark:bg-raised border border-brand-800 dark:border-line text-white p-4.5 rounded-xl shadow-xs flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-8 h-8 rounded-lg bg-white/10 dark:bg-panel/10 flex items-center justify-center text-amber-300 shrink-0">
-              {headline.isAiText ? (
-                <Sparkles className="w-4 h-4 text-amber-300" />
-              ) : (
-                <Zap className="w-4 h-4 fill-amber-300" />
-              )}
-            </div>
-            <div>
-              <div className="flex items-center gap-2 mb-0.5">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block">
-                  {headline.isAiText ? 'AI Coaching Advice' : 'Performance Pulse'}
-                </span>
-                {headline.isAiText && (
-                  <span className="text-[10px] text-amber-300 font-bold font-mono">· Verified Gemini</span>
-                )}
-              </div>
-              <p className="text-sm font-semibold text-white tracking-tight">{headline.defaultText}</p>
-            </div>
-          </div>
-          <div className="hidden sm:block text-right shrink-0">
-            <span className="text-xs font-mono font-semibold text-slate-300">
-              {formatNumberINR(remainingWorkingDays, 1)} days left
-            </span>
-          </div>
-        </div>
-      )}
-
       {/* Total incentive + quality gate */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
         <div className={`${isOn(plan, 'qualityGate') ? 'md:col-span-5' : 'md:col-span-12'} bg-brand-900 dark:bg-raised text-white rounded-3xl p-6 sm:p-7 border border-amber-500/30 flex flex-col justify-between relative overflow-hidden`}>
@@ -462,102 +401,6 @@ export function PreSalesActualTab({ agentRecord, plan, cycle, onNavigateToSimula
               : null
           }
         />
-        )}
-      </div>
-
-      {/* Suggestions */}
-      <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-xs">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h4 className="text-xs uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400">
-              Daily Coaching Checklist & Action Plan
-            </h4>
-            <p className="text-[11px] text-slate-400 dark:text-slate-500">
-              Click any recommendation to mark it as actioned today
-            </p>
-          </div>
-          <span className="text-xs font-mono font-semibold text-slate-500 dark:text-slate-400">
-            {Object.values(completedItems).filter(Boolean).length} / {actionSuggestions.length} Completed
-          </span>
-        </div>
-
-        <div className="space-y-3">
-          {actionSuggestions.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400 italic">No recommendations at this time.</p>
-          ) : (
-            actionSuggestions.map((item) => {
-              const isDone = Boolean(completedItems[item.id]);
-              return (
-                <div
-                  key={item.id}
-                  onClick={() => toggleItem(item.id)}
-                  className={`p-3.5 rounded-xl border flex items-start gap-3 transition cursor-pointer select-none ${
-                    isDone
-                      ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-950 dark:text-emerald-200 shadow-xs'
-                      : item.type === 'warning'
-                      ? 'bg-amber-50/70 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200'
-                      : item.type === 'streak'
-                      ? 'bg-orange-50/70 dark:bg-orange-950/30 border-orange-200 dark:border-orange-800/60 text-orange-950 dark:text-orange-200'
-                      : item.difficult
-                      ? 'bg-slate-50 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
-                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 hover:border-amber-400 dark:hover:border-amber-500/50'
-                  }`}
-                >
-                  <span className="mt-0.5 shrink-0">
-                    {isDone ? (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                    ) : item.type === 'warning' ? (
-                      <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-                    ) : item.type === 'streak' ? (
-                      <Flame className="w-5 h-5 text-orange-500 dark:text-orange-400" />
-                    ) : item.difficult ? (
-                      <Info className="w-5 h-5 text-slate-400 dark:text-slate-500" />
-                    ) : (
-                      <Target className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                    )}
-                  </span>
-                  <div className="flex-1 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span
-                        className={`font-semibold leading-relaxed flex items-center gap-1.5 flex-wrap ${
-                          isDone ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-900 dark:text-slate-100'
-                        }`}
-                      >
-                        {item.defaultText}
-                        {item.isAiText && (
-                          <span title="AI Powered Coaching" className="inline-flex items-center text-amber-500 dark:text-amber-400 shrink-0">
-                            <Sparkles className="w-3.5 h-3.5" />
-                          </span>
-                        )}
-                      </span>
-                      {isDone ? (
-                        <span className="ml-2 text-[10px] px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-bold font-mono shrink-0">
-                          ✓ Done Today
-                        </span>
-                      ) : item.difficult ? (
-                        <span className="ml-2 text-[10px] px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold shrink-0">
-                          Difficult to reach
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {onNavigateToSimulator && (
-          <button
-            onClick={() => {
-              soundFx.playPop();
-              onNavigateToSimulator();
-            }}
-            className="mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30 text-xs font-bold font-mono transition"
-          >
-            <Calculator className="w-3.5 h-3.5" />
-            Try it in the Simulator
-          </button>
         )}
       </div>
 

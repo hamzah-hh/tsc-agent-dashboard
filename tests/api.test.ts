@@ -3,7 +3,6 @@ import type { Server } from 'http';
 import { adminDb, resetBackendForTests } from '../server-firebase-admin';
 import { createApiApp } from '../server-routes';
 import { invalidateReadCache, processImport } from '../server-import';
-import { setGeminiForTests } from '../server-ai';
 import { RAW_RETRY_COOLDOWN_MS, getOrLoadRawRecords, invalidateRawCache, saveRawRecords, setRawSheetFetchForTests } from '../server-raw-data';
 import { generateDummyData } from '../src/shared/dummyData';
 import { AgentRecord, LeaderboardRecord } from '../src/shared/types';
@@ -187,7 +186,7 @@ export async function runApiTests() {
 
     // ------------------------------------------------------------------
     section('admin endpoints');
-    for (const [method, path] of [['GET', '/api/admin/config'], ['GET', '/api/admin/config-cycle'], ['GET', '/api/admin/readiness'], ['GET', '/api/admin/sync-logs'], ['POST', '/api/admin/test-ai'], ['POST', '/api/admin/generate-ai-all'], ['POST', '/api/clear-test']] as const) {
+    for (const [method, path] of [['GET', '/api/admin/config'], ['GET', '/api/admin/config-cycle'], ['GET', '/api/admin/readiness'], ['GET', '/api/admin/sync-logs'], ['POST', '/api/clear-test']] as const) {
       const ra = await call(method, path, { token: tok(L.ho), body: method === 'POST' ? {} : undefined });
       const rb = await call(method, path, { body: method === 'POST' ? {} : undefined });
       check(`${method} ${path}: agent 403, no token 401`, ra.status === 403 && rb.status === 401, `${ra.status}/${rb.status}`);
@@ -196,7 +195,7 @@ export async function runApiTests() {
     check('a TL cannot change the configuration', r.status === 403);
 
     r = await call('GET', '/api/admin/config-cycle', { token: tok(L.admin) });
-    check('config-cycle (was missing in the published server): config, cycle, and server flags, without secrets', r.status === 200 && r.json.appConfig.superAdmins[0] === L.admin && r.json.cycle.name === 'Diwali 2026' && r.json.server.syncKeyConfigured === true && r.json.server.aiKeyConfigured === false && !r.text.includes('sync-key-for-tests'), r.text.slice(0, 300));
+    check('config-cycle (was missing in the published server): config, cycle, and server flags, without secrets', r.status === 200 && r.json.appConfig.superAdmins[0] === L.admin && r.json.cycle.name === 'Diwali 2026' && r.json.server.syncKeyConfigured === true && !r.text.includes('sync-key-for-tests'), r.text.slice(0, 300));
 
     r = await call('POST', '/api/admin/config', { token: tok(L.admin), body: { managers: [' Manager.One@Gmail.com ', L.manager, 'second.mgr@gmail.com'] } });
     check('managers are saved lower-cased and de-duplicated (was: ignored by the dev server)', r.status === 200 && r.json.config.managers.join() === `${L.manager},second.mgr@gmail.com`, r.text);
@@ -218,7 +217,7 @@ export async function runApiTests() {
 
     r = await call('GET', '/api/admin/readiness', { token: tok(L.admin) });
     const ids = (r.json.checks as any[]).map((c) => c.id);
-    check('readiness: lists database, sync key, mode, people, agents, sync, AI', r.status === 200 && ['database', 'sync-key', 'mode', 'super-admins', 'managers', 'agents', 'sync', 'ai'].every((i) => ids.includes(i)), ids.join());
+    check('readiness: lists database, sync key, mode, people, agents, sync', r.status === 200 && ['database', 'sync-key', 'mode', 'super-admins', 'managers', 'agents', 'sync'].every((i) => ids.includes(i)), ids.join());
     const chk = (id: string) => (r.json.checks as any[]).find((c) => c.id === id);
     check('readiness: a local-file database is a red flag', chk('database').status === 'fail' && /DB_MODE=local/.test(chk('database').detail));
     check('readiness: test mode on is a warning; 3 demo users counted; no real agents yet', chk('mode').status === 'warn' && r.json.facts.demoAgents === 3 && r.json.facts.realAgents === 0 && chk('agents').status === 'warn');
@@ -301,62 +300,22 @@ export async function runApiTests() {
     check('and sees "no data yet" (0 active days), not an error', r.status === 200 && r.json.agentRecord.totals.activeDays === 0 && r.json.agentRecord.result.total === 0, r.text.slice(0, 200));
 
     // ------------------------------------------------------------------
-    section('AI text never blocks or fails a sync');
-    const okGemini = async (payload: string) => {
-      const p = JSON.parse(payload);
-      const head = p.items.find((i: any) => i.id === 'headline');
-      return { text: JSON.stringify({ headline: head ? head.defaultText : 'Keep going', items: p.items.map((i: any) => ({ id: i.id, text: i.defaultText })) }) };
-    };
-    process.env.GEMINI_API_KEY = 'test-key';
-    setGeminiForTests(okGemini);
-    await call('POST', '/api/admin/config', { token: tok(L.admin), body: { aiEnabled: true } });
-    r = await call('POST', '/api/sync', { headers: { 'X-Sync-Key': process.env.SYNC_KEY! }, body: { mainRows: realRows(), qualityRows: realQuality } });
-    check('AI on: sync ok, text written for both agents', r.json.result === 'ok' && r.json.aiOk === 2 && r.json.aiFailed === 0, r.text);
+    section('a sync has no coaching step');
+    const syncRows = (mainRows: any[]) => call('POST', '/api/sync', { headers: { 'X-Sync-Key': process.env.SYNC_KEY! }, body: { mainRows, qualityRows: realQuality } });
+    r = await syncRows(realRows());
     agents = await readAgents();
-    check('AI text is stored with a fingerprint of the numbers', Boolean(agents.get('riya@co.in')?.aiSuggestions?.fingerprint) && agents.get('riya@co.in')!.aiSuggestions!.items!.length > 0);
-    r = await call('POST', '/api/sync', { headers: { 'X-Sync-Key': process.env.SYNC_KEY! }, body: { mainRows: realRows(), qualityRows: realQuality } });
-    check('same data again: text is kept, no new AI calls (aiSkipped 2)', r.json.aiSkipped === 2 && r.json.aiOk === 0, r.text);
-    agents = await readAgents();
-    check('… and the earlier text is still on the record', Boolean(agents.get('riya@co.in')?.aiSuggestions?.headline));
-    const changed = realRows().map((x, i) => (i === 0 ? { ...x, Sales: 999999 } : x));
-    r = await call('POST', '/api/sync', { headers: { 'X-Sync-Key': process.env.SYNC_KEY! }, body: { mainRows: changed, qualityRows: realQuality } });
-    check('one agent\'s numbers changed: only that agent gets new text', r.json.aiOk === 1 && r.json.aiSkipped === 1, r.text);
-
-    setGeminiForTests(async () => { throw new Error('Gemini is down'); });
-    const changed2 = realRows().map((x, i) => (i === 0 ? { ...x, Sales: 777777 } : x));
-    r = await call('POST', '/api/sync', { headers: { 'X-Sync-Key': process.env.SYNC_KEY! }, body: { mainRows: changed2, qualityRows: realQuality } });
-    agents = await readAgents();
-    check('Gemini down: the sync still succeeds and the new numbers are saved', r.json.result === 'ok' && r.json.aiFailed >= 1 && agents.get('riya@co.in')!.totals.sales === 777777 + 4 * 200000, r.text);
-    check('… and the agent has no stale text (it would not match the new numbers)', !agents.get('riya@co.in')?.aiSuggestions);
-
-    setGeminiForTests(async (p) => { await new Promise((res) => setTimeout(res, 150)); return okGemini(p); });
-    const changed3 = realRows().map((x) => ({ ...x, Sales: 555555 }));
-    const started = Date.now();
-    const budgeted = await processImport('apps-script', changed3 as any, realQuality as any, { aiBudgetMs: 0 });
-    check('no time budget left: agents stay pending instead of waiting for Gemini, and the data is saved', budgeted.result === 'ok' && budgeted.aiPending === 2 && budgeted.aiOk === 0 && (await readAgents()).get('riya@co.in')!.totals.sales === 555555 * 5 && Date.now() - started < 2000, JSON.stringify(budgeted));
-    // Three agents, one call at a time can finish inside the budget: the rest are pending, not failed
+    check('sync ok with no AI counts in the answer, and agent records carry no coaching text', r.json.result === 'ok' && r.json.aiOk === undefined && r.json.aiSkipped === undefined && !(agents.get('riya@co.in') as any)?.aiSuggestions, r.text.slice(0, 200));
+    await syncRows(realRows().map((x, i) => (i === 0 ? { ...x, Sales: 999999 } : x)));
+    await syncRows(realRows().map((x, i) => (i === 0 ? { ...x, Sales: 777777 } : x)));
+    await processImport('apps-script', realRows().map((x) => ({ ...x, Sales: 555555 })) as any, realQuality as any);
     const many = ['a', 'b', 'c', 'd', 'e', 'f'].flatMap((n, i) => [1, 2].map((d) => mainRow({ Date: `2026-10-0${d}`, Agent_Name: `Many ${n}`, Agent_Email_Official: `many.${n}@co.in`, Agent_Email_Personal: `many.${n}@gmail.com`, TL_Personal_Email: L.tlDighe, Sales: 100000 + i * 1000 })));
-    setGeminiForTests(async (p) => { await new Promise((res) => setTimeout(res, 120)); return okGemini(p); });
-    // 3 calls run at once and take 120 ms; the budget (100 ms) is over when the first three finish
-    const partial = await processImport('apps-script', many as any, [], { aiBudgetMs: 100 });
-    check('with a short budget only some agents get text (the rest are pending, none failed)', partial.result === 'ok' && partial.aiOk === 3 && partial.aiPending === 3 && partial.aiFailed === 0, JSON.stringify(partial));
-    // Vercel stops a sync at 60 s: a sync that is already 40 s old starts no AI call at all
-    const changed5 = realRows().map((x) => ({ ...x, Sales: 333333 }));
-    const late = await processImport('apps-script', changed5 as any, realQuality as any, { startedAt: Date.now() - 40000 });
-    check('a sync already near the time limit: data saved, no AI call, a warning says what is pending',
-      late.result === 'ok' && late.aiOk === 0 && late.aiPending === 2 && late.warnings.some((w) => /left for the next sync \(time limit\)/.test(w)) &&
-      (await readAgents()).get('riya@co.in')!.totals.sales === 333333 * 5, JSON.stringify(late));
-
-    setGeminiForTests(null);
-    delete process.env.GEMINI_API_KEY;
-    const changed4 = realRows().map((x) => ({ ...x, Sales: 444444 }));
-    r = await call('POST', '/api/sync', { headers: { 'X-Sync-Key': process.env.SYNC_KEY! }, body: { mainRows: changed4, qualityRows: realQuality } });
-    check('AI on but no Gemini key: sync ok, one clear warning', r.json.result === 'ok' && r.json.warnings.some((w: string) => /GEMINI_API_KEY is not set/.test(w)), r.text);
-    r = await call('GET', '/api/admin/readiness', { token: tok(L.admin) });
-    check('readiness flags "AI on without a key" as red', r.json.checks.find((c: any) => c.id === 'ai').status === 'fail');
-    r = await call('POST', '/api/admin/generate-ai-all', { token: tok(L.admin), body: {} });
-    check('generate-ai-all without a key is a clear 400', r.status === 400 && /GEMINI_API_KEY/.test(r.json.error), r.text);
-    await call('POST', '/api/admin/config', { token: tok(L.admin), body: { aiEnabled: false } });
+    await processImport('apps-script', many as any, []);
+    await processImport('apps-script', realRows().map((x) => ({ ...x, Sales: 333333 })) as any, realQuality as any);
+    r = await syncRows(realRows().map((x) => ({ ...x, Sales: 444444 })));
+    check('… and never warns about a Gemini key', r.json.result === 'ok' && !r.text.includes('GEMINI'), r.text.slice(0, 200));
+    r = await call('POST', '/api/admin/test-ai', { token: tok(L.admin), body: {} });
+    const r2 = await call('POST', '/api/admin/generate-ai-all', { token: tok(L.admin), body: {} });
+    check('the AI text routes are gone (404)', r.status === 404 && r2.status === 404, `${r.status}/${r2.status}`);
 
     // ------------------------------------------------------------------
     section('routing');
@@ -1377,7 +1336,6 @@ export async function runApiTests() {
     invalidateReadCache();
     await call('POST', '/api/sync', { headers: syncHeaders, body: { mainRows: realRows(), qualityRows: realQuality } });
   } finally {
-    setGeminiForTests(null);
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 

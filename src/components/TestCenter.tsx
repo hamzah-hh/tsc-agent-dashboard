@@ -66,7 +66,7 @@ interface ReadinessCheck {
 
 /**
  * The Super Admin console (the "Admin" tab): go-live readiness and the Live / Test switch, health check,
- * calculation tests, Excel import, AI text, roles, sync logs, and (only in test mode) the demo tools.
+ * calculation tests, Excel import, roles, sync logs, and (only in test mode) the demo tools.
  */
 export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, testMode }) => {
   // 1. Health check state
@@ -158,33 +158,6 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
   // Active config and cycle data
   const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
   const [cycle, setCycle] = useState<Cycle | null>(null);
-
-  // AI Settings & Testing State
-  const [aiEnabled, setAiEnabled] = useState(false);
-  const [aiTone, setAiTone] = useState<'english' | 'hinglish'>('english');
-  const [savingAiConfig, setSavingAiConfig] = useState(false);
-  const [testAiLoading, setTestAiLoading] = useState(false);
-  const [testAiReport, setTestAiReport] = useState<{
-    agentName?: string;
-    headline?: string;
-    items?: Array<{
-      id: string;
-      defaultText: string;
-      geminiText: string;
-      status: 'passed' | 'dropped';
-      reason?: string;
-    }>;
-    error?: string;
-  } | null>(null);
-
-  const [generateAllLoading, setGenerateAllLoading] = useState(false);
-  const [generateAllResult, setGenerateAllResult] = useState<{
-    okCount?: number;
-    failedCount?: number;
-    pendingCount?: number;
-    total?: number;
-    error?: string;
-  } | null>(null);
 
   // Go-live readiness and the Live / Test switch
   const [readiness, setReadiness] = useState<{ checks: ReadinessCheck[] } | null>(null);
@@ -320,8 +293,6 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
         setAppConfig(data.appConfig);
         setCycle(data.cycle);
         if (data.appConfig) {
-          setAiEnabled(Boolean(data.appConfig.aiEnabled));
-          setAiTone(data.appConfig.aiTone || 'english');
           if (data.appConfig.googleSpreadsheetUrl) {
             setGoogleSheetUrl(data.appConfig.googleSpreadsheetUrl);
           }
@@ -337,97 +308,6 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
       console.error('Error loading config/logs:', err);
     } finally {
       setLogsLoading(false);
-    }
-  };
-
-  const updateAiConfig = async (newEnabled: boolean, newTone: 'english' | 'hinglish') => {
-    setSavingAiConfig(true);
-    try {
-      const token = await getIdToken();
-      const res = await fetch('/api/admin/config', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          aiEnabled: newEnabled,
-          aiTone: newTone,
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setAppConfig(data.config);
-        setAiEnabled(Boolean(data.config.aiEnabled));
-        setAiTone(data.config.aiTone || 'english');
-      }
-    } catch (e: any) {
-      console.error('Failed to update AI config:', e);
-    } finally {
-      setSavingAiConfig(false);
-    }
-  };
-
-  const handleTestAi = async () => {
-    setTestAiLoading(true);
-    setTestAiReport(null);
-    try {
-      const token = await getIdToken();
-      const res = await fetch('/api/admin/test-ai', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({}),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setTestAiReport({
-          agentName: data.agentName,
-          headline: data.headline,
-          items: data.report || [],
-        });
-      } else {
-        setTestAiReport({
-          error: data.error || 'Failed to generate test AI text',
-        });
-      }
-    } catch (e: any) {
-      setTestAiReport({ error: e.message });
-    } finally {
-      setTestAiLoading(false);
-    }
-  };
-
-  const handleGenerateAiAll = async () => {
-    setGenerateAllLoading(true);
-    setGenerateAllResult(null);
-    try {
-      const token = await getIdToken();
-      const res = await fetch('/api/admin/generate-ai-all', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setGenerateAllResult({
-          okCount: data.okCount,
-          failedCount: data.failedCount,
-          pendingCount: data.pendingCount,
-          total: data.total,
-        });
-      } else {
-        setGenerateAllResult({
-          error: data.error || 'Failed to generate AI suggestions',
-        });
-      }
-    } catch (e: any) {
-      setGenerateAllResult({ error: e.message });
-    } finally {
-      setGenerateAllLoading(false);
     }
   };
 
@@ -1879,174 +1759,6 @@ function getRowsAsObjects(sheet) {
         )}
       </div>
       )}
-
-      {/* Section 5: AI Coaching Suggestions (Gemini Flash) */}
-      <div className="bg-white dark:bg-panel border border-slate-200 dark:border-line rounded-xl p-6 shadow-sm space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <Sparkles className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-              <h2 className="text-base font-bold text-slate-900 dark:text-fg">
-                AI Coaching Suggestions (Gemini Flash)
-              </h2>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-fg-2">
-              Rewrites rule-based suggestions into short, upbeat Diwali sales coaching messages. Only runs on the server; the browser and Simulator never call Gemini. Numbers are strictly validated before saving.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              onClick={handleTestAi}
-              disabled={testAiLoading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-50 dark:bg-indigo-500/10 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-400 text-xs font-bold rounded-lg border border-indigo-200 dark:border-indigo-500/30 shadow-xs transition disabled:opacity-50"
-            >
-              <Sparkles className={`w-3.5 h-3.5 ${testAiLoading ? 'animate-spin' : ''}`} />
-              {testAiLoading ? 'Testing Gemini...' : 'Test AI text (Dry-Run)'}
-            </button>
-
-            <button
-              onClick={handleGenerateAiAll}
-              disabled={generateAllLoading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition disabled:opacity-50"
-            >
-              <Bot className={`w-3.5 h-3.5 ${generateAllLoading ? 'animate-spin' : ''}`} />
-              {generateAllLoading ? 'Generating & Saving...' : 'Generate AI text for all agents'}
-            </button>
-          </div>
-        </div>
-
-        {/* AI Settings Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 dark:bg-raised p-4 rounded-xl border border-slate-200 dark:border-line">
-          {/* Switch: config/app.aiEnabled */}
-          <div className="flex items-center justify-between p-3 bg-white dark:bg-panel rounded-lg border border-slate-200 dark:border-line">
-            <div>
-              <span className="text-xs font-bold text-slate-900 dark:text-fg block">AI Suggestions Active</span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                {aiEnabled ? 'Gemini rewrites suggestions on import' : 'Rule text is shown without AI calls'}
-              </span>
-            </div>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input
-                type="checkbox"
-                checked={aiEnabled}
-                disabled={savingAiConfig}
-                onChange={(e) => updateAiConfig(e.target.checked, aiTone)}
-                className="sr-only peer"
-              />
-              <div className="w-11 h-6 bg-slate-200 dark:bg-line peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
-            </label>
-          </div>
-
-          {/* Select: config/app.aiTone */}
-          <div className="flex items-center justify-between p-3 bg-white dark:bg-panel rounded-lg border border-slate-200 dark:border-line">
-            <div>
-              <span className="text-xs font-bold text-slate-900 dark:text-fg block">Coaching Tone</span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                Language style for motivational messages
-              </span>
-            </div>
-            <select
-              value={aiTone}
-              disabled={savingAiConfig}
-              onChange={(e) => updateAiConfig(aiEnabled, e.target.value as 'english' | 'hinglish')}
-              className="text-xs font-semibold border border-slate-300 dark:border-line-strong rounded-lg px-3 py-1.5 bg-white dark:bg-panel text-slate-800 dark:text-fg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="english">English (Simple & Friendly)</option>
-              <option value="hinglish">Hinglish (Casual Hindi-English mix)</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Generate AI For All Status Result */}
-        {generateAllResult && (
-          <div className={`p-4 rounded-xl text-xs ${
-            generateAllResult.error
-              ? 'bg-rose-50 dark:bg-rose-500/10 text-rose-800 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30'
-              : 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30'
-          }`}>
-            {generateAllResult.error ? (
-              <div className="font-semibold flex items-center gap-1.5">
-                <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                {generateAllResult.error}
-              </div>
-            ) : (
-              <div className="font-semibold flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                Generated AI suggestions: {generateAllResult.okCount} OK, {generateAllResult.failedCount} failed
-                {generateAllResult.pendingCount ? `, ${generateAllResult.pendingCount} not reached in time (run it again)` : ''} out of {generateAllResult.total} agents in the active cycle. Saved to Firestore.
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Test AI Report (3 columns: defaultText, Gemini text, and check result) */}
-        {testAiReport && (
-          <div className="border border-slate-200 dark:border-line rounded-xl overflow-hidden">
-            <div className="p-3 bg-slate-100 dark:bg-hover border-b border-slate-200 dark:border-line flex items-center justify-between text-xs">
-              <span className="font-bold text-slate-800 dark:text-fg">
-                Dry-Run AI Validation Report {testAiReport.agentName ? `(${testAiReport.agentName})` : ''}
-              </span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                Dry-run results are validated against strict number & word count rules without modifying Firestore.
-              </span>
-            </div>
-
-            {testAiReport.error ? (
-              <div className="p-4 text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10">
-                {testAiReport.error}
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-slate-700 dark:text-fg-2 border-collapse">
-                  <thead className="bg-slate-50 dark:bg-raised border-b border-slate-200 dark:border-line text-slate-500 dark:text-slate-400 uppercase font-semibold text-[10px] tracking-wider">
-                    <tr>
-                      <th className="py-2.5 px-4 w-1/3">Default Text (Rule)</th>
-                      <th className="py-2.5 px-4 w-1/3">Gemini Text (AI)</th>
-                      <th className="py-2.5 px-4 w-1/3">Check Result</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-line">
-                    {testAiReport.items?.map((item, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/60 transition">
-                        <td className="py-3 px-4 text-slate-600 dark:text-fg-2 align-top">
-                          <span className="font-mono text-[10px] text-slate-400 block mb-0.5">
-                            [{item.id}]
-                          </span>
-                          {item.defaultText}
-                        </td>
-                        <td className="py-3 px-4 text-slate-900 dark:text-fg font-medium align-top">
-                          {item.geminiText}
-                        </td>
-                        <td className="py-3 px-4 align-top">
-                          {item.status === 'passed' ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                              Passed (Numbers & words match)
-                            </span>
-                          ) : (
-                            <div>
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30">
-                                <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                                Dropped
-                              </span>
-                              {item.reason && (
-                                <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-1 font-sans">
-                                  {item.reason}
-                                </p>
-                              )}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
 
       {/* Section 6: Clear Test Data (test mode only) */}
       {testMode && (

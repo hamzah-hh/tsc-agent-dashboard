@@ -12,14 +12,12 @@ import {
   processCleanSheetImport,
   processReportTabs,
   rebuildLeaderboards,
-  saveAiText,
 } from './server-import';
 import { isCleanSheetPayload } from './server-clean-sheet';
 import { loadTeamOps } from './server-team-ops';
 import { canSeeCohortReport, cohortReportStatus, loadCohortRows, loadCohortV2Rows, loadCompanyDod, loadDiwali } from './server-cohort-report';
 import { TeamSummaryResponse } from './src/shared/teamOps';
 import { buildReadiness } from './server-readiness';
-import { generateAiText, isAiConfigured, runBatchAiGeneration } from './server-ai';
 import { normalizeEmail } from './src/shared/incentive';
 import { checkCycle, overlappingCycles, sheetIdOf } from './src/shared/cycleRules';
 import { isAgentOfTl } from './server-scope';
@@ -168,7 +166,6 @@ function publicConfig(appConfig: AppConfig) {
   return {
     activeCycleId: appConfig.activeCycleId,
     testMode: Boolean(appConfig.testMode),
-    aiEnabled: Boolean(appConfig.aiEnabled),
   };
 }
 
@@ -666,12 +663,10 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
     '/api/admin/config',
     route(async (req, res) => {
       const { user, appConfig } = await requireSuperAdmin(req);
-      const { aiEnabled, aiTone, testMode, managers, superAdmins, googleSpreadsheetUrl, loginTracker, roster } = req.body || {};
+      const { testMode, managers, superAdmins, googleSpreadsheetUrl, loginTracker, roster } = req.body || {};
       const updates: Partial<AppConfig> = {};
 
       if (typeof googleSpreadsheetUrl === 'string') updates.googleSpreadsheetUrl = googleSpreadsheetUrl.trim();
-      if (typeof aiEnabled === 'boolean') updates.aiEnabled = aiEnabled;
-      if (aiTone === 'english' || aiTone === 'hinglish') updates.aiTone = aiTone;
       if (typeof testMode === 'boolean') updates.testMode = testMode;
       if (loginTracker && typeof loginTracker === 'object') {
         const current = appConfig.loginTracker || DEFAULT_LOGIN_TRACKER_CONFIG;
@@ -731,7 +726,6 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
         server: {
           storage: adminDb.kind,
           syncKeyConfigured: Boolean(process.env.SYNC_KEY),
-          aiKeyConfigured: isAiConfigured(),
         },
       });
     })
@@ -826,65 +820,6 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
     route(async (req, res) => {
       await requireSuperAdmin(req);
       return res.json(await buildReadiness());
-    })
-  );
-
-  // ------------------------------------------------------------------ Super Admin: AI text
-
-  api.post(
-    '/api/admin/test-ai',
-    route(async (req, res) => {
-      const { appConfig, cycle } = await requireSuperAdmin(req);
-      const cycleId = appConfig.activeCycleId;
-      const agents = adminDb.collection('cycles').doc(cycleId).collection('agents');
-
-      let targetAgent: AgentRecord | null = null;
-      const requestedEmail = normalizeEmail(req.body?.officialEmail);
-      if (requestedEmail) {
-        const snap = await agents.doc(requestedEmail).get();
-        if (snap.exists) targetAgent = snap.data() as AgentRecord;
-      }
-      if (!targetAgent) {
-        const first = await agents.limit(1).get();
-        if (!first.empty) targetAgent = first.docs[0].data() as AgentRecord;
-      }
-      if (!targetAgent) {
-        throw new HttpError(404, 'No agents found in active cycle. Import dummy data first.');
-      }
-
-      // Dry run: nothing is saved
-      const aiResult = await generateAiText(targetAgent, cycle, appConfig);
-      return res.json({
-        agentName: targetAgent.name,
-        officialEmail: targetAgent.officialEmail,
-        agentType: targetAgent.agentType,
-        success: aiResult.success,
-        headline: aiResult.aiSuggestions?.headline,
-        report: aiResult.report,
-        error: aiResult.error,
-      });
-    })
-  );
-
-  api.post(
-    '/api/admin/generate-ai-all',
-    route(async (req, res) => {
-      const { appConfig, cycle } = await requireSuperAdmin(req);
-      if (!isAiConfigured()) throw new HttpError(400, 'GEMINI_API_KEY is not set on the server.');
-      const cycleId = appConfig.activeCycleId;
-
-      const agents = await loadAgents(cycleId);
-      if (agents.length === 0) return res.json({ status: 'ok', okCount: 0, failedCount: 0, pendingCount: 0, total: 0 });
-
-      const run = await runBatchAiGeneration(agents, cycle, appConfig, { budgetMs: 120000 });
-      await saveAiText(cycleId, run.generatedAgents);
-      return res.json({
-        status: 'ok',
-        okCount: run.okCount,
-        failedCount: run.failedCount,
-        pendingCount: run.pendingCount,
-        total: agents.length,
-      });
     })
   );
 
