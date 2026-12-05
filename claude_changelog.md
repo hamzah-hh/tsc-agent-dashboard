@@ -2,7 +2,7 @@
 
 Written for a new Claude session first, and for a human taking over second. **Read this instead of re-exploring the repo.** Open the named files only when you need detail.
 
-Last updated: **2026-12-05**, cycle admin screen added. When you change behaviour, update sections 1, 6 and 11 in the same piece of work.
+Last updated: **2026-12-05** (evening), at commit `f15c8c7`: cycle admin screen, slab mode, incentive type switches. When you change behaviour, update sections 1, 6 and 11 in the same piece of work.
 
 ---
 
@@ -16,11 +16,12 @@ Last updated: **2026-12-05**, cycle admin screen added. When you change behaviou
 | Rostering | **On for all teams** (pilot list empty). Test mode off |
 | Swap codes (TOTP) | Working: agents have set up codes |
 | Web push | Working: devices are subscribed |
-| Git | App code on `main` was all pushed on 5 Dec; this file was committed after that. Check `git status` for unpushed commits. Vercel deploys `main` automatically |
-| Live site | Owner confirmed on 5 Dec that the full roster works as intended |
-| Agent guide | `docs/TSC_Agent_Guide.pdf` (9 pages, matches the 4 Dec rules) |
+| Git | Everything up to `f15c8c7` is pushed and deployed to Vercel production (GitHub reports each deployment as success). Check `git status` for anything newer. Vercel deploys `main` automatically |
+| Live site | Owner confirmed on 5 Dec that the full roster works as intended. The new Admin cycle screen has **not** been seen on the live site by Claude: the production address is unknown (`tsc-agent-dashboard.vercel.app` answers DEPLOYMENT_NOT_FOUND; deployment URLs need a Vercel login) |
+| Agent guide | `docs/TSC_Agent_Guide.pdf` (9 pages, matches the 4 Dec rules; does not cover slab mode or switched-off incentives) |
+| Neon usage | Production branch showed about **1.14 GB data transfer** on 5 Dec (free plan limit about 5 GB/month) |
 
-Database facts above came from a read-only query of production on 2026-12-05. Re-query rather than trusting them later.
+Database facts above came from a read-only query of production on the morning of 2026-12-05. Re-query rather than trusting them later. In auto mode the Neon `run_sql` tool was blocked by the permission check; the owner must allow it for Claude to query.
 
 ## 2. What the product is
 
@@ -69,6 +70,9 @@ Apps Script (`apps-script/Code.gs`, daily about 1:30 PM IST or "Sync Now") posts
 | `server-scope.ts` | `isAgentOfTl` |
 | `src/shared/incentive.ts`, `plans.ts` | **The only incentive calculation**, used by browser and server |
 | `src/shared/roster.ts` | Pure roster rules, used by browser and server |
+| `src/shared/cycleRules.ts` | Checks a cycle typed in Admin (dates, sheet link, every rule, class mode, switches); shared by browser and server |
+| `src/shared/classes.ts`, `planning.ts` | Class steps and labels for screens (`classSteps`, `limitText`, `classLimitText`, `notQualifiedText`, `lakhs`), `minSalesForClass` |
+| `src/components/CycleSettings.tsx` | Admin > Incentive cycles and rules (list, new, edit, make active) |
 | `src/App.tsx` | Sign-in, session, role routing, login timer |
 | `src/components/AgentView.tsx`, `StaffPortal.tsx` | Agent and staff shells |
 | `src/components/RosterTab.tsx`, `StaffRosterTab.tsx`, `RosterCalendar.tsx`, `WoSwapCode.tsx` | Roster UI |
@@ -176,6 +180,33 @@ Admin > **Incentive cycles and rules** (`CycleSettings.tsx`; routes `GET/POST /a
 
 The roster borrows the previous cycle's agents only for the first 14 days counted from the **new cycle's start date**. A cycle starting 1 Dec that is set up late has little or none of that cover, so sync the new cycle's sheet straight away.
 
+### 9.3 Cycle and rule admin: how it works (built 5 Dec)
+**Data model** (all in the `cycles/<id>` doc in `doc_store`; types in `src/shared/types.ts`)
+- `Cycle.sheetUrl?`: the cycle's Google Sheet. `Cycle.updatedAt/updatedBy` are written on save.
+- `Plan.classMode?: 'achievement' | 'slab'` (missing = achievement). `PlanClass.minSales?` holds the slab start in rupees.
+- `Plan.disabled?: RevenueIncentiveKey[]` (`revenue`, `quality`, `connects`, `talkMinutes`, `visits`); `PreSalesPlan.disabled?: PreSalesIncentiveKey[]` (`calls`, `talkSeconds`, `qualityGate`). Missing = everything on; an empty list is not stored.
+
+**API** (`server-routes.ts`, Super Admin only; managers and agents get 403)
+- `GET /api/admin/cycles`: every cycle, newest first, `active` taken from `config/app.activeCycleId`.
+- `POST /api/admin/cycles` `{ id, cycle, create }`: runs `checkCycle` and answers 400 with every problem in plain English; 409 if `create` and the id exists, 404 if editing a missing id. Overlapping dates are allowed with a warning; editing the active cycle warns that Sync Now is needed.
+- `POST /api/admin/cycles/activate` `{ id }`: re-checks the stored rules, sets `activeCycleId`, marks the new cycle `active` and the old one `closed`. Agent data for the new cycle arrives with its first sync.
+- `/api/sync`: if the active cycle has `sheetUrl`, the payload's `spreadsheetId` (sent by the new `Code.gs`) must match, else **409** ("this sheet is not used any more" / "paste the latest Code.gs"). The raw-data fallback and `/api/admin/sync-raw-sheet` read the cycle's sheet first.
+
+**Rule checks** (`checkCycle`): id 3-40 lower-case letters, digits, dashes; name ≤ 60; real dates, end ≥ start, ≤ 1 year; working days 1-7; target a whole number ≥ 1; classes fixed NQ, A-D, rates 0-5% stored to 6 decimals; limits strictly increasing (Ach. %: 0.01-1000%; slab: whole rupees ≥ 1); bonus High ≥ Mid for thresholds and amounts (quality ≤ 100); 1-6 rider / Pre Sales steps, each needing more than the one before; up to 10 deductions; at least one incentive type on (Pre Sales: calls or talk time).
+
+**Calculation** (`src/shared/incentive.ts`)
+- Slab mode: class = last class with `sales >= minSales` (rounded); the target only feeds achievement %. Ach. % mode unchanged (`sales*100 > target*abovePct`).
+- Switches: an off type pays 0 (bonus band `None`, rider tier 0); revenue off keeps the class and skips deductions; Pre Sales `qualityGate` off makes `eligible` true; `calls`/`talkSeconds` off pays 0 for that line.
+- `getRevenuePlan` (`plans.ts`) gives slab classes an `abovePct` worked out from the target, **only** so the % scales on screens can place them. `isOn(plan, key)` and `isSlabPlan(plan)` are the helpers screens use. `server-import.ts` reads `cycle.plans[type]` directly; that is fine because the engine never uses `abovePct` in slab mode.
+
+**Screens that follow slab mode and the switches**: `HomeTab`, `TargetTab` (console text, markers, class cards, KPI cards), `MilestoneLadder`, `ActualTab` (payout lines, milestone cards, bonus cards), `TierSlabSection` (Sales Slab column, Max Gross Incentive column in slab mode rounded half-up like payouts, hidden tabs/cards), `SimulatorTab` (presets, sliders, result lines), `PreSalesActualTab`, `PreSalesSimulatorTab`, and coaching tips (`suggestions.ts`, by suggestion id). Leaderboards and team tables still show raw metrics such as quality score.
+
+**Admin editor** (`CycleSettings.tsx`): per plan, an "Incentive types paid in this cycle" checkbox row, an Ach. % / Slab mode selector (switching fills the other mode's limits from the target), slab table with lakh hints and "pays at least"; rates are typed in percent and stored as fractions.
+
+**Tests**: calculation cases 31-36 (`incentive.testcases.ts`: the owner's slab table, labels, unchanged Ach. % mode, switches, Pre Sales gate off, tips); API section "Admin: incentive cycles and rules" in `tests/api.test.ts` (permissions, checks, create/edit/activate, sheet guard, slab saving, switches). Totals on 5 Dec: 50 calculation, 563 server checks.
+
+**Known limits**: classes are always NQ + four (A-D); absent days never arrive, so absent-day deductions do nothing; the agent guide PDF does not describe slab mode or switches.
+
 ### 9.2 Others
 - **Neon free plan:** hitting the monthly transfer limit took the app down in late Nov (the API now answers 503 `DB_QUOTA` when this happens). A sync succeeded again on 1 Dec. The cause of about 5.5 GB transfer is **still unknown**; `[db-read]` lines in Vercel logs show large reads.
 - Vercel caps a request at 60 s and bodies at about 4.5 MB (the sync gzips). The sync is order-sensitive for this reason.
@@ -210,13 +241,14 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 
 ## 11. Open items
 
-1. **Set up the December cycle** with its new Google Sheet (9.1), once the cycle screen is deployed.
-2. Find the cause of the Neon data transfer (owner: "we will identify").
-3. The agent guide's editable HTML source exists only in a temporary folder, so a future edit may mean rebuilding it.
-4. Update or retire the stale docs in 9.2.
-5. Not built: absenteeism data (absent days); retention and purge; relational tables for performance data (Postgres phase B); per-tab sync into them; retiring Firestore.
-6. Unmerged: branch `worktree-agent-a2f4f33e9bf9588fd` (`f8bafac`, Postgres relational foundation, not wired in).
-7. Unconfirmed assumptions: the five Pre Sales ones in `docs/GUIDELINE.md` C2.
+1. **Set up the December cycle** with its new Google Sheet (9.1). The screen is deployed. Choose Ach. % or Slab mode and any switched-off types per plan.
+2. Check the Admin cycle screen on the live site, and record the production address here.
+3. Find the cause of the Neon data transfer (owner: "we will identify"); 1.14 GB used by 5 Dec.
+4. The agent guide's editable HTML source exists only in a temporary folder, so a future edit may mean rebuilding it.
+5. Update or retire the stale docs in 9.2. Update the agent guide if December uses slab mode or switches.
+6. Not built: absenteeism data (absent days); retention and purge; relational tables for performance data (Postgres phase B); per-tab sync into them; retiring Firestore.
+7. Unmerged: branch `worktree-agent-a2f4f33e9bf9588fd` (`f8bafac`, Postgres relational foundation, not wired in).
+8. Unconfirmed assumptions: the five Pre Sales ones in `docs/GUIDELINE.md` C2.
 
 Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 
@@ -227,7 +259,12 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
-- **5 Dec** On/off switch per incentive type (quality, connects, talk, rider, revenue; Pre Sales calls, talk, gate). Slab mode for revenue classes (fixed rupee slabs), selectable per plan; Target, Revenue, slab table, class ladder and Simulator follow it. Admin screen for incentive cycles and rules; each cycle can have its own Google Sheet and refuses syncs from any other (parks the old sheet); Code.gs sends the sheet id. Handover file added. Agent guide updated for the approval rules and committed.
+- **5 Dec** (all pushed and deployed; detail in 9.1 and 9.3)
+  - `f15c8c7` **Incentive type switches** per plan: revenue incentive, quality, connects, talk time, store-visit rider; Pre Sales calls, talk time, quality gate. Off = pays ₹0, hidden on agent screens, no coaching tips. Requested so cycles without quality data can drop the quality bonus.
+  - `8deef6c` **Slab mode**: revenue classes by fixed rupee slabs (owner's example 36.5L / 43.7L / 62.3L / 86.1L at 0.10 / 0.35 / 0.40 / 0.50%) as an alternative to % of target, chosen per plan. All agent screens, projections and the simulator follow it; slab table gains a Max Gross Incentive column.
+  - `7e8c4d7` **Admin > Incentive cycles and rules**: list, create (copy of current rules), edit every rule, make active. Each cycle can name its Google Sheet; while it is active, syncs from any other sheet are refused, which parks the Diwali sheet. `Code.gs` now sends the sheet id (paste it into the new sheet). Replaces the by-hand database edit for new cycles.
+  - `4df4105` Owner confirmed: push UI commits straight away. Payout or sync changes were pushed after asking.
+  - `1868dc5`, `8ccf191` Handover file added; agent guide PDF committed (approval rules).
 - **4 Dec** TL approval tightened: Store callers (`e540673`), then everyone with cancel requests and migration 014 (`88d5cb3`), then relaxed so only a week's first weekday WO is self-service (`5dd03d0`).
 - **3 Dec** Pay cycle and calendar month views, whole-month WO booking (`6d9a802`). Cancellation limit removed (`f8c233f`). Swap with colleague's authenticator code, migration 013 (`9e574dd`). QR setup, Google Authenticator wording (`6887a98`). CSV export by chosen period, approved days only (`30b6d98`, `65008ae`). Approval notices say why (`569e4ca`).
 
