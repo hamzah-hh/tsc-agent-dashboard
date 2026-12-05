@@ -142,6 +142,8 @@ export interface Cycle {
   endDate: string;
   status: 'active' | 'closed';
   workingDaysPerWeek: number;
+  /** The Google Sheet this cycle syncs from. When set, a sync from any other sheet is refused (a parked sheet). */
+  sheetUrl?: string;
   plans: {
     HO: Plan;
     STORE: Plan;

@@ -21,6 +21,7 @@ import { TeamSummaryResponse } from './src/shared/teamOps';
 import { buildReadiness } from './server-readiness';
 import { generateAiText, isAiConfigured, runBatchAiGeneration } from './server-ai';
 import { normalizeEmail } from './src/shared/incentive';
+import { checkCycle, overlappingCycles, sheetIdOf } from './src/shared/cycleRules';
 import { isAgentOfTl } from './server-scope';
 import { registerRosterRoutes } from './server-roster';
 import { getRosterDb } from './server-roster-db';
@@ -343,7 +344,7 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
     ['/api/sync', '/api/sync/apps-script'],
     route(async (req, res) => {
       try {
-        const { appConfig } = await ensureSeedData();
+        const { appConfig, cycle: activeCycle } = await ensureSeedData();
         // Only the configured keys. No built-in fallbacks: a key that is written in the code is no secret.
         const validKeys = [process.env.SYNC_KEY, (appConfig as any)?.syncKey].filter(
           (k): k is string => typeof k === 'string' && k.length > 0
@@ -357,6 +358,20 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
         const isAuthorized = typeof given === 'string' && given.length > 0 && validKeys.some((k) => sameSecret(given, k));
         if (!isAuthorized) {
           throw new HttpError(401, 'Unauthorized: Invalid or missing X-Sync-Key header.');
+        }
+        // A cycle with its own Google Sheet takes syncs from that sheet only, so a parked sheet's daily
+        // trigger cannot overwrite the new cycle.
+        const expectedSheet = sheetIdOf(activeCycle.sheetUrl);
+        if (expectedSheet) {
+          const sent = typeof req.body?.spreadsheetId === 'string' ? req.body.spreadsheetId : '';
+          if (sent !== expectedSheet) {
+            throw new HttpError(
+              409,
+              sent
+                ? `Sync refused: this sheet is not used any more. The active cycle "${activeCycle.name}" syncs from its own Google Sheet.`
+                : `Sync refused: the active cycle "${activeCycle.name}" syncs from its own Google Sheet. Paste the latest Code.gs into that sheet's script editor and sync from there.`
+            );
+          }
         }
         if (isCleanSheetPayload(req.body)) {
           const done = await processCleanSheetImport('apps-script', req.body);
@@ -719,6 +734,88 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
           aiKeyConfigured: isAiConfigured(),
         },
       });
+    })
+  );
+
+  // ------------------------------------------------------------------ Super Admin: incentive cycles and rules
+
+  /** Every stored cycle (without its agents), newest first. `active` comes from config/app, not the stored status. */
+  async function listCycles(activeCycleId: string) {
+    const snap = await adminDb.collection('cycles').get();
+    const out: any[] = [];
+    snap.forEach((d: any) => {
+      const c = d.data() || {};
+      out.push({ id: d.id, ...c, active: d.id === activeCycleId });
+    });
+    out.sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || '')));
+    return out;
+  }
+
+  api.get(
+    '/api/admin/cycles',
+    route(async (req, res) => {
+      const { appConfig } = await requireSuperAdmin(req);
+      return res.json({ activeCycleId: appConfig.activeCycleId, cycles: await listCycles(appConfig.activeCycleId) });
+    })
+  );
+
+  // Creates (create: true) or replaces the dates and rules of one cycle. Payouts change at the next sync.
+  api.post(
+    '/api/admin/cycles',
+    route(async (req, res) => {
+      const { user, appConfig } = await requireSuperAdmin(req);
+      const { id, cycle: raw, create } = req.body || {};
+      const checked = checkCycle(id, raw);
+      if (!checked.ok) throw new HttpError(400, checked.errors.join(' '));
+      const ref = adminDb.collection('cycles').doc(checked.id);
+      const existing = await ref.get();
+      if (create && existing.exists) throw new HttpError(409, `A cycle with the id "${checked.id}" already exists. Pick another name or id.`);
+      if (!create && !existing.exists) throw new HttpError(404, `There is no cycle "${checked.id}".`);
+
+      const isActive = checked.id === appConfig.activeCycleId;
+      const saved: Cycle & { updatedAt: string; updatedBy: string } = {
+        ...checked.cycle,
+        status: isActive ? 'active' : 'closed',
+        updatedAt: new Date().toISOString(),
+        updatedBy: user.email,
+      };
+      await ref.set(saved);
+      console.log(`[cycles] ${create ? 'created' : 'updated'} ${checked.id} by ${user.email}`);
+
+      const others = (await listCycles(appConfig.activeCycleId)).filter((c) => c.id !== checked.id);
+      const warnings: string[] = [];
+      const overlap = overlappingCycles(checked.id, saved.startDate, saved.endDate, others);
+      if (overlap.length) warnings.push(`These dates overlap ${overlap.map((o) => o.name || o.id).join(', ')}.`);
+      if (isActive) warnings.push('This is the active cycle: run Sync Now so everyone\'s incentive is recalculated with these rules.');
+
+      return res.json({ status: 'ok', id: checked.id, cycle: { id: checked.id, ...saved, active: isActive }, warnings });
+    })
+  );
+
+  // Makes a stored cycle the active one. Its agents arrive with the next sync.
+  api.post(
+    '/api/admin/cycles/activate',
+    route(async (req, res) => {
+      const { user, appConfig } = await requireSuperAdmin(req);
+      const id = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
+      if (!id) throw new HttpError(400, 'Say which cycle to make active.');
+      if (id === appConfig.activeCycleId) return res.json({ status: 'ok', activeCycleId: id, unchanged: true });
+      const snap = await adminDb.collection('cycles').doc(id).get();
+      if (!snap.exists) throw new HttpError(404, `There is no cycle "${id}".`);
+      // Never switch to a cycle whose stored rules would not pass the checks (for example one written by hand)
+      const checked = checkCycle(id, snap.data());
+      if (!checked.ok) throw new HttpError(400, `Fix this cycle's rules before making it active: ${checked.errors.join(' ')}`);
+
+      const previous = appConfig.activeCycleId;
+      const now = new Date().toISOString();
+      await adminDb.collection('cycles').doc(id).set({ status: 'active', updatedAt: now, updatedBy: user.email }, { merge: true });
+      await adminDb.collection('config').doc('app').set({ activeCycleId: id }, { merge: true });
+      if (previous) {
+        const prevRef = adminDb.collection('cycles').doc(previous);
+        if ((await prevRef.get()).exists) await prevRef.set({ status: 'closed', updatedAt: now, updatedBy: user.email }, { merge: true });
+      }
+      console.log(`[cycles] active cycle ${previous} -> ${id} by ${user.email}`);
+      return res.json({ status: 'ok', activeCycleId: id, previousCycleId: previous });
     })
   );
 
@@ -1812,10 +1909,10 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
   api.post(
     '/api/admin/sync-raw-sheet',
     route(async (req, res) => {
-      const { appConfig } = await requireSuperAdmin(req);
+      const { appConfig, cycle } = await requireSuperAdmin(req);
       const cycleId = appConfig.activeCycleId;
-      // The configured sheet first: DEFAULT_RAW_SHEET_URL is an older sheet with different headers.
-      const sheetUrl = req.body?.sheetUrl || appConfig.googleSpreadsheetUrl || DEFAULT_RAW_SHEET_URL;
+      // The cycle's own sheet, then the configured one: DEFAULT_RAW_SHEET_URL is an older sheet with different headers.
+      const sheetUrl = req.body?.sheetUrl || cycle.sheetUrl || appConfig.googleSpreadsheetUrl || DEFAULT_RAW_SHEET_URL;
       let result: { ordersCount: number; visitsCount: number };
       try {
         result = await syncRawSheetData(cycleId, sheetUrl);

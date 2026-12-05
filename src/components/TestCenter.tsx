@@ -45,6 +45,7 @@ import {
 } from '../shared/sheets-service';
 import { LoginTrackerSettings } from './LoginTrackerSettings';
 import { RosterSettings } from './RosterSettings';
+import { CycleSettings } from './CycleSettings';
 import { PushTestSettings } from './PushTestSettings';
 
 const istDay = (iso: string) => new Date(new Date(iso).getTime() + 5.5 * 3600e3).toISOString().slice(0, 10);
@@ -2175,6 +2176,9 @@ function getRowsAsObjects(sheet) {
           </div>
         </div>
       </div>
+
+      {/* Incentive cycles: dates, Google Sheet and rules */}
+      <CycleSettings getIdToken={getIdToken} />
 
       {/* Login Tracker and Time-Boxed Access Limits */}
       {appConfig && (

@@ -2,7 +2,7 @@
 
 Written for a new Claude session first, and for a human taking over second. **Read this instead of re-exploring the repo.** Open the named files only when you need detail.
 
-Last updated: **2026-12-05**, at commit `5dd03d0`. When you change behaviour, update sections 1, 6 and 11 in the same piece of work.
+Last updated: **2026-12-05**, cycle admin screen added. When you change behaviour, update sections 1, 6 and 11 in the same piece of work.
 
 ---
 
@@ -10,14 +10,14 @@ Last updated: **2026-12-05**, at commit `5dd03d0`. When you change behaviour, up
 
 | Item | State on 2026-12-05 |
 |---|---|
-| **Incentive cycle** | `diwali-2026` (1 Oct to 30 Nov) is **over** and still the active cycle. December rows are filtered out until a new cycle is set up. See 9.1 |
+| **Incentive cycle** | `diwali-2026` (1 Oct to 30 Nov) is **over** and still the active cycle. December rows are filtered out until a new cycle is set up in Admin > Incentive cycles and rules. December gets a **new Google Sheet**; the Diwali sheet is parked. See 9.1 |
 | Last sync | 1 Dec, ok, data up to 30 Nov |
 | Database | Neon Postgres, migrations **010 to 014 all applied** |
 | Rostering | **On for all teams** (pilot list empty). Test mode off |
 | Swap codes (TOTP) | Working: agents have set up codes |
 | Web push | Working: devices are subscribed |
 | Git | App code on `main` was all pushed on 5 Dec; this file was committed after that. Check `git status` for unpushed commits. Vercel deploys `main` automatically |
-| Live site | Not visually checked after the 3-4 Dec roster pushes |
+| Live site | Owner confirmed on 5 Dec that the full roster works as intended |
 | Agent guide | `docs/TSC_Agent_Guide.pdf` (9 pages, matches the 4 Dec rules) |
 
 Database facts above came from a read-only query of production on 2026-12-05. Re-query rather than trusting them later.
@@ -158,12 +158,17 @@ npm run db:migrate     # applies new SQL files (uses the database URL variables)
 
 ## 9. Gotchas and procedures
 
-### 9.1 Starting a new incentive cycle (needed now)
-There is **no admin screen or API** for this. `POST /api/admin/config` cannot change `activeCycleId` or plans.
-1. Get the new dates, targets and rules from the owner.
-2. Add a `cycles/<id>` row and set `activeCycleId` in `config/app` (both rows in `doc_store`). Confirm with the owner before writing to production.
-3. Update `CYCLE_START` and `CYCLE_END` in the Apps Script properties, then Sync Now.
-4. Check hard-coded Diwali wording and defaults: `server-ai.ts`, `server-import.ts` (default cycle), sheet column names in the Targets tab.
+### 9.1 Starting a new incentive cycle
+Admin > **Incentive cycles and rules** (`CycleSettings.tsx`; routes `GET/POST /api/admin/cycles`, `POST /api/admin/cycles/activate`; checks in `src/shared/cycleRules.ts`, shared by browser and server).
+1. **New cycle** (starts as a copy of the active cycle's rules): name, id, dates, working days, the cycle's **Google Sheet link**, and the HO / Store / Pre Sales rules. Saving does not make it active.
+2. In the new sheet: paste the latest `apps-script/Code.gs`, set Script Properties `SYNC_URL` and `SYNC_KEY`, install the daily trigger.
+3. **Make active**, then Sync Now from the new sheet straight away (agents see empty figures until then).
+- A cycle with a sheet link accepts syncs **only from that sheet** (Code.gs sends `spreadsheetId`; anything else gets 409). That parks the old sheet even if its daily trigger still runs. No link = any sheet with the sync key, as before.
+- The cycle's sheet is also used for the raw-data fallback; `config/app.googleSpreadsheetUrl` is the fallback for cycles without one.
+- Editing the active cycle's rules changes payouts at the next sync.
+- `CYCLE_START`/`CYCLE_END` script properties only matter for the old `MainSheet` layout.
+- Still hard-coded Diwali wording: `server-ai.ts` prompt, `server-import.ts` default cycle, `AgentView.tsx` fallback, Targets tab column names in `server-clean-sheet.ts`.
+- Deduction rules can be set, but `absentDays` never arrives from the sheet, so only quality-score deductions do anything.
 
 The roster borrows the previous cycle's agents only for the first 14 days counted from the **new cycle's start date**. A cycle starting 1 Dec that is set up late has little or none of that cover, so sync the new cycle's sheet straight away.
 
@@ -201,15 +206,15 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 
 ## 11. Open items
 
-1. **Set up the next incentive cycle** (9.1).
-2. Find the cause of the Neon data transfer.
-3. Check the live site after the 3-4 Dec roster changes; try one real code swap end to end (no swap recorded yet).
-4. The agent guide's editable HTML source exists only in a temporary folder, so a future edit may mean rebuilding it.
-5. Update or retire the stale docs in 9.2.
-6. Not built: admin panel for cycles, rules, deductions and absenteeism; retention and purge; relational tables for performance data (Postgres phase B); per-tab sync into them; retiring Firestore.
-7. Unmerged: branch `worktree-agent-a2f4f33e9bf9588fd` (`f8bafac`, Postgres relational foundation, not wired in).
-8. Unconfirmed assumptions: the five Pre Sales ones in `docs/GUIDELINE.md` C2.
-9. A test agent ("Real Riya") was reported on the live dashboard on 3 Dec and handled in a separate session; confirm it is gone.
+1. **Set up the December cycle** with its new Google Sheet (9.1), once the cycle screen is deployed.
+2. Find the cause of the Neon data transfer (owner: "we will identify").
+3. The agent guide's editable HTML source exists only in a temporary folder, so a future edit may mean rebuilding it.
+4. Update or retire the stale docs in 9.2.
+5. Not built: absenteeism data (absent days); retention and purge; relational tables for performance data (Postgres phase B); per-tab sync into them; retiring Firestore.
+6. Unmerged: branch `worktree-agent-a2f4f33e9bf9588fd` (`f8bafac`, Postgres relational foundation, not wired in).
+7. Unconfirmed assumptions: the five Pre Sales ones in `docs/GUIDELINE.md` C2.
+
+Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 
 ---
 
@@ -218,7 +223,7 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
-- **5 Dec** Handover file added. Agent guide updated for the approval rules and committed.
+- **5 Dec** Admin screen for incentive cycles and rules; each cycle can have its own Google Sheet and refuses syncs from any other (parks the old sheet); Code.gs sends the sheet id. Handover file added. Agent guide updated for the approval rules and committed.
 - **4 Dec** TL approval tightened: Store callers (`e540673`), then everyone with cancel requests and migration 014 (`88d5cb3`), then relaxed so only a week's first weekday WO is self-service (`5dd03d0`).
 - **3 Dec** Pay cycle and calendar month views, whole-month WO booking (`6d9a802`). Cancellation limit removed (`f8c233f`). Swap with colleague's authenticator code, migration 013 (`9e574dd`). QR setup, Google Authenticator wording (`6887a98`). CSV export by chosen period, approved days only (`30b6d98`, `65008ae`). Approval notices say why (`569e4ca`).
 

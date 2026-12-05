@@ -1,0 +1,222 @@
+import type { BonusBandConfig, Cycle, DeductionRule, Plan, PreSalesPlan, PreSalesTier, VisitTier } from './types';
+
+/**
+ * Checks an incentive cycle typed into the Admin screen and returns a clean copy, or the problems in plain English.
+ * Used by the browser (to show problems before saving) and by the server (which never trusts the browser).
+ *
+ * Class names are fixed (NQ, A, B, C, D) because the bonus amounts are looked up by class name.
+ */
+
+export const CLASS_NAMES = ['NQ', 'A', 'B', 'C', 'D'] as const;
+export const BONUS_KEYS = ['quality', 'connects', 'talkMinutes'] as const;
+export const BONUS_LABELS: Record<(typeof BONUS_KEYS)[number], string> = {
+  quality: 'Quality score',
+  connects: 'Unique connects a day',
+  talkMinutes: 'Talk minutes a day',
+};
+export const MAX_TIERS = 6;
+export const MAX_DEDUCTIONS = 10;
+
+const CYCLE_ID_RE = /^[a-z0-9][a-z0-9-]{2,39}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export type CycleCheck = { ok: true; id: string; cycle: Omit<Cycle, 'status'> } | { ok: false; errors: string[] };
+
+/** The spreadsheet id in a Google Sheets link, or null. */
+export function sheetIdOf(url?: string): string | null {
+  const m = String(url || '').match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9-_]{20,})/);
+  return m ? m[1] : null;
+}
+
+/** A cycle id made from its name: "December 2026" -> "december-2026". */
+export function cycleIdFromName(name: string): string {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+}
+
+export function isRealDate(s: unknown): s is string {
+  if (typeof s !== 'string' || !DATE_RE.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+/** Turns a typed value into a number; '' and anything not numeric become NaN. */
+function num(v: unknown): number {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string' && v.trim() !== '') return Number(v.trim());
+  return NaN;
+}
+
+class Errors {
+  list: string[] = [];
+  add(msg: string) {
+    if (!this.list.includes(msg)) this.list.push(msg);
+  }
+  /** A whole number between min and max, or NaN after recording the problem. */
+  int(v: unknown, label: string, min: number, max: number): number {
+    const n = num(v);
+    if (!Number.isFinite(n) || !Number.isInteger(n)) {
+      this.add(`${label} must be a whole number.`);
+      return NaN;
+    }
+    if (n < min || n > max) {
+      this.add(`${label} must be between ${min.toLocaleString('en-IN')} and ${max.toLocaleString('en-IN')}.`);
+      return NaN;
+    }
+    return n;
+  }
+  /** Any number between min and max (decimals allowed), or NaN after recording the problem. */
+  dec(v: unknown, label: string, min: number, max: number): number {
+    const n = num(v);
+    if (!Number.isFinite(n)) {
+      this.add(`${label} must be a number.`);
+      return NaN;
+    }
+    if (n < min || n > max) {
+      this.add(`${label} must be between ${min} and ${max}.`);
+      return NaN;
+    }
+    return n;
+  }
+}
+
+function checkTiers<T extends { min: number; payout: number }>(raw: unknown, label: string, unit: string, e: Errors): T[] {
+  const list = Array.isArray(raw) ? raw : [];
+  if (list.length === 0) e.add(`${label}: add at least one step.`);
+  if (list.length > MAX_TIERS) e.add(`${label}: at most ${MAX_TIERS} steps.`);
+  const out: any[] = [];
+  let prev = -Infinity;
+  list.slice(0, MAX_TIERS).forEach((t: any, i: number) => {
+    const min = e.int(t?.min, `${label}, step ${i + 1}: ${unit}`, 1, 1_000_000);
+    const payout = e.int(t?.payout, `${label}, step ${i + 1}: payout`, 0, 10_000_000);
+    if (Number.isFinite(min)) {
+      if (min <= prev) e.add(`${label}: each step must need more ${unit} than the one before.`);
+      prev = min;
+    }
+    out.push({ min, payout });
+  });
+  return out;
+}
+
+function checkBonus(raw: any, label: string, isQuality: boolean, e: Errors): BonusBandConfig {
+  const max = isQuality ? 100 : 100_000;
+  const high = e.dec(raw?.high, `${label}: High threshold`, 0, max);
+  const mid = e.dec(raw?.mid, `${label}: Mid threshold`, 0, max);
+  if (Number.isFinite(high) && Number.isFinite(mid) && mid > high) e.add(`${label}: the Mid threshold cannot be above the High threshold.`);
+  const amounts: Record<string, [number, number]> = {};
+  for (const c of CLASS_NAMES) {
+    const pair = raw?.amounts?.[c];
+    const h = e.int(Array.isArray(pair) ? pair[0] : undefined, `${label}, class ${c}: High amount`, 0, 10_000_000);
+    const m = e.int(Array.isArray(pair) ? pair[1] : undefined, `${label}, class ${c}: Mid amount`, 0, 10_000_000);
+    if (Number.isFinite(h) && Number.isFinite(m) && m > h) e.add(`${label}, class ${c}: the Mid amount cannot be above the High amount.`);
+    amounts[c] = [h, m];
+  }
+  return { high, mid, amounts };
+}
+
+function checkDeductions(raw: unknown, label: string, e: Errors): DeductionRule[] {
+  const list = Array.isArray(raw) ? raw : [];
+  if (list.length > MAX_DEDUCTIONS) e.add(`${label}: at most ${MAX_DEDUCTIONS} deduction rules.`);
+  return list.slice(0, MAX_DEDUCTIONS).map((r: any, i: number) => {
+    const where = `${label}, deduction ${i + 1}`;
+    const metric = r?.metric === 'absentDays' || r?.metric === 'qualityScore' ? r.metric : (e.add(`${where}: choose what it checks.`), 'qualityScore');
+    const op = ['<', '<=', '>', '>=', '='].includes(r?.op) ? r.op : (e.add(`${where}: choose a comparison.`), '<');
+    const type = r?.type === 'fixed' || r?.type === 'percent' ? r.type : (e.add(`${where}: choose rupees or percent.`), 'fixed');
+    const threshold = e.dec(r?.threshold, `${where}: threshold`, 0, metric === 'qualityScore' ? 100 : 366);
+    const value = type === 'percent' ? e.dec(r?.value, `${where}: percent`, 0, 100) : e.int(r?.value, `${where}: amount`, 0, 10_000_000);
+    return { metric, op, threshold, type, value } as DeductionRule;
+  });
+}
+
+function checkRevenuePlan(raw: any, label: string, e: Errors): Plan {
+  const target = e.int(raw?.target, `${label}: cycle target`, 1, 100_000_000_000);
+
+  const rawClasses: any[] = Array.isArray(raw?.classes) ? raw.classes : [];
+  const classes = CLASS_NAMES.map((name) => {
+    const c = rawClasses.find((x) => x?.name === name);
+    if (!c) {
+      e.add(`${label}: class ${name} is missing.`);
+      return { name, abovePct: NaN, rate: NaN };
+    }
+    if (name === 'NQ') return { name, abovePct: 0, rate: 0 };
+    const abovePct = e.dec(c.abovePct, `${label}, class ${name}: sales above % of target`, 0.01, 1000);
+    const rate = e.dec(c.rate, `${label}, class ${name}: rate`, 0, 0.05);
+    // Stored to 6 decimal places so 0.15% is exactly 0.0015
+    return { name, abovePct, rate: Number.isFinite(rate) ? Math.round(rate * 1e6) / 1e6 : rate };
+  });
+  for (let i = 2; i < classes.length; i++) {
+    const a = classes[i - 1];
+    const b = classes[i];
+    if (Number.isFinite(a.abovePct) && Number.isFinite(b.abovePct) && b.abovePct <= a.abovePct) {
+      e.add(`${label}: class ${b.name} must need more sales than class ${a.name}.`);
+    }
+  }
+
+  const bonuses = {
+    quality: checkBonus(raw?.bonuses?.quality, `${label}, ${BONUS_LABELS.quality} bonus`, true, e),
+    connects: checkBonus(raw?.bonuses?.connects, `${label}, ${BONUS_LABELS.connects} bonus`, false, e),
+    talkMinutes: checkBonus(raw?.bonuses?.talkMinutes, `${label}, ${BONUS_LABELS.talkMinutes} bonus`, false, e),
+  };
+
+  const visitTiers: VisitTier[] = checkTiers<{ min: number; payout: number }>(raw?.visitTiers, `${label}, store-visit rider`, 'visits', e).map((t, i) => ({
+    tier: i + 1,
+    min: t.min,
+    payout: t.payout,
+  }));
+
+  return { target, classes, bonuses, visitTiers, deductionRules: checkDeductions(raw?.deductionRules, label, e) };
+}
+
+function checkPreSalesPlan(raw: any, e: Errors): PreSalesPlan {
+  const label = 'Pre Sales plan';
+  const qualityGate = e.dec(raw?.qualityGate, `${label}: quality gate`, 0, 100);
+  const calls = checkTiers<PreSalesTier>(raw?.calls, `${label}, calls a day`, 'calls', e);
+  const talkSeconds = checkTiers<PreSalesTier>(raw?.talkSeconds, `${label}, talk seconds a call`, 'seconds', e);
+  const talkMethod = raw?.talkMethod === 'simple' ? 'simple' : 'weighted';
+  return { qualityGate, calls, talkSeconds, talkMethod };
+}
+
+/** Checks a whole cycle. `id` is the stored id (lower case letters, digits and dashes). */
+export function checkCycle(id: unknown, raw: any): CycleCheck {
+  const e = new Errors();
+  const cleanId = typeof id === 'string' ? id.trim() : '';
+  if (!CYCLE_ID_RE.test(cleanId)) e.add('Cycle id: 3 to 40 lower-case letters, digits or dashes, starting with a letter or digit.');
+
+  const name = typeof raw?.name === 'string' ? raw.name.trim() : '';
+  if (!name) e.add('Give the cycle a name.');
+  else if (name.length > 60) e.add('The name can be at most 60 characters.');
+
+  const startDate = raw?.startDate;
+  const endDate = raw?.endDate;
+  if (!isRealDate(startDate)) e.add('Choose a start date.');
+  if (!isRealDate(endDate)) e.add('Choose an end date.');
+  if (isRealDate(startDate) && isRealDate(endDate)) {
+    if (endDate < startDate) e.add('The end date cannot be before the start date.');
+    else if ((Date.parse(endDate) - Date.parse(startDate)) / 86400000 > 366) e.add('A cycle can be at most one year long.');
+  }
+  const workingDaysPerWeek = e.int(raw?.workingDaysPerWeek, 'Working days a week', 1, 7);
+  const sheetUrl = typeof raw?.sheetUrl === 'string' ? raw.sheetUrl.trim() : '';
+  if (sheetUrl && !sheetIdOf(sheetUrl)) e.add('The Google Sheet link must look like https://docs.google.com/spreadsheets/d/...');
+
+  const plans = {
+    HO: checkRevenuePlan(raw?.plans?.HO, 'HO plan', e),
+    STORE: checkRevenuePlan(raw?.plans?.STORE, 'Store plan', e),
+    PRE_SALES: checkPreSalesPlan(raw?.plans?.PRE_SALES, e),
+  };
+
+  if (e.list.length > 0) return { ok: false, errors: e.list };
+  return { ok: true, id: cleanId, cycle: { name, startDate, endDate, workingDaysPerWeek, ...(sheetUrl ? { sheetUrl } : {}), plans } };
+}
+
+/** Cycles whose dates overlap the given range (for a warning; overlapping cycles are allowed). */
+export function overlappingCycles(
+  id: string,
+  startDate: string,
+  endDate: string,
+  others: { id: string; name?: string; startDate?: string; endDate?: string }[]
+): { id: string; name?: string }[] {
+  return others.filter((o) => o.id !== id && o.startDate && o.endDate && o.startDate <= endDate && o.endDate >= startDate);
+}

@@ -398,7 +398,8 @@ var SYNC_GROUPS_ = [
 /** Every tab of the full sync. Report tabs that do not exist in this spreadsheet are left out, so they are never emptied. */
 function cleanPayload_(ss, onlyKeys) {
   var timeZone = ss.getSpreadsheetTimeZone() || 'Asia/Kolkata';
-  var data = { format: 'clean-v1' };
+  // spreadsheetId: the dashboard refuses a sync from a sheet that is not the active cycle's (a parked sheet)
+  var data = { format: 'clean-v1', spreadsheetId: ss.getId() };
   var coreKeys = SYNC_GROUPS_[0].keys;
   for (var key in CLEAN_TABS_) {
     if (onlyKeys && onlyKeys.indexOf(key) < 0) continue;

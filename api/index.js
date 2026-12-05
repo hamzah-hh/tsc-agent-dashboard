@@ -2716,9 +2716,11 @@ async function getOrLoadRawRecordsUncached(cycleId) {
   }
   let sheetUrl;
   try {
-    const configSnap = await adminDb.collection("config").doc("app").get();
-    if (configSnap.exists) {
-      sheetUrl = configSnap.data()?.googleSpreadsheetUrl;
+    const cycleSnap = await adminDb.collection("cycles").doc(cycleId).get();
+    sheetUrl = cycleSnap.exists ? cycleSnap.data()?.sheetUrl : void 0;
+    if (!sheetUrl) {
+      const configSnap = await adminDb.collection("config").doc("app").get();
+      if (configSnap.exists) sheetUrl = configSnap.data()?.googleSpreadsheetUrl;
     }
   } catch (err) {
     console.warn("Failed to load config for spreadsheetUrl in getOrLoadRawRecords:", err);
@@ -3980,8 +3982,9 @@ async function processImport(source, mainRows, qualityRows = [], options = {}) {
       if (hasRawPayload) {
         rawData = await saveRawPayload(cycleId, options.rawRevenueTabRows || [], options.rawVisitRows || [], excludedEmails);
       } else {
-        console.log("[Import] No raw rows in payload. Syncing raw sheet directly from", appConfig.googleSpreadsheetUrl);
-        rawData = await syncRawSheetData(cycleId, appConfig.googleSpreadsheetUrl || DEFAULT_RAW_SHEET_URL);
+        const rawSheetUrl = cycle.sheetUrl || appConfig.googleSpreadsheetUrl || DEFAULT_RAW_SHEET_URL;
+        console.log("[Import] No raw rows in payload. Syncing raw sheet directly from", rawSheetUrl);
+        rawData = await syncRawSheetData(cycleId, rawSheetUrl);
       }
     } catch (err) {
       const reason = err?.message || String(err);
@@ -4590,6 +4593,181 @@ async function buildReadiness() {
       lastRealSync
     }
   };
+}
+
+// src/shared/cycleRules.ts
+var CLASS_NAMES = ["NQ", "A", "B", "C", "D"];
+var BONUS_LABELS = {
+  quality: "Quality score",
+  connects: "Unique connects a day",
+  talkMinutes: "Talk minutes a day"
+};
+var MAX_TIERS = 6;
+var MAX_DEDUCTIONS = 10;
+var CYCLE_ID_RE = /^[a-z0-9][a-z0-9-]{2,39}$/;
+var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function sheetIdOf(url) {
+  const m = String(url || "").match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9-_]{20,})/);
+  return m ? m[1] : null;
+}
+function isRealDate(s) {
+  if (typeof s !== "string" || !DATE_RE.test(s)) return false;
+  const d = /* @__PURE__ */ new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+function num2(v) {
+  if (typeof v === "number") return v;
+  if (typeof v === "string" && v.trim() !== "") return Number(v.trim());
+  return NaN;
+}
+var Errors = class {
+  constructor() {
+    this.list = [];
+  }
+  add(msg) {
+    if (!this.list.includes(msg)) this.list.push(msg);
+  }
+  /** A whole number between min and max, or NaN after recording the problem. */
+  int(v, label, min, max) {
+    const n = num2(v);
+    if (!Number.isFinite(n) || !Number.isInteger(n)) {
+      this.add(`${label} must be a whole number.`);
+      return NaN;
+    }
+    if (n < min || n > max) {
+      this.add(`${label} must be between ${min.toLocaleString("en-IN")} and ${max.toLocaleString("en-IN")}.`);
+      return NaN;
+    }
+    return n;
+  }
+  /** Any number between min and max (decimals allowed), or NaN after recording the problem. */
+  dec(v, label, min, max) {
+    const n = num2(v);
+    if (!Number.isFinite(n)) {
+      this.add(`${label} must be a number.`);
+      return NaN;
+    }
+    if (n < min || n > max) {
+      this.add(`${label} must be between ${min} and ${max}.`);
+      return NaN;
+    }
+    return n;
+  }
+};
+function checkTiers(raw, label, unit, e) {
+  const list = Array.isArray(raw) ? raw : [];
+  if (list.length === 0) e.add(`${label}: add at least one step.`);
+  if (list.length > MAX_TIERS) e.add(`${label}: at most ${MAX_TIERS} steps.`);
+  const out = [];
+  let prev = -Infinity;
+  list.slice(0, MAX_TIERS).forEach((t, i) => {
+    const min = e.int(t?.min, `${label}, step ${i + 1}: ${unit}`, 1, 1e6);
+    const payout = e.int(t?.payout, `${label}, step ${i + 1}: payout`, 0, 1e7);
+    if (Number.isFinite(min)) {
+      if (min <= prev) e.add(`${label}: each step must need more ${unit} than the one before.`);
+      prev = min;
+    }
+    out.push({ min, payout });
+  });
+  return out;
+}
+function checkBonus(raw, label, isQuality, e) {
+  const max = isQuality ? 100 : 1e5;
+  const high = e.dec(raw?.high, `${label}: High threshold`, 0, max);
+  const mid = e.dec(raw?.mid, `${label}: Mid threshold`, 0, max);
+  if (Number.isFinite(high) && Number.isFinite(mid) && mid > high) e.add(`${label}: the Mid threshold cannot be above the High threshold.`);
+  const amounts = {};
+  for (const c of CLASS_NAMES) {
+    const pair = raw?.amounts?.[c];
+    const h = e.int(Array.isArray(pair) ? pair[0] : void 0, `${label}, class ${c}: High amount`, 0, 1e7);
+    const m = e.int(Array.isArray(pair) ? pair[1] : void 0, `${label}, class ${c}: Mid amount`, 0, 1e7);
+    if (Number.isFinite(h) && Number.isFinite(m) && m > h) e.add(`${label}, class ${c}: the Mid amount cannot be above the High amount.`);
+    amounts[c] = [h, m];
+  }
+  return { high, mid, amounts };
+}
+function checkDeductions(raw, label, e) {
+  const list = Array.isArray(raw) ? raw : [];
+  if (list.length > MAX_DEDUCTIONS) e.add(`${label}: at most ${MAX_DEDUCTIONS} deduction rules.`);
+  return list.slice(0, MAX_DEDUCTIONS).map((r, i) => {
+    const where = `${label}, deduction ${i + 1}`;
+    const metric = r?.metric === "absentDays" || r?.metric === "qualityScore" ? r.metric : (e.add(`${where}: choose what it checks.`), "qualityScore");
+    const op = ["<", "<=", ">", ">=", "="].includes(r?.op) ? r.op : (e.add(`${where}: choose a comparison.`), "<");
+    const type = r?.type === "fixed" || r?.type === "percent" ? r.type : (e.add(`${where}: choose rupees or percent.`), "fixed");
+    const threshold = e.dec(r?.threshold, `${where}: threshold`, 0, metric === "qualityScore" ? 100 : 366);
+    const value = type === "percent" ? e.dec(r?.value, `${where}: percent`, 0, 100) : e.int(r?.value, `${where}: amount`, 0, 1e7);
+    return { metric, op, threshold, type, value };
+  });
+}
+function checkRevenuePlan(raw, label, e) {
+  const target = e.int(raw?.target, `${label}: cycle target`, 1, 1e11);
+  const rawClasses = Array.isArray(raw?.classes) ? raw.classes : [];
+  const classes = CLASS_NAMES.map((name) => {
+    const c = rawClasses.find((x) => x?.name === name);
+    if (!c) {
+      e.add(`${label}: class ${name} is missing.`);
+      return { name, abovePct: NaN, rate: NaN };
+    }
+    if (name === "NQ") return { name, abovePct: 0, rate: 0 };
+    const abovePct = e.dec(c.abovePct, `${label}, class ${name}: sales above % of target`, 0.01, 1e3);
+    const rate = e.dec(c.rate, `${label}, class ${name}: rate`, 0, 0.05);
+    return { name, abovePct, rate: Number.isFinite(rate) ? Math.round(rate * 1e6) / 1e6 : rate };
+  });
+  for (let i = 2; i < classes.length; i++) {
+    const a = classes[i - 1];
+    const b = classes[i];
+    if (Number.isFinite(a.abovePct) && Number.isFinite(b.abovePct) && b.abovePct <= a.abovePct) {
+      e.add(`${label}: class ${b.name} must need more sales than class ${a.name}.`);
+    }
+  }
+  const bonuses = {
+    quality: checkBonus(raw?.bonuses?.quality, `${label}, ${BONUS_LABELS.quality} bonus`, true, e),
+    connects: checkBonus(raw?.bonuses?.connects, `${label}, ${BONUS_LABELS.connects} bonus`, false, e),
+    talkMinutes: checkBonus(raw?.bonuses?.talkMinutes, `${label}, ${BONUS_LABELS.talkMinutes} bonus`, false, e)
+  };
+  const visitTiers = checkTiers(raw?.visitTiers, `${label}, store-visit rider`, "visits", e).map((t, i) => ({
+    tier: i + 1,
+    min: t.min,
+    payout: t.payout
+  }));
+  return { target, classes, bonuses, visitTiers, deductionRules: checkDeductions(raw?.deductionRules, label, e) };
+}
+function checkPreSalesPlan(raw, e) {
+  const label = "Pre Sales plan";
+  const qualityGate = e.dec(raw?.qualityGate, `${label}: quality gate`, 0, 100);
+  const calls = checkTiers(raw?.calls, `${label}, calls a day`, "calls", e);
+  const talkSeconds = checkTiers(raw?.talkSeconds, `${label}, talk seconds a call`, "seconds", e);
+  const talkMethod = raw?.talkMethod === "simple" ? "simple" : "weighted";
+  return { qualityGate, calls, talkSeconds, talkMethod };
+}
+function checkCycle(id, raw) {
+  const e = new Errors();
+  const cleanId = typeof id === "string" ? id.trim() : "";
+  if (!CYCLE_ID_RE.test(cleanId)) e.add("Cycle id: 3 to 40 lower-case letters, digits or dashes, starting with a letter or digit.");
+  const name = typeof raw?.name === "string" ? raw.name.trim() : "";
+  if (!name) e.add("Give the cycle a name.");
+  else if (name.length > 60) e.add("The name can be at most 60 characters.");
+  const startDate = raw?.startDate;
+  const endDate = raw?.endDate;
+  if (!isRealDate(startDate)) e.add("Choose a start date.");
+  if (!isRealDate(endDate)) e.add("Choose an end date.");
+  if (isRealDate(startDate) && isRealDate(endDate)) {
+    if (endDate < startDate) e.add("The end date cannot be before the start date.");
+    else if ((Date.parse(endDate) - Date.parse(startDate)) / 864e5 > 366) e.add("A cycle can be at most one year long.");
+  }
+  const workingDaysPerWeek = e.int(raw?.workingDaysPerWeek, "Working days a week", 1, 7);
+  const sheetUrl = typeof raw?.sheetUrl === "string" ? raw.sheetUrl.trim() : "";
+  if (sheetUrl && !sheetIdOf(sheetUrl)) e.add("The Google Sheet link must look like https://docs.google.com/spreadsheets/d/...");
+  const plans = {
+    HO: checkRevenuePlan(raw?.plans?.HO, "HO plan", e),
+    STORE: checkRevenuePlan(raw?.plans?.STORE, "Store plan", e),
+    PRE_SALES: checkPreSalesPlan(raw?.plans?.PRE_SALES, e)
+  };
+  if (e.list.length > 0) return { ok: false, errors: e.list };
+  return { ok: true, id: cleanId, cycle: { name, startDate, endDate, workingDaysPerWeek, ...sheetUrl ? { sheetUrl } : {}, plans } };
+}
+function overlappingCycles(id, startDate, endDate, others) {
+  return others.filter((o) => o.id !== id && o.startDate && o.endDate && o.startDate <= endDate && o.endDate >= startDate);
 }
 
 // server-scope.ts
@@ -6972,7 +7150,7 @@ function createApiApp(options = {}) {
     ["/api/sync", "/api/sync/apps-script"],
     route(async (req, res) => {
       try {
-        const { appConfig } = await ensureSeedData();
+        const { appConfig, cycle: activeCycle } = await ensureSeedData();
         const validKeys = [process.env.SYNC_KEY, appConfig?.syncKey].filter(
           (k) => typeof k === "string" && k.length > 0
         );
@@ -6983,6 +7161,16 @@ function createApiApp(options = {}) {
         const isAuthorized = typeof given === "string" && given.length > 0 && validKeys.some((k) => sameSecret(given, k));
         if (!isAuthorized) {
           throw new HttpError(401, "Unauthorized: Invalid or missing X-Sync-Key header.");
+        }
+        const expectedSheet = sheetIdOf(activeCycle.sheetUrl);
+        if (expectedSheet) {
+          const sent = typeof req.body?.spreadsheetId === "string" ? req.body.spreadsheetId : "";
+          if (sent !== expectedSheet) {
+            throw new HttpError(
+              409,
+              sent ? `Sync refused: this sheet is not used any more. The active cycle "${activeCycle.name}" syncs from its own Google Sheet.` : `Sync refused: the active cycle "${activeCycle.name}" syncs from its own Google Sheet. Paste the latest Code.gs into that sheet's script editor and sync from there.`
+            );
+          }
         }
         if (isCleanSheetPayload(req.body)) {
           const done = await processCleanSheetImport("apps-script", req.body);
@@ -7280,6 +7468,74 @@ function createApiApp(options = {}) {
           aiKeyConfigured: isAiConfigured()
         }
       });
+    })
+  );
+  async function listCycles(activeCycleId) {
+    const snap = await adminDb.collection("cycles").get();
+    const out = [];
+    snap.forEach((d) => {
+      const c = d.data() || {};
+      out.push({ id: d.id, ...c, active: d.id === activeCycleId });
+    });
+    out.sort((a, b) => String(b.startDate || "").localeCompare(String(a.startDate || "")));
+    return out;
+  }
+  api.get(
+    "/api/admin/cycles",
+    route(async (req, res) => {
+      const { appConfig } = await requireSuperAdmin(req);
+      return res.json({ activeCycleId: appConfig.activeCycleId, cycles: await listCycles(appConfig.activeCycleId) });
+    })
+  );
+  api.post(
+    "/api/admin/cycles",
+    route(async (req, res) => {
+      const { user, appConfig } = await requireSuperAdmin(req);
+      const { id, cycle: raw, create } = req.body || {};
+      const checked = checkCycle(id, raw);
+      if (!checked.ok) throw new HttpError(400, checked.errors.join(" "));
+      const ref2 = adminDb.collection("cycles").doc(checked.id);
+      const existing = await ref2.get();
+      if (create && existing.exists) throw new HttpError(409, `A cycle with the id "${checked.id}" already exists. Pick another name or id.`);
+      if (!create && !existing.exists) throw new HttpError(404, `There is no cycle "${checked.id}".`);
+      const isActive = checked.id === appConfig.activeCycleId;
+      const saved = {
+        ...checked.cycle,
+        status: isActive ? "active" : "closed",
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        updatedBy: user.email
+      };
+      await ref2.set(saved);
+      console.log(`[cycles] ${create ? "created" : "updated"} ${checked.id} by ${user.email}`);
+      const others = (await listCycles(appConfig.activeCycleId)).filter((c) => c.id !== checked.id);
+      const warnings = [];
+      const overlap = overlappingCycles(checked.id, saved.startDate, saved.endDate, others);
+      if (overlap.length) warnings.push(`These dates overlap ${overlap.map((o) => o.name || o.id).join(", ")}.`);
+      if (isActive) warnings.push("This is the active cycle: run Sync Now so everyone's incentive is recalculated with these rules.");
+      return res.json({ status: "ok", id: checked.id, cycle: { id: checked.id, ...saved, active: isActive }, warnings });
+    })
+  );
+  api.post(
+    "/api/admin/cycles/activate",
+    route(async (req, res) => {
+      const { user, appConfig } = await requireSuperAdmin(req);
+      const id = typeof req.body?.id === "string" ? req.body.id.trim() : "";
+      if (!id) throw new HttpError(400, "Say which cycle to make active.");
+      if (id === appConfig.activeCycleId) return res.json({ status: "ok", activeCycleId: id, unchanged: true });
+      const snap = await adminDb.collection("cycles").doc(id).get();
+      if (!snap.exists) throw new HttpError(404, `There is no cycle "${id}".`);
+      const checked = checkCycle(id, snap.data());
+      if (!checked.ok) throw new HttpError(400, `Fix this cycle's rules before making it active: ${checked.errors.join(" ")}`);
+      const previous = appConfig.activeCycleId;
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      await adminDb.collection("cycles").doc(id).set({ status: "active", updatedAt: now, updatedBy: user.email }, { merge: true });
+      await adminDb.collection("config").doc("app").set({ activeCycleId: id }, { merge: true });
+      if (previous) {
+        const prevRef = adminDb.collection("cycles").doc(previous);
+        if ((await prevRef.get()).exists) await prevRef.set({ status: "closed", updatedAt: now, updatedBy: user.email }, { merge: true });
+      }
+      console.log(`[cycles] active cycle ${previous} -> ${id} by ${user.email}`);
+      return res.json({ status: "ok", activeCycleId: id, previousCycleId: previous });
     })
   );
   api.get(
@@ -8097,9 +8353,9 @@ function createApiApp(options = {}) {
   api.post(
     "/api/admin/sync-raw-sheet",
     route(async (req, res) => {
-      const { appConfig } = await requireSuperAdmin(req);
+      const { appConfig, cycle } = await requireSuperAdmin(req);
       const cycleId = appConfig.activeCycleId;
-      const sheetUrl = req.body?.sheetUrl || appConfig.googleSpreadsheetUrl || DEFAULT_RAW_SHEET_URL;
+      const sheetUrl = req.body?.sheetUrl || cycle.sheetUrl || appConfig.googleSpreadsheetUrl || DEFAULT_RAW_SHEET_URL;
       let result;
       try {
         result = await syncRawSheetData(cycleId, sheetUrl);

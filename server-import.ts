@@ -845,8 +845,9 @@ export async function processImport(
       } else {
         // Fallback: no raw rows in the payload (an Apps Script older than the Raw_Visit / Raw_Revenue
         // reader), so read the tabs from the sheet's public CSV export.
-        console.log('[Import] No raw rows in payload. Syncing raw sheet directly from', appConfig.googleSpreadsheetUrl);
-        rawData = await syncRawSheetData(cycleId, appConfig.googleSpreadsheetUrl || DEFAULT_RAW_SHEET_URL);
+        const rawSheetUrl = cycle.sheetUrl || appConfig.googleSpreadsheetUrl || DEFAULT_RAW_SHEET_URL;
+        console.log('[Import] No raw rows in payload. Syncing raw sheet directly from', rawSheetUrl);
+        rawData = await syncRawSheetData(cycleId, rawSheetUrl);
       }
     } catch (err: any) {
       const reason = err?.message || String(err);

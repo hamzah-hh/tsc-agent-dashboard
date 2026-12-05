@@ -535,9 +535,12 @@ async function getOrLoadRawRecordsUncached(cycleId: string): Promise<RawRecordsD
   // Load appConfig to get the correct spreadsheet URL
   let sheetUrl: string | undefined;
   try {
-    const configSnap = await adminDb.collection('config').doc('app').get();
-    if (configSnap.exists) {
-      sheetUrl = configSnap.data()?.googleSpreadsheetUrl;
+    // The cycle's own sheet first, then the configured one
+    const cycleSnap = await adminDb.collection('cycles').doc(cycleId).get();
+    sheetUrl = cycleSnap.exists ? cycleSnap.data()?.sheetUrl : undefined;
+    if (!sheetUrl) {
+      const configSnap = await adminDb.collection('config').doc('app').get();
+      if (configSnap.exists) sheetUrl = configSnap.data()?.googleSpreadsheetUrl;
     }
   } catch (err) {
     console.warn('Failed to load config for spreadsheetUrl in getOrLoadRawRecords:', err);

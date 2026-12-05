@@ -1250,6 +1250,65 @@ export async function runApiTests() {
     check('export rows: KPI name, tier, numbers; quarter average is the mean of its months (Jul 100, Aug 200, Sep 300 -> 200)', hoRow[0]?.v === 'Total Outbound Calls' && hoRow[1]?.v === 'HO Caller' && hoRow[3]?.v === 300 && hoRow[6]?.v === 200, JSON.stringify(hoRow));
     check('export merges the KPI name over its tier rows and ends with the two quality rows', exSheet.merges.length === 10 && exSheet.merges[0].s.r === 3 && exSheet.merges[0].e.r === 5 && exSheet.cells[exSheet.cells.length - 1][0]?.v === 'MOM Quality Score (Pre Sales Team)', JSON.stringify(exSheet.merges[0]));
     check('financial-year quarters: Apr-Jun = Q1, Jul-Sep = Q2, Oct-Dec = Q3, Jan-Mar = Q4 of the year before', ex.quarterOf('2026-04').key === '2026-Q1' && ex.quarterOf('2026-09').key === '2026-Q2' && ex.quarterOf('2026-12').key === '2026-Q3' && ex.quarterOf('2027-02').key === '2026-Q4');
+
+    // ------------------------------------------------------------------
+    section('Admin: incentive cycles and rules');
+    r = await call('GET', '/api/admin/cycles', { token: tok(L.ho) });
+    check('cycles: an agent gets 403', r.status === 403);
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.manager), body: {} });
+    check('cycles: a manager cannot change them (403)', r.status === 403);
+    r = await call('GET', '/api/admin/cycles', { token: tok(L.admin) });
+    const diwaliCycle = (r.json?.cycles || []).find((c: any) => c.id === CYCLE);
+    check('cycles: the Super Admin sees the active cycle', r.status === 200 && r.json.activeCycleId === CYCLE && diwaliCycle?.active === true, r.text.slice(0, 200));
+
+    const SHEET = 'https://docs.google.com/spreadsheets/d/NEWSHEETabcdefghijklmnop12345/edit';
+    const dec = (o: Record<string, any> = {}) => ({ name: 'December 2026', startDate: '2026-12-01', endDate: '2026-12-31', workingDaysPerWeek: 6, sheetUrl: SHEET, plans: structuredClone(diwaliCycle.plans), ...o });
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'december-2026', create: true, cycle: dec({ endDate: '2026-11-01' }) } });
+    check('a cycle that ends before it starts is refused in plain words (400)', r.status === 400 && /end date cannot be before/.test(r.json.error), r.text);
+    const badPlans = structuredClone(diwaliCycle.plans);
+    badPlans.HO.classes[2].abovePct = 80; // B below A
+    badPlans.STORE.bonuses.quality.mid = 95; // mid above high
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'december-2026', create: true, cycle: dec({ plans: badPlans, sheetUrl: 'not a sheet' }) } });
+    check('rule problems are all listed: class order, bonus thresholds, sheet link', r.status === 400 && /class B must need more sales than class A/.test(r.json.error) && /Mid threshold cannot be above/.test(r.json.error) && /Google Sheet link/.test(r.json.error), r.text);
+    const decPlans = structuredClone(diwaliCycle.plans);
+    decPlans.HO.target = 9500000;
+    decPlans.HO.classes[1].rate = 0.0015000000000000002; // floating noise from the percent box
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'december-2026', create: true, cycle: dec({ plans: decPlans }) } });
+    check('a new cycle is created, not active, overlap-free', r.status === 200 && r.json.cycle.active === false && r.json.cycle.status === 'closed' && r.json.warnings.length === 0, r.text.slice(0, 300));
+    const stored = (await adminDb.collection('cycles').doc('december-2026').get()).data();
+    check('… stored with its rules, sheet, a clean rate and who saved it', stored.plans.HO.target === 9500000 && stored.plans.HO.classes[1].rate === 0.0015 && stored.sheetUrl === SHEET && stored.updatedBy === L.admin);
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'december-2026', create: true, cycle: dec() } });
+    check('creating the same id twice is refused (409)', r.status === 409, r.text);
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'no-such-cycle', create: false, cycle: dec() } });
+    check('editing a cycle that does not exist is a 404', r.status === 404, r.text);
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'overlap-test', create: true, cycle: dec({ name: 'Overlap', startDate: '2026-11-20', endDate: '2026-12-05' }) } });
+    check('overlapping dates are allowed with a warning', r.status === 200 && r.json.warnings.some((w: string) => /overlap/.test(w)), r.text.slice(0, 300));
+
+    r = await call('POST', '/api/admin/cycles/activate', { token: tok(L.manager), body: { id: 'december-2026' } });
+    check('a manager cannot switch the cycle (403)', r.status === 403);
+    r = await call('POST', '/api/admin/cycles/activate', { token: tok(L.admin), body: { id: 'nope-nope' } });
+    check('switching to a missing cycle is a 404', r.status === 404);
+    r = await call('POST', '/api/admin/cycles/activate', { token: tok(L.admin), body: { id: 'december-2026' } });
+    check('the Super Admin switches the active cycle', r.status === 200 && r.json.previousCycleId === CYCLE, r.text);
+    check('… config/app points at it, the old cycle is closed and the new one active',
+      (await adminDb.collection('config').doc('app').get()).data().activeCycleId === 'december-2026' &&
+        (await adminDb.collection('cycles').doc(CYCLE).get()).data().status === 'closed' &&
+        (await adminDb.collection('cycles').doc('december-2026').get()).data().status === 'active');
+    r = await call('GET', '/api/auth/session', { token: tok(L.admin) });
+    check('… and the session reports the new cycle', r.json.activeCycleId === 'december-2026', r.text.slice(0, 200));
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'december-2026', create: false, cycle: dec() } });
+    check('editing the active cycle warns that a sync is needed', r.status === 200 && r.json.cycle.status === 'active' && r.json.warnings.some((w: string) => /Sync Now/.test(w)), r.text.slice(0, 300));
+
+    const syncHeaders = { 'X-Sync-Key': process.env.SYNC_KEY! };
+    r = await call('POST', '/api/sync', { headers: syncHeaders, body: { mainRows: realRows(), qualityRows: realQuality } });
+    check('the parked sheet (old Code.gs, no sheet id) cannot sync into the new cycle (409)', r.status === 409 && /own Google Sheet/.test(r.json.error), r.text.slice(0, 200));
+    r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', partial: true, spreadsheetId: '1cyAdyup2UontNJecjnZYdS4ndBq8qZtX9JJ5qiuq8mk' } });
+    check('… nor can another sheet with the new Code.gs (409)', r.status === 409 && /not used any more/.test(r.json.error), r.text.slice(0, 200));
+    r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', partial: true, spreadsheetId: 'NEWSHEETabcdefghijklmnop12345' } });
+    check('the cycle\'s own sheet gets through', r.status !== 409 && r.status !== 401, `${r.status} ${r.text.slice(0, 200)}`);
+
+    r = await call('POST', '/api/admin/cycles/activate', { token: tok(L.admin), body: { id: CYCLE } });
+    check('switching back works, and a cycle without its own sheet accepts any sheet again', r.status === 200 && (await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', partial: true } })).status !== 409);
   } finally {
     setGeminiForTests(null);
     await new Promise<void>((resolve) => server.close(() => resolve()));
