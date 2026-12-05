@@ -40,6 +40,7 @@ function checkDisabled<K extends string>(raw: unknown, all: { key: K }[]): K[] {
 }
 
 export const MAX_TIERS = 6;
+export const MAX_LOCATIONS = 10;
 export const MAX_DEDUCTIONS = 10;
 
 const CYCLE_ID_RE = /^[a-z0-9][a-z0-9-]{2,39}$/;
@@ -293,8 +294,35 @@ export function checkCycle(id: unknown, raw: any): CycleCheck {
     PRE_SALES: checkPreSalesPlan(raw?.plans?.PRE_SALES, e),
   };
 
+  // Separate structures for single locations (empty entries are dropped)
+  const locationPlans: Record<string, { HO?: Plan; STORE?: Plan }> = {};
+  const rawLoc = raw?.locationPlans && typeof raw.locationPlans === 'object' ? raw.locationPlans : {};
+  const locKeys = Object.keys(rawLoc);
+  if (locKeys.length > MAX_LOCATIONS) e.add(`At most ${MAX_LOCATIONS} locations can have their own structure.`);
+  const seenLoc = new Set<string>();
+  for (const key of locKeys.slice(0, MAX_LOCATIONS)) {
+    const loc = key.trim();
+    if (!loc || loc.length > 40) {
+      e.add('A location name for a separate structure is missing or too long.');
+      continue;
+    }
+    if (seenLoc.has(loc.toLowerCase())) {
+      e.add(`${loc} has two separate structures; keep one.`);
+      continue;
+    }
+    seenLoc.add(loc.toLowerCase());
+    const entry: { HO?: Plan; STORE?: Plan } = {};
+    if (rawLoc[key]?.HO) entry.HO = checkRevenuePlan(rawLoc[key].HO, `HO plan (${loc})`, e);
+    if (rawLoc[key]?.STORE) entry.STORE = checkRevenuePlan(rawLoc[key].STORE, `Store plan (${loc})`, e);
+    if (entry.HO || entry.STORE) locationPlans[loc] = entry;
+  }
+
   if (e.list.length > 0) return { ok: false, errors: e.list };
-  return { ok: true, id: cleanId, cycle: { name, startDate, endDate, workingDaysPerWeek, ...(sheetUrl ? { sheetUrl } : {}), plans } };
+  return {
+    ok: true,
+    id: cleanId,
+    cycle: { name, startDate, endDate, workingDaysPerWeek, ...(sheetUrl ? { sheetUrl } : {}), plans, ...(Object.keys(locationPlans).length ? { locationPlans } : {}) },
+  };
 }
 
 /** Cycles whose dates overlap the given range (for a warning; overlapping cycles are allowed). */

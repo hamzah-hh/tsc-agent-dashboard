@@ -158,7 +158,7 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
   const agentType: AgentType = agentRecord?.agentType || 'STORE';
   const isPreSales = agentType === 'PRE_SALES';
   // HO / Store agents use the revenue plan; Pre Sales agents use their own plan
-  const plan: Plan = getRevenuePlan(activeCycle, agentType === 'HO' ? 'HO' : 'STORE');
+  const plan: Plan = getRevenuePlan(activeCycle, agentType === 'HO' ? 'HO' : 'STORE', agentRecord?.location);
   const preSalesPlan: PreSalesPlan = getPreSalesPlan(activeCycle);
 
   const lastDataDate = agentRecord?.lastDataDate || '';

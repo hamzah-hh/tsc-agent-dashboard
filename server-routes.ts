@@ -755,7 +755,9 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
     '/api/admin/cycles',
     route(async (req, res) => {
       const { appConfig } = await requireSuperAdmin(req);
-      return res.json({ activeCycleId: appConfig.activeCycleId, cycles: await listCycles(appConfig.activeCycleId) });
+      // Locations that can get their own structure (Pre Sales has its own plan already)
+      const locations = (appConfig.locations || []).filter((l) => !/pre\s*sales/i.test(l));
+      return res.json({ activeCycleId: appConfig.activeCycleId, cycles: await listCycles(appConfig.activeCycleId), locations });
     })
   );
 

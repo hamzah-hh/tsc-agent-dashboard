@@ -8,7 +8,8 @@ import { BONUS_KEYS, BONUS_LABELS, CLASS_NAMES, DEFAULT_KICKER, DEFAULT_LADDER, 
 import { RosterApiError, rosterApi } from '../utils/rosterApi';
 
 type StoredCycle = Cycle & { id: string; active: boolean; updatedAt?: string; updatedBy?: string };
-type PlanTab = 'HO' | 'STORE' | 'PRE_SALES';
+/** 'HO', 'STORE', 'PRE_SALES', or a location's own structure: 'loc|Andheri|STORE' */
+type PlanTab = string;
 interface Editing {
   mode: 'new' | 'edit';
   id: string;
@@ -20,6 +21,7 @@ interface Editing {
 
 const inputCls =
   'border border-slate-300 dark:border-line bg-white dark:bg-panel text-slate-800 dark:text-fg rounded-md px-2 py-1 text-xs w-full disabled:opacity-60';
+const inputAutoCls = inputCls.replace('w-full', 'w-auto');
 const labelCls = 'block text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1';
 const thCls = 'text-left text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 px-1.5 py-1';
 const tdCls = 'px-1.5 py-1 align-middle';
@@ -40,6 +42,50 @@ function setIn(obj: any, path: (string | number)[], value: any): any {
   return copy;
 }
 
+/** A stored revenue plan -> editable draft: rates in percent, placeholder ladder and kicker switched off. */
+function revenuePlanToDraft(plan: any): any {
+  const p = structuredClone(plan);
+  p.classes = p.classes.map((k: any) => ({ ...k, rate: Math.round(Number(k.rate) * 100 * 1e4) / 1e4 }));
+  p.deductionRules = p.deductionRules || [];
+  p.classMode = p.classMode === 'slab' ? 'slab' : 'achievement';
+  // A plan without an Achievement Ladder or Behaviour Kicker gets placeholder settings, switched off
+  const off: string[] = p.disabled || [];
+  if (!p.ladder) {
+    p.ladder = structuredClone(DEFAULT_LADDER);
+    if (!off.includes('ladder')) off.push('ladder');
+  } else if (p.ladder.payType === 'rate') {
+    p.ladder.steps = p.ladder.steps.map((st: any) => ({ ...st, value: Math.round(Number(st.value) * 100 * 1e4) / 1e4 }));
+  }
+  if (!p.kicker) {
+    p.kicker = structuredClone(DEFAULT_KICKER);
+    if (!off.includes('kicker')) off.push('kicker');
+  }
+  p.disabled = off;
+  return p;
+}
+
+/** An editable revenue plan -> the shape the server checks (rates back to fractions). */
+function revenuePlanFromDraft(plan: any): any {
+  const p = structuredClone(plan);
+  p.classes = (p.classes || []).map((k: any) => {
+    const pct = typeof k.rate === 'string' && k.rate.trim() === '' ? NaN : Number(k.rate);
+    return { ...k, rate: pct / 100 };
+  });
+  // Ladder rates are typed in percent too
+  if (p.ladder?.payType === 'rate') {
+    p.ladder.steps = (p.ladder.steps || []).map((st: any) => ({ ...st, value: typeof st.value === 'string' && st.value.trim() === '' ? NaN : Number(st.value) / 100 }));
+  }
+  return p;
+}
+
+/** Applies fn to every revenue plan of a cycle-like object: plans.HO, plans.STORE and each location's own ones. */
+function mapRevenuePlans(c: any, fn: (p: any) => any): void {
+  for (const t of ['HO', 'STORE']) c.plans[t] = fn(c.plans[t]);
+  for (const loc of Object.keys(c.locationPlans || {})) {
+    for (const t of ['HO', 'STORE']) if (c.locationPlans[loc][t]) c.locationPlans[loc][t] = fn(c.locationPlans[loc][t]);
+  }
+}
+
 /** Stored cycle -> editable draft (rates shown in percent). */
 function toDraft(c: Partial<Cycle>): any {
   const d: any = structuredClone({
@@ -53,44 +99,36 @@ function toDraft(c: Partial<Cycle>): any {
       STORE: c.plans?.STORE || defaultSTOREPlan,
       PRE_SALES: c.plans?.PRE_SALES || defaultPreSalesPlan,
     },
+    locationPlans: c.locationPlans || {},
   });
-  for (const t of ['HO', 'STORE']) {
-    d.plans[t].classes = d.plans[t].classes.map((k: any) => ({ ...k, rate: Math.round(Number(k.rate) * 100 * 1e4) / 1e4 }));
-    d.plans[t].deductionRules = d.plans[t].deductionRules || [];
-    d.plans[t].classMode = d.plans[t].classMode === 'slab' ? 'slab' : 'achievement';
-    // A plan without an Achievement Ladder or Behaviour Kicker gets placeholder settings, switched off
-    const off: string[] = d.plans[t].disabled || [];
-    if (!d.plans[t].ladder) {
-      d.plans[t].ladder = structuredClone(DEFAULT_LADDER);
-      if (!off.includes('ladder')) off.push('ladder');
-    } else if (d.plans[t].ladder.payType === 'rate') {
-      d.plans[t].ladder.steps = d.plans[t].ladder.steps.map((st: any) => ({ ...st, value: Math.round(Number(st.value) * 100 * 1e4) / 1e4 }));
-    }
-    if (!d.plans[t].kicker) {
-      d.plans[t].kicker = structuredClone(DEFAULT_KICKER);
-      if (!off.includes('kicker')) off.push('kicker');
-    }
-    d.plans[t].disabled = off;
-  }
+  mapRevenuePlans(d, revenuePlanToDraft);
   return d;
 }
 
 /** Editable draft -> the shape the server checks (rates back to fractions). */
 function fromDraft(d: any): any {
   const c = structuredClone(d);
-  for (const t of ['HO', 'STORE']) {
-    c.plans[t].classes = (c.plans[t].classes || []).map((k: any) => {
-      const pct = typeof k.rate === 'string' && k.rate.trim() === '' ? NaN : Number(k.rate);
-      return { ...k, rate: pct / 100 };
-    });
-    // Ladder rates are typed in percent too
-    const lad = c.plans[t].ladder;
-    if (lad?.payType === 'rate') {
-      lad.steps = (lad.steps || []).map((st: any) => ({ ...st, value: typeof st.value === 'string' && st.value.trim() === '' ? NaN : Number(st.value) / 100 }));
-    }
-  }
+  mapRevenuePlans(c, revenuePlanFromDraft);
   return c;
 }
+
+/** The revenue structures of a draft, as editor tabs: the two defaults, then each location's own. */
+function revenueTabsOf(d: any): { key: string; label: string; path: string[] }[] {
+  const locs = Object.keys(d.locationPlans || {});
+  const own = (t: string) => locs.some((l) => d.locationPlans[l]?.[t]);
+  const tabs = [
+    { key: 'HO', label: own('HO') ? 'HO Callers (other locations)' : 'HO Callers', path: ['plans', 'HO'] },
+    { key: 'STORE', label: own('STORE') ? 'Store Callers (other locations)' : 'Store Callers', path: ['plans', 'STORE'] },
+  ];
+  for (const loc of locs) {
+    for (const t of ['HO', 'STORE']) {
+      if (d.locationPlans[loc]?.[t]) tabs.push({ key: `loc|${loc}|${t}`, label: `${t === 'HO' ? 'HO' : 'Store'} Callers · ${loc}`, path: ['locationPlans', loc, t] });
+    }
+  }
+  return tabs;
+}
+
+const getIn = (obj: any, path: string[]) => path.reduce((o, k) => (o == null ? o : o[k]), obj);
 
 /** One number box bound to a path in the draft. */
 function NumBox({ value, onChange, step, disabled, label }: { value: any; onChange: (v: string) => void; step?: string; disabled?: boolean; label: string }) {
@@ -537,7 +575,9 @@ function PreSalesPlanEditor({ plan, set }: { plan: any; set: (path: (string | nu
  * active one; making it active switches the whole dashboard to it, and its data arrives with the next sync.
  */
 export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string> }) {
-  const [list, setList] = useState<{ activeCycleId: string; cycles: StoredCycle[] } | null>(null);
+  const [list, setList] = useState<{ activeCycleId: string; cycles: StoredCycle[]; locations?: string[] } | null>(null);
+  const [newLoc, setNewLoc] = useState<{ type: 'HO' | 'STORE'; location: string }>({ type: 'STORE', location: '' });
+  const [copyFrom, setCopyFrom] = useState('');
   const [loadError, setLoadError] = useState('');
   const [editing, setEditing] = useState<Editing | null>(null);
   const [tab, setTab] = useState<PlanTab>('HO');
@@ -647,6 +687,40 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
   };
 
   const d = editing?.draft;
+  const revenueTabs = d ? revenueTabsOf(d) : [];
+  const currentTab = revenueTabs.find((t) => t.key === tab);
+
+  const addLocationPlan = () => {
+    if (!d || !newLoc.location) return;
+    const base = structuredClone(d.plans[newLoc.type]);
+    const next = { ...(d.locationPlans || {}) };
+    next[newLoc.location] = { ...(next[newLoc.location] || {}), [newLoc.type]: base };
+    set(['locationPlans'], next);
+    setTab(`loc|${newLoc.location}|${newLoc.type}`);
+    setNewLoc({ ...newLoc, location: '' });
+    setCopyFrom('');
+  };
+
+  const copyRules = () => {
+    const from = revenueTabs.find((t) => t.key === copyFrom);
+    if (!d || !from || !currentTab) return;
+    if (!confirm(`Replace every rule in "${currentTab.label}" with a copy of "${from.label}"? Nothing is saved until you save the cycle.`)) return;
+    set(currentTab.path, structuredClone(getIn(d, from.path)));
+    setCopyFrom('');
+  };
+
+  const removeLocationPlan = () => {
+    if (!d || !tab.startsWith('loc|')) return;
+    const [, loc, type] = tab.split('|');
+    if (!confirm(`Remove the separate structure for ${type === 'HO' ? 'HO' : 'Store'} Callers at ${loc}? They then get the default structure.`)) return;
+    const next = { ...(d.locationPlans || {}) };
+    const entry = { ...(next[loc] || {}) };
+    delete entry[type];
+    if (Object.keys(entry).length) next[loc] = entry;
+    else delete next[loc];
+    set(['locationPlans'], next);
+    setTab(type);
+  };
 
   return (
     <div className="bg-white dark:bg-panel border border-slate-200 dark:border-line rounded-xl p-6 shadow-sm">
@@ -785,31 +859,68 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
           </div>
 
           <div>
-            <div className="flex gap-1 mb-3" role="tablist">
-              {(
-                [
-                  ['HO', 'HO Callers'],
-                  ['STORE', 'Store Callers'],
-                  ['PRE_SALES', 'Pre Sales'],
-                ] as [PlanTab, string][]
-              ).map(([k, label]) => (
+            <div className="flex flex-wrap gap-1 mb-3" role="tablist">
+              {[...revenueTabs.map((t) => [t.key, t.label] as [string, string]), ['PRE_SALES', 'Pre Sales'] as [string, string]].map(([k, label]) => (
                 <button
                   key={k}
                   type="button"
                   role="tab"
                   aria-selected={tab === k}
                   className={`px-3 py-1 rounded-md text-xs font-bold ${tab === k ? 'bg-brand-900 text-white dark:bg-accent dark:text-on-accent' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'}`}
-                  onClick={() => setTab(k)}
+                  onClick={() => { setTab(k); setCopyFrom(''); }}
                 >
                   {label}
                 </button>
               ))}
             </div>
+
+            {/* A separate structure for one location: starts as a copy of that caller type's structure */}
+            <div className="flex flex-wrap items-end gap-2 mb-3 text-xs">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 w-full">
+                Separate structure for one location: agents of that type at that location get it instead.
+              </span>
+              <select aria-label="Caller type for a location structure" className={inputAutoCls} value={newLoc.type} onChange={(e) => setNewLoc({ ...newLoc, type: e.target.value as 'HO' | 'STORE' })}>
+                <option value="STORE">Store Callers</option>
+                <option value="HO">HO Callers</option>
+              </select>
+              <select aria-label="Location for a separate structure" className={inputAutoCls} value={newLoc.location} onChange={(e) => setNewLoc({ ...newLoc, location: e.target.value })}>
+                <option value="">Select a location</option>
+                {(list?.locations || []).map((l) => (
+                  <option key={l} value={l} disabled={Boolean(d.locationPlans?.[l]?.[newLoc.type])}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className={btnCls} disabled={!newLoc.location || Boolean(d.locationPlans?.[newLoc.location]?.[newLoc.type])} onClick={addLocationPlan}>
+                Add separate structure
+              </button>
+            </div>
+
+            {tab !== 'PRE_SALES' && currentTab && (
+              <div className="flex flex-wrap items-end gap-2 mb-4 text-xs rounded-lg bg-slate-50 dark:bg-white/5 p-2">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 self-center">Copy rules from</span>
+                <select aria-label="Copy rules from" className={inputAutoCls} value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
+                  <option value="">Select a structure</option>
+                  {revenueTabs.filter((t) => t.key !== tab).map((t) => (
+                    <option key={t.key} value={t.key}>{t.label}</option>
+                  ))}
+                </select>
+                <button type="button" className={btnCls} disabled={!copyFrom} onClick={copyRules}>
+                  Copy into {currentTab.label}
+                </button>
+                {tab.startsWith('loc|') && (
+                  <button type="button" className={`${btnCls} ml-auto text-rose-600 dark:text-rose-400`} onClick={removeLocationPlan}>
+                    Remove this structure (use the default)
+                  </button>
+                )}
+              </div>
+            )}
+
             {tab === 'PRE_SALES' ? (
               <PreSalesPlanEditor plan={d.plans.PRE_SALES} set={(p, v) => set(['plans', 'PRE_SALES', ...p], v)} />
-            ) : (
-              <RevenuePlanEditor key={tab} plan={d.plans[tab]} set={(p, v) => set(['plans', tab, ...p], v)} />
-            )}
+            ) : currentTab ? (
+              <RevenuePlanEditor key={tab} plan={getIn(d, currentTab.path)} set={(p, v) => set([...currentTab.path, ...p], v)} />
+            ) : null}
           </div>
 
           {errors.length > 0 && (

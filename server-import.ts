@@ -15,6 +15,7 @@ import {
   defaultPreSalesPlan,
   defaultSTOREPlan,
   getPreSalesPlan,
+  locationPlanOf,
 } from './src/shared/plans';
 import { buildLocationRows, isTestAgentIdentifier } from './src/shared/leaderboard';
 import { buildTeamRevenue } from './src/shared/revenue';
@@ -1086,7 +1087,8 @@ export async function processImport(
           psPlan
         );
       } else {
-        const plan = cycle.plans[mappedType];
+        // The location's own structure when the cycle has one (e.g. Store callers at Andheri), else the type's plan
+        const plan = locationPlanOf(cycle, mappedType, aggregated.profile.location) ?? cycle.plans[mappedType];
         if (!plan) {
           warnings.push(
             `Agent ${aggregated.profile.name} (${officialEmail}): No plan found for tier '${mappedType}'. Skipped.`

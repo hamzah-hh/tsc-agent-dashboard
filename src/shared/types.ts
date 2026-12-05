@@ -192,6 +192,11 @@ export interface Cycle {
   workingDaysPerWeek: number;
   /** The Google Sheet this cycle syncs from. When set, a sync from any other sheet is refused (a parked sheet). */
   sheetUrl?: string;
+  /**
+   * Separate structures for one location, e.g. { Andheri: { STORE: plan } }. An agent at that location (same name,
+   * any case) gets it; everyone else gets plans.HO / plans.STORE. Keyed by location as in config/app.locations.
+   */
+  locationPlans?: Record<string, { HO?: Plan; STORE?: Plan }>;
   plans: {
     HO: Plan;
     STORE: Plan;

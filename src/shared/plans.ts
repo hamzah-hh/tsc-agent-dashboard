@@ -87,9 +87,21 @@ export const defaultPreSalesPlan: PreSalesPlan = {
   talkMethod: 'weighted',
 };
 
-/** The cycle's revenue plan for an Agent Type, or the built-in default. */
-export function getRevenuePlan(cycle: Cycle | null | undefined, type: 'HO' | 'STORE'): Plan {
-  return withSlabPositions(cycle?.plans?.[type] ?? (type === 'HO' ? defaultHOPlan : defaultSTOREPlan));
+const sameLocation = (a: unknown, b: unknown) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+
+/** The location's own structure for this Agent Type, if the cycle has one. */
+export function locationPlanOf(cycle: Cycle | null | undefined, type: 'HO' | 'STORE', location?: string | null): Plan | undefined {
+  if (!location || !cycle?.locationPlans) return undefined;
+  const hit = Object.entries(cycle.locationPlans).find(([loc]) => sameLocation(loc, location));
+  return hit?.[1]?.[type];
+}
+
+/**
+ * The revenue plan for an Agent Type: the location's own structure when the cycle has one for the agent's location,
+ * else the cycle's plan for the type, else the built-in default.
+ */
+export function getRevenuePlan(cycle: Cycle | null | undefined, type: 'HO' | 'STORE', location?: string | null): Plan {
+  return withSlabPositions(locationPlanOf(cycle, type, location) ?? cycle?.plans?.[type] ?? (type === 'HO' ? defaultHOPlan : defaultSTOREPlan));
 }
 
 /** Short status of an Achievement Ladder result: "80%+ step", "no step", "100%+: class pays". */

@@ -681,5 +681,5 @@ export function buildAgentSuggestions(
   if (agentRecord.agentType === 'PRE_SALES') {
     return buildPreSalesSuggestions(agentRecord, getPreSalesPlan(cycle), cycle);
   }
-  return buildSuggestions(agentRecord, getRevenuePlan(cycle, agentRecord.agentType), cycle);
+  return buildSuggestions(agentRecord, getRevenuePlan(cycle, agentRecord.agentType, agentRecord.location), cycle);
 }

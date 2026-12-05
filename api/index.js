@@ -1263,8 +1263,14 @@ var defaultPreSalesPlan = {
   ],
   talkMethod: "weighted"
 };
-function getRevenuePlan(cycle, type) {
-  return withSlabPositions(cycle?.plans?.[type] ?? (type === "HO" ? defaultHOPlan : defaultSTOREPlan));
+var sameLocation = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+function locationPlanOf(cycle, type, location) {
+  if (!location || !cycle?.locationPlans) return void 0;
+  const hit = Object.entries(cycle.locationPlans).find(([loc]) => sameLocation(loc, location));
+  return hit?.[1]?.[type];
+}
+function getRevenuePlan(cycle, type, location) {
+  return withSlabPositions(locationPlanOf(cycle, type, location) ?? cycle?.plans?.[type] ?? (type === "HO" ? defaultHOPlan : defaultSTOREPlan));
 }
 function isOn(plan, key) {
   return !(plan?.disabled || []).includes(key);
@@ -2068,7 +2074,7 @@ function buildAgentSuggestions(agentRecord, cycle) {
   if (agentRecord.agentType === "PRE_SALES") {
     return buildPreSalesSuggestions(agentRecord, getPreSalesPlan(cycle), cycle);
   }
-  return buildSuggestions(agentRecord, getRevenuePlan(cycle, agentRecord.agentType), cycle);
+  return buildSuggestions(agentRecord, getRevenuePlan(cycle, agentRecord.agentType, agentRecord.location), cycle);
 }
 
 // server-ai.ts
@@ -4209,7 +4215,7 @@ async function processImport(source, mainRows, qualityRows = [], options = {}) {
           psPlan
         );
       } else {
-        const plan = cycle.plans[mappedType];
+        const plan = locationPlanOf(cycle, mappedType, aggregated.profile.location) ?? cycle.plans[mappedType];
         if (!plan) {
           warnings.push(
             `Agent ${aggregated.profile.name} (${officialEmail}): No plan found for tier '${mappedType}'. Skipped.`
@@ -4668,6 +4674,7 @@ function checkDisabled(raw, all) {
   return all.map((t) => t.key).filter((k) => list.includes(k));
 }
 var MAX_TIERS = 6;
+var MAX_LOCATIONS = 10;
 var MAX_DEDUCTIONS = 10;
 var CYCLE_ID_RE = /^[a-z0-9][a-z0-9-]{2,39}$/;
 var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -4882,8 +4889,33 @@ function checkCycle(id, raw) {
     STORE: checkRevenuePlan(raw?.plans?.STORE, "Store plan", e),
     PRE_SALES: checkPreSalesPlan(raw?.plans?.PRE_SALES, e)
   };
+  const locationPlans = {};
+  const rawLoc = raw?.locationPlans && typeof raw.locationPlans === "object" ? raw.locationPlans : {};
+  const locKeys = Object.keys(rawLoc);
+  if (locKeys.length > MAX_LOCATIONS) e.add(`At most ${MAX_LOCATIONS} locations can have their own structure.`);
+  const seenLoc = /* @__PURE__ */ new Set();
+  for (const key of locKeys.slice(0, MAX_LOCATIONS)) {
+    const loc = key.trim();
+    if (!loc || loc.length > 40) {
+      e.add("A location name for a separate structure is missing or too long.");
+      continue;
+    }
+    if (seenLoc.has(loc.toLowerCase())) {
+      e.add(`${loc} has two separate structures; keep one.`);
+      continue;
+    }
+    seenLoc.add(loc.toLowerCase());
+    const entry = {};
+    if (rawLoc[key]?.HO) entry.HO = checkRevenuePlan(rawLoc[key].HO, `HO plan (${loc})`, e);
+    if (rawLoc[key]?.STORE) entry.STORE = checkRevenuePlan(rawLoc[key].STORE, `Store plan (${loc})`, e);
+    if (entry.HO || entry.STORE) locationPlans[loc] = entry;
+  }
   if (e.list.length > 0) return { ok: false, errors: e.list };
-  return { ok: true, id: cleanId, cycle: { name, startDate, endDate, workingDaysPerWeek, ...sheetUrl ? { sheetUrl } : {}, plans } };
+  return {
+    ok: true,
+    id: cleanId,
+    cycle: { name, startDate, endDate, workingDaysPerWeek, ...sheetUrl ? { sheetUrl } : {}, plans, ...Object.keys(locationPlans).length ? { locationPlans } : {} }
+  };
 }
 function overlappingCycles(id, startDate, endDate, others) {
   return others.filter((o) => o.id !== id && o.startDate && o.endDate && o.startDate <= endDate && o.endDate >= startDate);
@@ -7622,7 +7654,8 @@ function createApiApp(options = {}) {
     "/api/admin/cycles",
     route(async (req, res) => {
       const { appConfig } = await requireSuperAdmin(req);
-      return res.json({ activeCycleId: appConfig.activeCycleId, cycles: await listCycles(appConfig.activeCycleId) });
+      const locations = (appConfig.locations || []).filter((l) => !/pre\s*sales/i.test(l));
+      return res.json({ activeCycleId: appConfig.activeCycleId, cycles: await listCycles(appConfig.activeCycleId), locations });
     })
   );
   api.post(

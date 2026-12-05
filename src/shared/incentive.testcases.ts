@@ -1041,4 +1041,16 @@ export const testCases: TestCaseDefinition[] = [
       return { passed: actual === expected, expected, actual };
     },
   },
+
+  {
+    id: 41,
+    description: 'Location structures: an agent at a location with its own structure gets it (any case); other locations get the default',
+    run: () => {
+      const andheri = { ...defaultSTOREPlan, target: 5000000 };
+      const cycle: Cycle = { ...testCycle, locationPlans: { Andheri: { STORE: andheri } } };
+      const actual = [getRevenuePlan(cycle, 'STORE', 'andheri ').target, getRevenuePlan(cycle, 'STORE', 'Bangalore').target, getRevenuePlan(cycle, 'HO', 'Andheri').target, getRevenuePlan(cycle, 'STORE').target].join(' ');
+      const expected = `5000000 ${defaultSTOREPlan.target} ${defaultHOPlan.target} ${defaultSTOREPlan.target}`;
+      return { passed: actual === expected, expected, actual };
+    },
+  },
 ];

@@ -1351,6 +1351,31 @@ export async function runApiTests() {
 
     r = await call('POST', '/api/admin/cycles/activate', { token: tok(L.admin), body: { id: CYCLE } });
     check('switching back works, and a cycle without its own sheet accepts any sheet again', r.status === 200 && (await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', partial: true } })).status !== 409);
+
+    // Separate structures for one location
+    const locPlans = structuredClone(diwaliCycle.plans);
+    const andheriStore = structuredClone(diwaliCycle.plans.STORE);
+    andheriStore.target = 100000000; // ₹10 crore: nobody at Andheri reaches a class
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'loc-test', create: true, cycle: dec({ name: 'Location test', startDate: '2027-04-01', endDate: '2027-04-30', plans: locPlans, locationPlans: { Andheri: { STORE: { ...andheriStore, target: 0 } }, '  ': { HO: andheriStore } } }) } });
+    check('location structures: each is checked with its location in the message; a blank location is refused', r.status === 400 && /Store plan \(Andheri\): cycle target/.test(r.json.error) && /location name for a separate structure/.test(r.json.error), r.text);
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'loc-test', create: true, cycle: dec({ name: 'Location test', startDate: '2027-04-01', endDate: '2027-04-30', plans: locPlans, locationPlans: { Andheri: { STORE: andheriStore }, Bangalore: {} } }) } });
+    const locStored = (await adminDb.collection('cycles').doc('loc-test').get()).data();
+    check('location structures: saved per location; an empty entry is dropped', r.status === 200 && locStored.locationPlans.Andheri.STORE.target === 100000000 && locStored.locationPlans.Bangalore === undefined, r.text.slice(0, 300));
+    r = await call('GET', '/api/admin/cycles', { token: tok(L.admin) });
+    check('the editor is told which locations can have their own structure (not Pre Sales)', Array.isArray(r.json.locations) && r.json.locations.includes('Andheri') && !r.json.locations.some((l: string) => /pre sales/i.test(l)), JSON.stringify(r.json.locations));
+
+    // A sync uses the location's own structure: Sam (Store, Andheri, ₹16 lakh) against a ₹5 lakh target reaches Class D
+    const easyAndheri = { ...structuredClone(diwaliCycle.plans.STORE), target: 500000 };
+    const samBefore = (await adminDb.collection('cycles').doc(CYCLE).collection('agents').doc('sam@co.in').get()).data();
+    await adminDb.collection('cycles').doc(CYCLE).set({ locationPlans: { andheri: { STORE: easyAndheri } } }, { merge: true });
+    invalidateReadCache();
+    r = await call('POST', '/api/sync', { headers: syncHeaders, body: { mainRows: realRows(), qualityRows: realQuality } });
+    const samAfter = (await adminDb.collection('cycles').doc(CYCLE).collection('agents').doc('sam@co.in').get()).data();
+    const riyaAfter = (await adminDb.collection('cycles').doc(CYCLE).collection('agents').doc('riya@co.in').get()).data();
+    check('sync: the Andheri Store caller is paid by Andheri\'s own structure (location matched in any case); others are not', r.status === 200 && samBefore?.result?.className === 'NQ' && samAfter?.result?.className === 'D' && riyaAfter?.result?.className === 'NQ', `${samBefore?.result?.className} -> ${samAfter?.result?.className}`);
+    await adminDb.collection('cycles').doc(CYCLE).set({ locationPlans: {} }, { merge: true });
+    invalidateReadCache();
+    await call('POST', '/api/sync', { headers: syncHeaders, body: { mainRows: realRows(), qualityRows: realQuality } });
   } finally {
     setGeminiForTests(null);
     await new Promise<void>((resolve) => server.close(() => resolve()));
