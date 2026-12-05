@@ -4,10 +4,13 @@ import type { AchievementLadder, BehaviourKicker, BonusBandConfig, ClassMode, Cy
  * Checks an incentive cycle typed into the Admin screen and returns a clean copy, or the problems in plain English.
  * Used by the browser (to show problems before saving) and by the server (which never trusts the browser).
  *
- * Class names are fixed (NQ, A, B, C, D) because the bonus amounts are looked up by class name.
+ * Classes are named by position (NQ, then A, B, C...); bonus amounts are looked up by those names.
  */
 
-export const CLASS_NAMES = ['NQ', 'A', 'B', 'C', 'D'] as const;
+/** Class names by position: NQ (no class) first, then A, B, C... A plan has 1 to MAX_CLASSES classes after NQ. */
+export const CLASS_LETTERS = 'ABCDEFGH';
+export const MAX_CLASSES = CLASS_LETTERS.length;
+export const classNameAt = (i: number) => (i === 0 ? 'NQ' : CLASS_LETTERS[i - 1]);
 export const BONUS_KEYS = ['quality', 'connects', 'talkMinutes'] as const;
 export const BONUS_LABELS: Record<(typeof BONUS_KEYS)[number], string> = {
   quality: 'Quality score',
@@ -127,13 +130,13 @@ function checkTiers<T extends { min: number; payout: number }>(raw: unknown, lab
   return out;
 }
 
-function checkBonus(raw: any, label: string, isQuality: boolean, e: Errors): BonusBandConfig {
+function checkBonus(raw: any, label: string, isQuality: boolean, e: Errors, classNames: string[]): BonusBandConfig {
   const max = isQuality ? 100 : 100_000;
   const high = e.dec(raw?.high, `${label}: High threshold`, 0, max);
   const mid = e.dec(raw?.mid, `${label}: Mid threshold`, 0, max);
   if (Number.isFinite(high) && Number.isFinite(mid) && mid > high) e.add(`${label}: the Mid threshold cannot be above the High threshold.`);
   const amounts: Record<string, [number, number]> = {};
-  for (const c of CLASS_NAMES) {
+  for (const c of classNames) {
     const pair = raw?.amounts?.[c];
     const h = e.int(Array.isArray(pair) ? pair[0] : undefined, `${label}, class ${c}: High amount`, 0, 10_000_000);
     const m = e.int(Array.isArray(pair) ? pair[1] : undefined, `${label}, class ${c}: Mid amount`, 0, 10_000_000);
@@ -196,13 +199,13 @@ function checkRevenuePlan(raw: any, label: string, e: Errors): Plan {
   const classMode: ClassMode = raw?.classMode === 'slab' ? 'slab' : 'achievement';
   const slab = classMode === 'slab';
 
+  // Classes in order: NQ first, then 1 to MAX_CLASSES classes, named A, B, C... by position
   const rawClasses: any[] = Array.isArray(raw?.classes) ? raw.classes : [];
-  const classes: PlanClass[] = CLASS_NAMES.map((name) => {
-    const c = rawClasses.find((x) => x?.name === name);
-    if (!c) {
-      e.add(`${label}: class ${name} is missing.`);
-      return { name, abovePct: NaN, rate: NaN };
-    }
+  const ordered = rawClasses[0]?.name === 'NQ' ? rawClasses : [{ name: 'NQ' }, ...rawClasses];
+  if (ordered.length < 2) e.add(`${label}: add at least one class.`);
+  if (ordered.length > MAX_CLASSES + 1) e.add(`${label}: at most ${MAX_CLASSES} classes.`);
+  const classes: PlanClass[] = ordered.slice(0, MAX_CLASSES + 1).map((c: any, i: number) => {
+    const name = classNameAt(i);
     if (name === 'NQ') return slab ? { name, abovePct: 0, rate: 0, minSales: 0 } : { name, abovePct: 0, rate: 0 };
     const rate = e.dec(c.rate, `${label}, class ${name}: rate`, 0, 0.05);
     // Stored to 6 decimal places so 0.15% is exactly 0.0015
@@ -225,9 +228,9 @@ function checkRevenuePlan(raw: any, label: string, e: Errors): Plan {
   }
 
   const bonuses = {
-    quality: checkBonus(raw?.bonuses?.quality, `${label}, ${BONUS_LABELS.quality} bonus`, true, e),
-    connects: checkBonus(raw?.bonuses?.connects, `${label}, ${BONUS_LABELS.connects} bonus`, false, e),
-    talkMinutes: checkBonus(raw?.bonuses?.talkMinutes, `${label}, ${BONUS_LABELS.talkMinutes} bonus`, false, e),
+    quality: checkBonus(raw?.bonuses?.quality, `${label}, ${BONUS_LABELS.quality} bonus`, true, e, classes.map((c) => c.name)),
+    connects: checkBonus(raw?.bonuses?.connects, `${label}, ${BONUS_LABELS.connects} bonus`, false, e, classes.map((c) => c.name)),
+    talkMinutes: checkBonus(raw?.bonuses?.talkMinutes, `${label}, ${BONUS_LABELS.talkMinutes} bonus`, false, e, classes.map((c) => c.name)),
   };
 
   const visitTiers: VisitTier[] = checkTiers<{ min: number; payout: number }>(raw?.visitTiers, `${label}, store-visit rider`, 'visits', e).map((t, i) => ({

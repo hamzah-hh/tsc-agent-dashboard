@@ -41,7 +41,12 @@ type SortField =
   | 'visitsAttributed'
   | 'totalIncentive';
 
-const classNames = ['NQ', 'A', 'B', 'C', 'D'];
+/** NQ and A to D always; any further class a cycle defines (E, F, ...) when an agent is in it. */
+function classNamesOf(list: AgentRecord[]): string[] {
+  const seen = new Set(['NQ', 'A', 'B', 'C', 'D']);
+  for (const a of list) if (a.result?.className && a.result.className !== 'PS') seen.add(a.result.className);
+  return ['NQ', ...[...seen].filter((c) => c !== 'NQ').sort()];
+}
 const revenueLocations = ['Dighe', 'Andheri', 'Bangalore'];
 
 /** Connects per day for HO / Store agents; inbound calls per day for Pre Sales agents. */
@@ -218,6 +223,8 @@ export function TeamView({
     .sort()
     .pop();
   const revenueAgents = statAgents.filter((a) => a.agentType !== 'PRE_SALES');
+  const classNames = classNamesOf(revenueAgents);
+  const classCols = { gridTemplateColumns: `repeat(${classNames.length}, minmax(0, 1fr))` };
   const preSalesCount = statAgents.length - revenueAgents.length;
   const totalAgentsCount = statAgents.length;
   const totalRevenue = revenueAgents.reduce(
@@ -464,7 +471,7 @@ export function TeamView({
                     {preSalesCount > 0 ? ` + ${preSalesCount} Pre Sales, not classed` : ''})
                   </span>
                 </div>
-                <div className="grid grid-cols-5 gap-2">
+                <div className="grid gap-2" style={classCols}>
                   {classNames.map((c) => (
                     <div
                       key={c}
@@ -505,7 +512,7 @@ export function TeamView({
                               {locAgents.length} agents
                             </span>
                           </div>
-                          <div className="grid grid-cols-5 gap-1 text-center">
+                          <div className="grid gap-1 text-center" style={classCols}>
                             {classNames.map((c) => (
                               <div key={c} className="bg-white dark:bg-slate-900 rounded-md p-1 border border-slate-200 dark:border-slate-800">
                                 <span className="text-[9px] text-slate-400 dark:text-slate-500 block font-mono">{c}</span>
@@ -625,7 +632,7 @@ export function TeamView({
             </div>
           ) : (
             // TL view: single row
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid gap-2" style={classCols}>
               {classNames.map((c) => (
                 <div
                   key={c}

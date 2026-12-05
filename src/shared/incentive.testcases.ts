@@ -999,4 +999,31 @@ export const testCases: TestCaseDefinition[] = [
       return { passed: actual === expected, expected, actual };
     },
   },
+
+  {
+    id: 42,
+    description: 'Any number of classes: six slabs (A to F) pick the right class and bonus amounts; screens list all six',
+    run: () => {
+      const amounts = { NQ: [0, 0], A: [100, 50], B: [200, 100], C: [300, 150], D: [400, 200], E: [500, 250], F: [600, 300] } as any;
+      const plan: Plan = {
+        ...defaultHOPlan,
+        classMode: 'slab',
+        classes: [
+          { name: 'NQ', abovePct: 0, rate: 0, minSales: 0 },
+          { name: 'A', abovePct: 0, rate: 0.001, minSales: 1000000 },
+          { name: 'B', abovePct: 0, rate: 0.002, minSales: 2000000 },
+          { name: 'C', abovePct: 0, rate: 0.003, minSales: 3000000 },
+          { name: 'D', abovePct: 0, rate: 0.004, minSales: 4000000 },
+          { name: 'E', abovePct: 0, rate: 0.005, minSales: 5000000 },
+          { name: 'F', abovePct: 0, rate: 0.006, minSales: 6000000 },
+        ],
+        bonuses: { ...defaultHOPlan.bonuses, connects: { high: 145, mid: 140, amounts } },
+      };
+      const r = calculateFromMetrics({ sales: 5500000, avgConnects: 150, avgTalkMinutes: 0, qualityScore: null, visitsAttributed: 0, absentDays: null }, plan);
+      const steps = classSteps(getRevenuePlan({ ...testCycle, plans: { HO: plan, STORE: defaultSTOREPlan } }, 'HO'));
+      const actual = `${r.className} rev=${r.revenueIncentiveGross} connects=${r.connects.amount} steps=${steps.map((x) => x.name).join('')}`;
+      const expected = 'E rev=27500 connects=500 steps=ABCDEF';
+      return { passed: actual === expected, expected, actual };
+    },
+  },
 ];

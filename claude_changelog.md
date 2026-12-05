@@ -92,7 +92,7 @@ Defaults live in `src/shared/plans.ts`; the stored cycle record overrides them.
 - Each revenue plan has a **class mode** (`plan.classMode`, set per plan in Admin):
   - **Ach. % mode** (default, Diwali): class needs sales **more than** a % of target: A >90% (0.15%), B >100% (0.30%), C >120% (0.45%), D >160% (0.60%). Otherwise NQ.
   - **Slab mode**: class needs sales **of at least** a rupee amount (`classes[].minSales`), whatever the target. Example from the owner: 36.5L 0.10%, 43.7L 0.35%, 62.3L 0.40%, 86.1L 0.50%. The target is still required (agents see it and achievement %). `getRevenuePlan` fills each slab's `abovePct` from the target **for screen scales only**; labels come from `src/shared/classes.ts` (`limitText`, `classLimitText`, `notQualifiedText`).
-- Either way the rate applies to all sales, and classes are fixed as NQ, A, B, C, D (bonus amounts are keyed by class).
+- Either way the rate applies to all sales. **Classes (slabs) can be added or removed** per plan: NQ plus 1 to 8 classes, always named by position (A, B, C… up to H; `classNameAt` / `MAX_CLASSES` in `cycleRules.ts`). Bonus amounts are keyed by class name; the editor's `withClasses` moves each class's amounts with it when one is removed or added (a new top class copies the current top one's rate and amounts, limit left empty). Team view class counts and leaderboard class colours handle classes beyond D.
 - **Incentive type switches** (`plan.disabled`, Admin checkboxes): revenue incentive, quality, connects, talk time bonus, store-visit rider; Pre Sales: calls, talk time, quality gate. A switched-off type pays ₹0 (engine), is hidden on agent screens (`isOn(plan, key)` from `plans.ts`). Revenue off keeps the class (bonuses use it) and skips deductions. Pre Sales gate off pays whatever the Quality Score. At least one type per plan must stay on.
 - **Achievement Ladder** (`plan.ladder`, HO/Store, set per cycle in Admin; switch key `ladder`): for revenue **below 100% of target**, the highest step reached (`sales*100 >= target*minPct`, steps below 100%) pays. Configurable: `payType` fixed ₹ (owner's choice) or a rate on all sales; `combine` **replace** (owner's choice: below 100% the class rate pays ₹0, the class still counts for bonuses), `onlyNQ` (only agents with no class), or `stack` (on top). From 100% the ladder pays nothing.
 - **Behaviour Kicker** (`plan.kicker`, switch key `kicker`): one fixed amount when active days (worked days, half days 0.5) ≥ `minActiveDays` **and** Quality Score ≥ `minQuality` (no audit = not met). All three configurable.
@@ -210,7 +210,7 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 
 **Tests**: calculation cases 31-36 (`incentive.testcases.ts`: the owner's slab table, labels, unchanged Ach. % mode, switches, Pre Sales gate off, tips); API section "Admin: incentive cycles and rules" in `tests/api.test.ts` (permissions, checks, create/edit/activate, sheet guard, slab saving, switches). Totals on 5 Dec: 50 calculation, 563 server checks.
 
-**Known limits**: classes are always NQ + four (A-D); absent days never arrive, so absent-day deductions do nothing; the agent guide PDF does not describe slab mode or switches.
+**Known limits**: absent days never arrive, so absent-day deductions do nothing; the agent guide PDF does not describe slab mode or switches.
 
 ### 9.2 Others
 - **Neon free plan:** hitting the monthly transfer limit took the app down in late Nov (the API now answers 503 `DB_QUOTA` when this happens). A sync succeeded again on 1 Dec. The cause of about 5.5 GB transfer is **still unknown**; `[db-read]` lines in Vercel logs show large reads.
@@ -264,6 +264,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **5 Dec** Classes/slabs can be added or removed per plan (1 to 8 after NQ), with bonus amounts following each class (see section 5).
 - **5 Dec** **Coaching removed** (owner: no value add): the Revenue tab's "Performance Pulse / AI Coaching Advice" banner and "Daily Coaching Checklist", the same two on the Pre Sales tab, the Gemini AI text step in every sync (syncs no longer report `aiOk`/`aiSkipped`), the Admin "AI Coaching Suggestions" section and its routes `/api/admin/test-ai` and `/api/admin/generate-ai-all` (now 404), the readiness "AI" check, and `aiEnabled`/`aiTone` handling. Deleted `server-ai.ts`, `suggestions.ts`, `aiText.ts` and their tests (calc cases 25, 28 and the tips part of 36; the API "AI text" section became a plain sync sequence). `GEMINI_API_KEY` dropped from `.env.example`. The agent guide's Revenue page still says "Includes coaching tips".
 - **5 Dec** Separate incentive structures per location (e.g. Andheri, Bangalore) and "Copy rules from" between structures (see section 5).
 - **5 Dec** New incentives: Achievement Ladder (below 100% of target, steps by achievement %) and Behaviour Kicker (minimum active days and Quality Score), configurable per plan (see section 5). Agent guide pages 8-9 rebuilt for the new swap steps (`5234d7d`).

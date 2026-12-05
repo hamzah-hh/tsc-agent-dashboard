@@ -4,7 +4,7 @@ import { Cycle } from '../shared/types';
 import { formatCurrencyINR } from '../shared/incentive';
 import { defaultHOPlan, defaultPreSalesPlan, defaultSTOREPlan } from '../shared/plans';
 import { lakhs } from '../shared/classes';
-import { BONUS_KEYS, BONUS_LABELS, CLASS_NAMES, DEFAULT_KICKER, DEFAULT_LADDER, MAX_DEDUCTIONS, MAX_TIERS, PRE_SALES_TYPES, REVENUE_TYPES, checkCycle, cycleIdFromName } from '../shared/cycleRules';
+import { BONUS_KEYS, BONUS_LABELS, DEFAULT_KICKER, MAX_CLASSES, classNameAt, DEFAULT_LADDER, MAX_DEDUCTIONS, MAX_TIERS, PRE_SALES_TYPES, REVENUE_TYPES, checkCycle, cycleIdFromName } from '../shared/cycleRules';
 import { RosterApiError, rosterApi } from '../utils/rosterApi';
 
 type StoredCycle = Cycle & { id: string; active: boolean; updatedAt?: string; updatedBy?: string };
@@ -211,6 +211,25 @@ function TypeSwitches({ types, disabled, onChange }: { types: { key: string; lab
   );
 }
 
+/**
+ * A plan with a new list of classes. Each entry says which old class it came from (null for a new one), so its
+ * bonus amounts move with it; classes are then renamed by position (NQ, A, B, C...).
+ */
+function withClasses(plan: any, entries: { cls: any; from: string | null }[]): any {
+  const classes = entries.map((en, i) => ({ ...en.cls, name: classNameAt(i) }));
+  const bonuses = structuredClone(plan.bonuses);
+  for (const k of BONUS_KEYS) {
+    const old = plan.bonuses[k].amounts || {};
+    const amounts: Record<string, any> = {};
+    entries.forEach((en, i) => {
+      const src = en.from && old[en.from] ? old[en.from] : old[classNameAt(i - 1)] || ['', ''];
+      amounts[classNameAt(i)] = [...src];
+    });
+    bonuses[k] = { ...bonuses[k], amounts };
+  }
+  return { ...plan, classes, bonuses };
+}
+
 /** Achievement Ladder settings of a revenue plan. Rates are typed in percent. */
 function LadderEditor({ plan, set }: { plan: any; set: (path: (string | number)[], v: any) => void }) {
   const lad = plan.ladder;
@@ -325,6 +344,17 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
     set([], { ...plan, classMode: mode, classes });
   };
 
+  /** A new top class, starting from the current top one (its limit is left empty to fill in). */
+  const addClass = () => {
+    const top = plan.classes[plan.classes.length - 1];
+    const fresh = slab ? { abovePct: 0, rate: top.rate, minSales: '' } : { abovePct: '', rate: top.rate };
+    set([], withClasses(plan, [...plan.classes.map((c: any) => ({ cls: c, from: c.name })), { cls: fresh, from: top.name }]));
+  };
+  const removeClass = (i: number) => {
+    if (!confirm(`Remove class ${plan.classes[i].name}? The classes above it are renamed and keep their own settings.`)) return;
+    set([], withClasses(plan, plan.classes.filter((_: any, j: number) => j !== i).map((c: any) => ({ cls: c, from: c.name }))));
+  };
+
   return (
     <div className="space-y-5">
       <TypeSwitches types={REVENUE_TYPES} disabled={plan.disabled} onChange={(d) => set(['disabled'], d)} />
@@ -367,6 +397,7 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
               <th className={thCls}>{slab ? 'Sales from (₹, at least)' : 'Sales more than (% of target)'}</th>
               <th className={thCls}>Rate (% of sales)</th>
               {slab && <th className={thCls}>Pays at least</th>}
+              <th className={thCls}></th>
             </tr>
           </thead>
           <tbody>
@@ -402,11 +433,26 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
                       )}
                     </>
                   )}
+                  <td className={tdCls}>
+                    {c.name !== 'NQ' && plan.classes.length > 2 && (
+                      <button type="button" aria-label={`Remove class ${c.name}`} className="text-slate-400 hover:text-rose-600" onClick={() => removeClass(i)}>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
+        {plan.classes.length - 1 < MAX_CLASSES && (
+          <button type="button" className={`${btnCls} mt-1 inline-flex items-center gap-1`} onClick={addClass}>
+            <Plus className="w-3 h-3" /> Add class {classNameAt(plan.classes.length)}
+          </button>
+        )}
+        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+          Classes are named by position: removing one renames those above it, and their bonus amounts move with them.
+        </p>
         {slab && (
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
             Sales of exactly the "from" amount are in that slab. The rate is paid on all sales, not only the part above the slab.
@@ -441,7 +487,7 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
                     </tr>
                   </thead>
                   <tbody>
-                    {CLASS_NAMES.map((cn) => (
+                    {plan.classes.map((k: any) => k.name).map((cn: string) => (
                       <tr key={cn}>
                         <td className={`${tdCls} text-xs font-bold`}>{cn}</td>
                         <td className={tdCls}>

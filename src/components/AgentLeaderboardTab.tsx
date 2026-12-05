@@ -945,7 +945,7 @@ export function AgentLeaderboardTab({
                       <td className="py-3.5 px-3 text-center whitespace-nowrap font-mono">
                         <span
                           className={`inline-block px-2 py-0.5 rounded text-[11px] font-bold ${
-                            row.className === 'D'
+                            row.className !== 'NQ' && row.className >= 'D'
                               ? 'bg-amber-100 dark:bg-amber-500/15 text-amber-900 dark:text-amber-400 border border-amber-300 dark:border-amber-500/30'
                               : row.className === 'C'
                               ? 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/30'

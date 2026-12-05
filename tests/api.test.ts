@@ -1311,6 +1311,17 @@ export async function runApiTests() {
     r = await call('POST', '/api/admin/cycles/activate', { token: tok(L.admin), body: { id: CYCLE } });
     check('switching back works, and a cycle without its own sheet accepts any sheet again', r.status === 200 && (await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', partial: true } })).status !== 409);
 
+    // Any number of classes (1 to 8 after NQ), named by position; bonus amounts needed for each
+    const twoClass = structuredClone(diwaliCycle.plans);
+    twoClass.HO.classes = [twoClass.HO.classes[0], twoClass.HO.classes[1], twoClass.HO.classes[2]];
+    const tooMany = structuredClone(diwaliCycle.plans);
+    tooMany.STORE.classes = [tooMany.STORE.classes[0], ...Array.from({ length: 9 }, (_, i) => ({ name: 'X', abovePct: 90 + i * 10, rate: 0.001 }))];
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'class-test', create: true, cycle: dec({ name: 'Class test', startDate: '2027-05-01', endDate: '2027-05-31', plans: tooMany }) } });
+    check('classes: more than 8 are refused, and a class without bonus amounts is named in the error', r.status === 400 && /Store plan: at most 8 classes/.test(r.json.error) && /class E: High amount/.test(r.json.error), r.text);
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'class-test', create: true, cycle: dec({ name: 'Class test', startDate: '2027-05-01', endDate: '2027-05-31', plans: twoClass }) } });
+    const classStored = (await adminDb.collection('cycles').doc('class-test').get()).data();
+    check('classes: a plan with only A and B is saved as NQ, A, B', r.status === 200 && classStored.plans.HO.classes.map((c: any) => c.name).join() === 'NQ,A,B', r.text.slice(0, 300));
+
     // Separate structures for one location
     const locPlans = structuredClone(diwaliCycle.plans);
     const andheriStore = structuredClone(diwaliCycle.plans.STORE);

@@ -3705,7 +3705,9 @@ async function buildReadiness() {
 }
 
 // src/shared/cycleRules.ts
-var CLASS_NAMES = ["NQ", "A", "B", "C", "D"];
+var CLASS_LETTERS = "ABCDEFGH";
+var MAX_CLASSES = CLASS_LETTERS.length;
+var classNameAt = (i) => i === 0 ? "NQ" : CLASS_LETTERS[i - 1];
 var BONUS_LABELS = {
   quality: "Quality score",
   connects: "Unique connects a day",
@@ -3799,13 +3801,13 @@ function checkTiers(raw, label, unit, e) {
   });
   return out;
 }
-function checkBonus(raw, label, isQuality, e) {
+function checkBonus(raw, label, isQuality, e, classNames) {
   const max = isQuality ? 100 : 1e5;
   const high = e.dec(raw?.high, `${label}: High threshold`, 0, max);
   const mid = e.dec(raw?.mid, `${label}: Mid threshold`, 0, max);
   if (Number.isFinite(high) && Number.isFinite(mid) && mid > high) e.add(`${label}: the Mid threshold cannot be above the High threshold.`);
   const amounts = {};
-  for (const c of CLASS_NAMES) {
+  for (const c of classNames) {
     const pair = raw?.amounts?.[c];
     const h = e.int(Array.isArray(pair) ? pair[0] : void 0, `${label}, class ${c}: High amount`, 0, 1e7);
     const m = e.int(Array.isArray(pair) ? pair[1] : void 0, `${label}, class ${c}: Mid amount`, 0, 1e7);
@@ -3861,12 +3863,11 @@ function checkRevenuePlan(raw, label, e) {
   const classMode = raw?.classMode === "slab" ? "slab" : "achievement";
   const slab = classMode === "slab";
   const rawClasses = Array.isArray(raw?.classes) ? raw.classes : [];
-  const classes = CLASS_NAMES.map((name) => {
-    const c = rawClasses.find((x) => x?.name === name);
-    if (!c) {
-      e.add(`${label}: class ${name} is missing.`);
-      return { name, abovePct: NaN, rate: NaN };
-    }
+  const ordered = rawClasses[0]?.name === "NQ" ? rawClasses : [{ name: "NQ" }, ...rawClasses];
+  if (ordered.length < 2) e.add(`${label}: add at least one class.`);
+  if (ordered.length > MAX_CLASSES + 1) e.add(`${label}: at most ${MAX_CLASSES} classes.`);
+  const classes = ordered.slice(0, MAX_CLASSES + 1).map((c, i) => {
+    const name = classNameAt(i);
     if (name === "NQ") return slab ? { name, abovePct: 0, rate: 0, minSales: 0 } : { name, abovePct: 0, rate: 0 };
     const rate = e.dec(c.rate, `${label}, class ${name}: rate`, 0, 0.05);
     const cleanRate = Number.isFinite(rate) ? Math.round(rate * 1e6) / 1e6 : rate;
@@ -3886,9 +3887,9 @@ function checkRevenuePlan(raw, label, e) {
     }
   }
   const bonuses = {
-    quality: checkBonus(raw?.bonuses?.quality, `${label}, ${BONUS_LABELS.quality} bonus`, true, e),
-    connects: checkBonus(raw?.bonuses?.connects, `${label}, ${BONUS_LABELS.connects} bonus`, false, e),
-    talkMinutes: checkBonus(raw?.bonuses?.talkMinutes, `${label}, ${BONUS_LABELS.talkMinutes} bonus`, false, e)
+    quality: checkBonus(raw?.bonuses?.quality, `${label}, ${BONUS_LABELS.quality} bonus`, true, e, classes.map((c) => c.name)),
+    connects: checkBonus(raw?.bonuses?.connects, `${label}, ${BONUS_LABELS.connects} bonus`, false, e, classes.map((c) => c.name)),
+    talkMinutes: checkBonus(raw?.bonuses?.talkMinutes, `${label}, ${BONUS_LABELS.talkMinutes} bonus`, false, e, classes.map((c) => c.name))
   };
   const visitTiers = checkTiers(raw?.visitTiers, `${label}, store-visit rider`, "visits", e).map((t, i) => ({
     tier: i + 1,
