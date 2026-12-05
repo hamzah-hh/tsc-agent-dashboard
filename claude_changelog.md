@@ -191,7 +191,7 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 - The old `MainSheet` layout is no longer used; its code can eventually be removed.
 
 **How to work with the owner**
-- Commit UI changes without asking. **Pushing: the saved notes disagree.** An 18 Oct instruction says to push UI commits straight away; the later index line says push only when asked. Pushing deploys, so ask until the owner settles it. Data model, sync, config or infrastructure changes always need a check first.
+- Commit **and push** UI changes without asking (owner confirmed 5 Dec): type-check, commit, `git push origin main`, then report. Data model, sync, config or infrastructure changes always need a check before pushing.
 - Never print connection strings or keys. The owner sets Vercel variables.
 - Do not commit `.claude/`.
 - Git has no author identity on the owner's machine: use `git -c user.name=unknown -c user.email=unknown@localhost commit`, never edit git config.
