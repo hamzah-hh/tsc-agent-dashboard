@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { AgentRecord, Plan, PlanClass } from '../shared/types';
 import { classLimitText, isNotQualifiedClass, notQualifiedText } from '../shared/classes';
-import { isSlabPlan } from '../shared/plans';
+import { isOn, isSlabPlan } from '../shared/plans';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
 import { minSalesForClass } from '../shared/planning';
 import { soundFx } from '../utils/audio';
@@ -101,6 +101,7 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
           >
             All Slabs
           </button>
+          {isOn(plan, 'revenue') && (
           <button
             onClick={() => {
               soundFx.playTick();
@@ -114,6 +115,8 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
           >
             Revenue Slabs
           </button>
+          )}
+          {(isOn(plan, 'quality') || isOn(plan, 'connects') || isOn(plan, 'talkMinutes')) && (
           <button
             onClick={() => {
               soundFx.playTick();
@@ -127,6 +130,8 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
           >
             KPI Bonuses
           </button>
+          )}
+          {isOn(plan, 'visits') && (
           <button
             onClick={() => {
               soundFx.playTick();
@@ -140,11 +145,12 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
           >
             Store Visits Rider
           </button>
+          )}
         </div>
       </div>
 
       {/* 1. Revenue & Commission Slabs Table */}
-      {(activeTab === 'all' || activeTab === 'revenue') && (
+      {isOn(plan, 'revenue') && (activeTab === 'all' || activeTab === 'revenue') && (
         <div className="space-y-3 relative z-10">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -297,7 +303,7 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
       )}
 
       {/* 2. KPI Bonus Slabs Matrix */}
-      {(activeTab === 'all' || activeTab === 'bonuses') && (
+      {(isOn(plan, 'quality') || isOn(plan, 'connects') || isOn(plan, 'talkMinutes')) && (activeTab === 'all' || activeTab === 'bonuses') && (
         <div className="space-y-3 pt-2 relative z-10">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -313,6 +319,7 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {/* Card 1: Quality Score Bonus */}
+            {isOn(plan, 'quality') && (
             <div className="bg-slate-50/80 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4.5 flex flex-col justify-between shadow-xs">
               <div>
                 <div className="flex items-center justify-between mb-3">
@@ -358,8 +365,10 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
                 <span>{agentRecord.quality?.audits || 0} Audits</span>
               </div>
             </div>
+            )}
 
             {/* Card 2: Unique Connects Bonus */}
+            {isOn(plan, 'connects') && (
             <div className="bg-slate-50/80 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4.5 flex flex-col justify-between shadow-xs">
               <div>
                 <div className="flex items-center justify-between mb-3">
@@ -405,8 +414,10 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
                 <span>{totals.connects} Total</span>
               </div>
             </div>
+            )}
 
             {/* Card 3: Talk Time Bonus */}
+            {isOn(plan, 'talkMinutes') && (
             <div className="bg-slate-50/80 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4.5 flex flex-col justify-between shadow-xs">
               <div>
                 <div className="flex items-center justify-between mb-3">
@@ -452,12 +463,13 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
                 <span>{Math.round(totals.talkSeconds / 60)} Total Min</span>
               </div>
             </div>
+            )}
           </div>
         </div>
       )}
 
       {/* 3. Store Visits Rider Slabs */}
-      {(activeTab === 'all' || activeTab === 'rider') && (
+      {isOn(plan, 'visits') && (activeTab === 'all' || activeTab === 'rider') && (
         <div className="space-y-3 pt-2 relative z-10">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">

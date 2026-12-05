@@ -33,9 +33,16 @@ export interface DeductionRule {
   value: number;
 }
 
+/** Incentive types of a revenue plan that can be switched off for a cycle. */
+export type RevenueIncentiveKey = 'revenue' | 'quality' | 'connects' | 'talkMinutes' | 'visits';
+/** Pre Sales: the two incentives, and the quality gate in front of them. */
+export type PreSalesIncentiveKey = 'calls' | 'talkSeconds' | 'qualityGate';
+
 export interface Plan {
   target: number;
   classMode?: ClassMode;
+  /** Incentive types switched off for this cycle (pay ₹0 and are hidden from agents). Missing = all on. */
+  disabled?: RevenueIncentiveKey[];
   classes: PlanClass[];
   bonuses: {
     quality: BonusBandConfig;
@@ -60,6 +67,8 @@ export interface PreSalesTier {
  */
 export interface PreSalesPlan {
   qualityGate: number;
+  /** Switched off for this cycle. 'qualityGate' off: both incentives pay whatever the Quality Score. Missing = all on. */
+  disabled?: PreSalesIncentiveKey[];
   calls: PreSalesTier[];
   talkSeconds: PreSalesTier[];
   // 'weighted' = total talk time / total calls (Inbound_Calls weights each day's average)

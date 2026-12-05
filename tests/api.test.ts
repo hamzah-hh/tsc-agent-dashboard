@@ -1302,6 +1302,18 @@ export async function runApiTests() {
     const slabStored = (await adminDb.collection('cycles').doc('slab-test').get()).data();
     check('slab mode: saved with its mode and slab starts; HO stays in achievement mode', r.status === 200 && slabStored.plans.STORE.classMode === 'slab' && slabStored.plans.STORE.classes[4].minSales === 8610000 && slabStored.plans.HO.classMode === 'achievement' && slabStored.plans.HO.classes[1].minSales === undefined, r.text.slice(0, 300));
 
+    // Incentive types switched off
+    const offPlans = structuredClone(diwaliCycle.plans);
+    offPlans.HO.disabled = ['revenue', 'quality', 'connects', 'talkMinutes', 'visits'];
+    offPlans.PRE_SALES.disabled = ['calls', 'talkSeconds'];
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'off-test', create: true, cycle: dec({ name: 'Off test', startDate: '2027-02-01', endDate: '2027-02-28', plans: offPlans }) } });
+    check('switches: a plan with every type off is refused, for HO and Pre Sales', r.status === 400 && /HO plan: at least one incentive type/.test(r.json.error) && /Pre Sales plan: at least one of the two/.test(r.json.error), r.text);
+    offPlans.HO.disabled = ['quality', 'bogus', 'visits'];
+    offPlans.PRE_SALES.disabled = ['qualityGate'];
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'off-test', create: true, cycle: dec({ name: 'Off test', startDate: '2027-02-01', endDate: '2027-02-28', plans: offPlans }) } });
+    const offStored = (await adminDb.collection('cycles').doc('off-test').get()).data();
+    check('switches: saved (unknown names dropped); plans with everything on store no list', r.status === 200 && offStored.plans.HO.disabled.join() === 'quality,visits' && offStored.plans.PRE_SALES.disabled.join() === 'qualityGate' && offStored.plans.STORE.disabled === undefined, r.text.slice(0, 300));
+
     r = await call('POST', '/api/admin/cycles/activate', { token: tok(L.manager), body: { id: 'december-2026' } });
     check('a manager cannot switch the cycle (403)', r.status === 403);
     r = await call('POST', '/api/admin/cycles/activate', { token: tok(L.admin), body: { id: 'nope-nope' } });

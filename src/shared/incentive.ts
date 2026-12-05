@@ -401,31 +401,28 @@ export function calculateFromMetrics(
     target > 0 ? Math.round((metrics.sales / target) * 10000) / 100 : 0;
 
   // 3. revenueIncentiveGross = roundHalfUp(sales * rate)
-  const revenueIncentiveGross = roundHalfUp(metrics.sales * activeClass.rate);
+  // A type switched off for the cycle (plan.disabled) pays 0; the class is still worked out (bonuses use it)
+  const on = (k: string) => !(plan.disabled || []).includes(k as any);
+  const revenueIncentiveGross = on('revenue') ? roundHalfUp(metrics.sales * activeClass.rate) : 0;
 
   // 4. Bonuses
-  const qualityBonus = evaluateBonusBand(
-    metrics.qualityScore,
-    plan.bonuses.quality,
-    activeClass.name
-  );
-  const connectsBonus = evaluateBonusBand(
-    metrics.avgConnects,
-    plan.bonuses.connects,
-    activeClass.name
-  );
-  const talkBonus = evaluateBonusBand(
-    metrics.avgTalkMinutes,
-    plan.bonuses.talkMinutes,
-    activeClass.name
-  );
+  const offBand = (value: number | null): BonusResult => ({ value, band: 'None', amount: 0 });
+  const qualityBonus = on('quality')
+    ? evaluateBonusBand(metrics.qualityScore, plan.bonuses.quality, activeClass.name)
+    : offBand(metrics.qualityScore);
+  const connectsBonus = on('connects')
+    ? evaluateBonusBand(metrics.avgConnects, plan.bonuses.connects, activeClass.name)
+    : offBand(metrics.avgConnects);
+  const talkBonus = on('talkMinutes')
+    ? evaluateBonusBand(metrics.avgTalkMinutes, plan.bonuses.talkMinutes, activeClass.name)
+    : offBand(metrics.avgTalkMinutes);
 
   // 5. Rider: highest tier with visitsAttributed >= min
   let riderTier = 0;
   let riderAmount = 0;
   // Sort visit tiers by tier / min ascending
   const sortedVisitTiers = [...plan.visitTiers].sort((a, b) => a.min - b.min);
-  for (const vt of sortedVisitTiers) {
+  for (const vt of on('visits') ? sortedVisitTiers : []) {
     if (metrics.visitsAttributed >= vt.min) {
       riderTier = vt.tier;
       riderAmount = vt.payout;
@@ -436,7 +433,8 @@ export function calculateFromMetrics(
   const deductions: MetricDeductionResult[] = [];
   let totalDeductionsAmount = 0;
 
-  if (plan.deductionRules && plan.deductionRules.length > 0) {
+  // Deductions come off the revenue incentive, so they go when it is switched off
+  if (on('revenue') && plan.deductionRules && plan.deductionRules.length > 0) {
     for (const rule of plan.deductionRules) {
       let metricVal: number | null = null;
       if (rule.metric === 'absentDays') {
@@ -567,9 +565,12 @@ export function pickPreSalesTier(
  * Reuses IncentiveResult: the revenue fields are 0, className is 'PS', details are in `preSales`.
  */
 export function calculatePreSales(metrics: PreSalesMetrics, plan: PreSalesPlan): IncentiveResult {
-  const eligible = metrics.qualityScore !== null && metrics.qualityScore >= plan.qualityGate;
-  const callsPick = pickPreSalesTier(plan.calls, metrics.avgCalls);
-  const talkPick = pickPreSalesTier(plan.talkSeconds, metrics.avgTalkSeconds);
+  // Switched off for the cycle (plan.disabled): the incentive pays 0; with the quality gate off, both always pay
+  const on = (k: string) => !(plan.disabled || []).includes(k as any);
+  const eligible = !on('qualityGate') || (metrics.qualityScore !== null && metrics.qualityScore >= plan.qualityGate);
+  const none = { tier: 0, payout: 0 };
+  const callsPick = on('calls') ? pickPreSalesTier(plan.calls, metrics.avgCalls) : none;
+  const talkPick = on('talkSeconds') ? pickPreSalesTier(plan.talkSeconds, metrics.avgTalkSeconds) : none;
   const callsAmount = eligible ? callsPick.payout : 0;
   const talkAmount = eligible ? talkPick.payout : 0;
 

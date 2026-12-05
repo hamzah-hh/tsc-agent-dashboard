@@ -1,4 +1,4 @@
-import { Cycle, Plan, PreSalesPlan } from './types';
+import { Cycle, Plan, PreSalesIncentiveKey, PreSalesPlan, RevenueIncentiveKey } from './types';
 
 export const standardClasses = [
   { name: 'NQ', abovePct: 0, rate: 0 },
@@ -90,6 +90,11 @@ export const defaultPreSalesPlan: PreSalesPlan = {
 /** The cycle's revenue plan for an Agent Type, or the built-in default. */
 export function getRevenuePlan(cycle: Cycle | null | undefined, type: 'HO' | 'STORE'): Plan {
   return withSlabPositions(cycle?.plans?.[type] ?? (type === 'HO' ? defaultHOPlan : defaultSTOREPlan));
+}
+
+/** True unless the plan switched this incentive type off for the cycle. */
+export function isOn(plan: { disabled?: string[] } | null | undefined, key: RevenueIncentiveKey | PreSalesIncentiveKey): boolean {
+  return !(plan?.disabled || []).includes(key);
 }
 
 export function isSlabPlan(plan: Plan | null | undefined): boolean {

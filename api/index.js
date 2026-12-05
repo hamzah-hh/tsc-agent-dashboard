@@ -1021,26 +1021,16 @@ function calculateFromMetrics(metrics, plan) {
     }
   }
   const achievementPct = target > 0 ? Math.round(metrics.sales / target * 1e4) / 100 : 0;
-  const revenueIncentiveGross = roundHalfUp(metrics.sales * activeClass.rate);
-  const qualityBonus = evaluateBonusBand(
-    metrics.qualityScore,
-    plan.bonuses.quality,
-    activeClass.name
-  );
-  const connectsBonus = evaluateBonusBand(
-    metrics.avgConnects,
-    plan.bonuses.connects,
-    activeClass.name
-  );
-  const talkBonus = evaluateBonusBand(
-    metrics.avgTalkMinutes,
-    plan.bonuses.talkMinutes,
-    activeClass.name
-  );
+  const on = (k) => !(plan.disabled || []).includes(k);
+  const revenueIncentiveGross = on("revenue") ? roundHalfUp(metrics.sales * activeClass.rate) : 0;
+  const offBand = (value) => ({ value, band: "None", amount: 0 });
+  const qualityBonus = on("quality") ? evaluateBonusBand(metrics.qualityScore, plan.bonuses.quality, activeClass.name) : offBand(metrics.qualityScore);
+  const connectsBonus = on("connects") ? evaluateBonusBand(metrics.avgConnects, plan.bonuses.connects, activeClass.name) : offBand(metrics.avgConnects);
+  const talkBonus = on("talkMinutes") ? evaluateBonusBand(metrics.avgTalkMinutes, plan.bonuses.talkMinutes, activeClass.name) : offBand(metrics.avgTalkMinutes);
   let riderTier = 0;
   let riderAmount = 0;
   const sortedVisitTiers = [...plan.visitTiers].sort((a, b) => a.min - b.min);
-  for (const vt of sortedVisitTiers) {
+  for (const vt of on("visits") ? sortedVisitTiers : []) {
     if (metrics.visitsAttributed >= vt.min) {
       riderTier = vt.tier;
       riderAmount = vt.payout;
@@ -1048,7 +1038,7 @@ function calculateFromMetrics(metrics, plan) {
   }
   const deductions = [];
   let totalDeductionsAmount = 0;
-  if (plan.deductionRules && plan.deductionRules.length > 0) {
+  if (on("revenue") && plan.deductionRules && plan.deductionRules.length > 0) {
     for (const rule of plan.deductionRules) {
       let metricVal = null;
       if (rule.metric === "absentDays") {
@@ -1128,9 +1118,11 @@ function pickPreSalesTier(tiers, value) {
   return { tier, payout };
 }
 function calculatePreSales(metrics, plan) {
-  const eligible = metrics.qualityScore !== null && metrics.qualityScore >= plan.qualityGate;
-  const callsPick = pickPreSalesTier(plan.calls, metrics.avgCalls);
-  const talkPick = pickPreSalesTier(plan.talkSeconds, metrics.avgTalkSeconds);
+  const on = (k) => !(plan.disabled || []).includes(k);
+  const eligible = !on("qualityGate") || metrics.qualityScore !== null && metrics.qualityScore >= plan.qualityGate;
+  const none = { tier: 0, payout: 0 };
+  const callsPick = on("calls") ? pickPreSalesTier(plan.calls, metrics.avgCalls) : none;
+  const talkPick = on("talkSeconds") ? pickPreSalesTier(plan.talkSeconds, metrics.avgTalkSeconds) : none;
   const callsAmount = eligible ? callsPick.payout : 0;
   const talkAmount = eligible ? talkPick.payout : 0;
   return {
@@ -1249,6 +1241,9 @@ var defaultPreSalesPlan = {
 };
 function getRevenuePlan(cycle, type) {
   return withSlabPositions(cycle?.plans?.[type] ?? (type === "HO" ? defaultHOPlan : defaultSTOREPlan));
+}
+function isOn(plan, key) {
+  return !(plan?.disabled || []).includes(key);
 }
 function withSlabPositions(plan) {
   if (plan.classMode !== "slab") return plan;
@@ -1571,6 +1566,16 @@ function calculateProjection(currentVal, activeDays, remainingWorkingDays) {
 }
 
 // src/shared/suggestions.ts
+function suggestionType(id) {
+  if (id === "warning-quality-gate") return "qualityGate";
+  if (/connects|avgConnects/.test(id)) return "connects";
+  if (id === "fastestBonus-talk") return "talkSeconds";
+  if (/talk|avgTalkMinutes/.test(id)) return "talkMinutes";
+  if (id === "warning-quality") return "quality";
+  if (id.startsWith("storeVisits-")) return "visits";
+  if (/calls/.test(id)) return "calls";
+  return "revenue";
+}
 function buildSuggestions(agentRecord, plan, cycle) {
   if (!agentRecord || !agentRecord.totals || agentRecord.totals.activeDays <= 0) {
     return [];
@@ -1701,6 +1706,9 @@ function buildSuggestions(agentRecord, plan, cycle) {
       }
     }
   }
+  const openCandidates = bonusCandidates.filter((c) => isOn(plan, c.metricKey === "avgConnects" ? "connects" : "talkMinutes"));
+  bonusCandidates.length = 0;
+  bonusCandidates.push(...openCandidates);
   if (bonusCandidates.length > 0) {
     bonusCandidates.sort((a, b) => a.pctOfCurrent - b.pctOfCurrent);
     const best = bonusCandidates[0];
@@ -1880,8 +1888,9 @@ function buildSuggestions(agentRecord, plan, cycle) {
       difficult: false
     });
   }
-  const warnings = suggestions.filter((s) => s.type === "warning");
-  const others = suggestions.filter((s) => s.type !== "warning");
+  const shown = suggestions.filter((s) => isOn(plan, suggestionType(s.id)));
+  const warnings = shown.filter((s) => s.type === "warning");
+  const others = shown.filter((s) => s.type !== "warning");
   others.sort((a, b) => b.gainRupees - a.gainRupees || b.priority - a.priority);
   const topSuggestions = [...warnings, ...others].slice(0, 5);
   return [headlineSuggestion, ...topSuggestions];
@@ -2024,8 +2033,9 @@ function buildPreSalesSuggestions(agentRecord, plan, cycle) {
       });
     }
   }
-  const warnings = suggestions.filter((s) => s.type === "warning");
-  const others = suggestions.filter((s) => s.type !== "warning");
+  const shown = suggestions.filter((s) => isOn(plan, suggestionType(s.id)));
+  const warnings = shown.filter((s) => s.type === "warning");
+  const others = shown.filter((s) => s.type !== "warning");
   others.sort((a, b) => b.gainRupees - a.gainRupees || b.priority - a.priority);
   return [headlineSuggestion, ...[...warnings, ...others].slice(0, 5)];
 }
@@ -4615,6 +4625,22 @@ var BONUS_LABELS = {
   connects: "Unique connects a day",
   talkMinutes: "Talk minutes a day"
 };
+var REVENUE_TYPES = [
+  { key: "revenue", label: "Revenue incentive (class rate)" },
+  { key: "quality", label: "Quality bonus" },
+  { key: "connects", label: "Connects bonus" },
+  { key: "talkMinutes", label: "Talk time bonus" },
+  { key: "visits", label: "Store-visit rider" }
+];
+var PRE_SALES_TYPES = [
+  { key: "calls", label: "Calls incentive" },
+  { key: "talkSeconds", label: "Talk time incentive" },
+  { key: "qualityGate", label: "Quality gate (off: pays whatever the Quality Score)" }
+];
+function checkDisabled(raw, all) {
+  const list = Array.isArray(raw) ? raw : [];
+  return all.map((t) => t.key).filter((k) => list.includes(k));
+}
 var MAX_TIERS = 6;
 var MAX_DEDUCTIONS = 10;
 var CYCLE_ID_RE = /^[a-z0-9][a-z0-9-]{2,39}$/;
@@ -4751,7 +4777,17 @@ function checkRevenuePlan(raw, label, e) {
     min: t.min,
     payout: t.payout
   }));
-  return { target, classMode, classes, bonuses, visitTiers, deductionRules: checkDeductions(raw?.deductionRules, label, e) };
+  const disabled = checkDisabled(raw?.disabled, REVENUE_TYPES);
+  if (disabled.length === REVENUE_TYPES.length) e.add(`${label}: at least one incentive type must stay on.`);
+  return {
+    target,
+    classMode,
+    ...disabled.length ? { disabled } : {},
+    classes,
+    bonuses,
+    visitTiers,
+    deductionRules: checkDeductions(raw?.deductionRules, label, e)
+  };
 }
 function checkPreSalesPlan(raw, e) {
   const label = "Pre Sales plan";
@@ -4759,7 +4795,9 @@ function checkPreSalesPlan(raw, e) {
   const calls = checkTiers(raw?.calls, `${label}, calls a day`, "calls", e);
   const talkSeconds = checkTiers(raw?.talkSeconds, `${label}, talk seconds a call`, "seconds", e);
   const talkMethod = raw?.talkMethod === "simple" ? "simple" : "weighted";
-  return { qualityGate, calls, talkSeconds, talkMethod };
+  const disabled = checkDisabled(raw?.disabled, PRE_SALES_TYPES);
+  if (disabled.includes("calls") && disabled.includes("talkSeconds")) e.add(`${label}: at least one of the two incentives must stay on.`);
+  return { qualityGate, ...disabled.length ? { disabled } : {}, calls, talkSeconds, talkMethod };
 }
 function checkCycle(id, raw) {
   const e = new Errors();

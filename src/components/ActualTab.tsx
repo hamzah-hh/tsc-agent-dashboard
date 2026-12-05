@@ -43,6 +43,7 @@ import { AnimatedCounter } from './AnimatedCounter';
 import { TierSlabSection } from './TierSlabSection';
 import { fireGoldenCelebration, fireMilestoneBurst } from '../utils/confetti';
 import { soundFx } from '../utils/audio';
+import { isOn } from '../shared/plans';
 
 interface ActualTabProps {
   agentRecord: AgentRecord | null;
@@ -279,6 +280,7 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
           </div>
 
           <div className="mt-5 border-t border-white/10 pt-4 space-y-2 text-xs">
+            {isOn(plan, 'revenue') && (
             <div className="flex items-center justify-between text-slate-300">
               <span className="inline-flex items-center gap-1.5 font-medium">
                 <span className={`w-2 h-2 rounded-full ${result.revenueIncentiveNet > 0 ? 'bg-amber-400 ' : 'bg-slate-700'}`} />
@@ -288,6 +290,8 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
                 {formatCurrencyINR(result.revenueIncentiveNet)}
               </span>
             </div>
+            )}
+            {isOn(plan, 'quality') && (
             <div className="flex items-center justify-between text-slate-300">
               <span className="inline-flex items-center gap-1.5 font-medium">
                 <span className={`w-2 h-2 rounded-full ${result.quality.amount > 0 ? 'bg-amber-400 ' : 'bg-slate-700'}`} />
@@ -297,6 +301,8 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
                 {formatCurrencyINR(result.quality.amount)}
               </span>
             </div>
+            )}
+            {isOn(plan, 'connects') && (
             <div className="flex items-center justify-between text-slate-300">
               <span className="inline-flex items-center gap-1.5 font-medium">
                 <span className={`w-2 h-2 rounded-full ${result.connects.amount > 0 ? 'bg-amber-400 ' : 'bg-slate-700'}`} />
@@ -306,6 +312,8 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
                 {formatCurrencyINR(result.connects.amount)}
               </span>
             </div>
+            )}
+            {isOn(plan, 'talkMinutes') && (
             <div className="flex items-center justify-between text-slate-300">
               <span className="inline-flex items-center gap-1.5 font-medium">
                 <span className={`w-2 h-2 rounded-full ${result.talk.amount > 0 ? 'bg-amber-400 ' : 'bg-slate-700'}`} />
@@ -315,6 +323,8 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
                 {formatCurrencyINR(result.talk.amount)}
               </span>
             </div>
+            )}
+            {isOn(plan, 'visits') && (
             <div className="flex items-center justify-between text-slate-300">
               <span className="inline-flex items-center gap-1.5 font-medium">
                 <span className={`w-2 h-2 rounded-full ${result.rider.amount > 0 ? 'bg-amber-400 ' : 'bg-slate-700'}`} />
@@ -324,6 +334,7 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
                 {formatCurrencyINR(result.rider.amount)}
               </span>
             </div>
+            )}
             {result.deductions && result.deductions.length > 0 && (
               <div className="flex justify-between text-rose-400 pt-1.5 border-t border-white/10 font-mono">
                 <span>Deductions:</span>
@@ -678,6 +689,7 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
         {/* 4. Quality Score */}
         {(() => {
           const score = metrics.qualityScore !== null ? metrics.qualityScore : 0;
+          if (!isOn(plan, 'quality')) return null;
           const targetQuality = plan.bonuses.quality.high;
           const midQuality = plan.bonuses.quality.mid;
           const isTargetMet = score >= targetQuality;
@@ -763,6 +775,7 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
         {/* 5. Unique Connects */}
         {(() => {
           const connects = metrics.avgConnects;
+          if (!isOn(plan, 'connects')) return null;
           const targetConnects = plan.bonuses.connects.high;
           const midConnects = plan.bonuses.connects.mid;
           const maxConnects = Math.max(160, Math.round(targetConnects * 1.15));
@@ -851,6 +864,7 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
         {/* 6. Talk Time */}
         {(() => {
           const talk = metrics.avgTalkMinutes;
+          if (!isOn(plan, 'talkMinutes')) return null;
           const targetTalk = plan.bonuses.talkMinutes.high;
           const midTalk = plan.bonuses.talkMinutes.mid;
           const maxTalk = Math.max(200, Math.round(targetTalk * 1.15));
@@ -939,6 +953,7 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
         {/* 7. Store Visits Rider */}
         {(() => {
           const visits = totals.visitsAttributed;
+          if (!isOn(plan, 'visits')) return null;
           const targetVisits = plan.visitTiers[plan.visitTiers.length - 1]?.min || 420;
           const nextTier = plan.visitTiers.find((vt) => vt.min > visits);
           const maxVisits = Math.max(targetVisits * 1.15, 450);

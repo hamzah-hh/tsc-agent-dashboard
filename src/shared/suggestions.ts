@@ -1,4 +1,4 @@
-import { AgentRecord, Cycle, Plan, PreSalesPlan, Suggestion } from './types';
+import { AgentRecord, Cycle, Plan, PreSalesIncentiveKey, PreSalesPlan, RevenueIncentiveKey, Suggestion } from './types';
 import {
   calculateFromMetrics,
   calculatePreSales,
@@ -14,7 +14,7 @@ import {
   requiredPerDay,
   calculateProjection,
 } from './planning';
-import { getPreSalesPlan, getRevenuePlan } from './plans';
+import { getPreSalesPlan, getRevenuePlan, isOn } from './plans';
 
 /**
  * Pure function: buildSuggestions(agentRecord, plan, cycle) returns Suggestion[]
@@ -33,6 +33,18 @@ import { getPreSalesPlan, getRevenuePlan } from './plans';
  * Sort: warnings first, then by gainRupees descending.
  * Show max 5 items plus 1 headline.
  */
+/** The incentive type a suggestion is about (by its id), so switched-off types get no advice. */
+function suggestionType(id: string): RevenueIncentiveKey | PreSalesIncentiveKey {
+  if (id === 'warning-quality-gate') return 'qualityGate';
+  if (/connects|avgConnects/.test(id)) return 'connects';
+  if (id === 'fastestBonus-talk') return 'talkSeconds'; // Pre Sales (revenue agents use fastestBonus-avgTalkMinutes)
+  if (/talk|avgTalkMinutes/.test(id)) return 'talkMinutes';
+  if (id === 'warning-quality') return 'quality';
+  if (id.startsWith('storeVisits-')) return 'visits';
+  if (/calls/.test(id)) return 'calls';
+  return 'revenue';
+}
+
 export function buildSuggestions(
   agentRecord: AgentRecord | null | undefined,
   plan: Plan,
@@ -225,6 +237,10 @@ export function buildSuggestions(
     }
   }
 
+  // A bonus switched off for the cycle is never suggested
+  const openCandidates = bonusCandidates.filter((c) => isOn(plan, c.metricKey === 'avgConnects' ? 'connects' : 'talkMinutes'));
+  bonusCandidates.length = 0;
+  bonusCandidates.push(...openCandidates);
   if (bonusCandidates.length > 0) {
     // Pick smallest extraPerDay as % of current
     bonusCandidates.sort((a, b) => a.pctOfCurrent - b.pctOfCurrent);
@@ -466,9 +482,11 @@ export function buildSuggestions(
   }
 
   // --- SORT AND LIMIT ---
+  // Nothing about an incentive type that is switched off for the cycle
+  const shown = suggestions.filter((s) => isOn(plan, suggestionType(s.id)));
   // Warnings first, then by gainRupees descending
-  const warnings = suggestions.filter((s) => s.type === 'warning');
-  const others = suggestions.filter((s) => s.type !== 'warning');
+  const warnings = shown.filter((s) => s.type === 'warning');
+  const others = shown.filter((s) => s.type !== 'warning');
 
   others.sort((a, b) => b.gainRupees - a.gainRupees || b.priority - a.priority);
 
@@ -645,9 +663,10 @@ export function buildPreSalesSuggestions(
     }
   }
 
-  // --- Sort and limit: warnings first, then by rupee gain ---
-  const warnings = suggestions.filter((s) => s.type === 'warning');
-  const others = suggestions.filter((s) => s.type !== 'warning');
+  // --- Sort and limit: warnings first, then by rupee gain (nothing about a type switched off for the cycle) ---
+  const shown = suggestions.filter((s) => isOn(plan, suggestionType(s.id)));
+  const warnings = shown.filter((s) => s.type === 'warning');
+  const others = shown.filter((s) => s.type !== 'warning');
   others.sort((a, b) => b.gainRupees - a.gainRupees || b.priority - a.priority);
 
   return [headlineSuggestion, ...[...warnings, ...others].slice(0, 5)];

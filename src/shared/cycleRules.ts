@@ -1,4 +1,4 @@
-import type { BonusBandConfig, ClassMode, Cycle, DeductionRule, Plan, PlanClass, PreSalesPlan, PreSalesTier, VisitTier } from './types';
+import type { BonusBandConfig, ClassMode, Cycle, DeductionRule, Plan, PlanClass, PreSalesIncentiveKey, PreSalesPlan, PreSalesTier, RevenueIncentiveKey, VisitTier } from './types';
 
 /**
  * Checks an incentive cycle typed into the Admin screen and returns a clean copy, or the problems in plain English.
@@ -14,6 +14,25 @@ export const BONUS_LABELS: Record<(typeof BONUS_KEYS)[number], string> = {
   connects: 'Unique connects a day',
   talkMinutes: 'Talk minutes a day',
 };
+export const REVENUE_TYPES: { key: RevenueIncentiveKey; label: string }[] = [
+  { key: 'revenue', label: 'Revenue incentive (class rate)' },
+  { key: 'quality', label: 'Quality bonus' },
+  { key: 'connects', label: 'Connects bonus' },
+  { key: 'talkMinutes', label: 'Talk time bonus' },
+  { key: 'visits', label: 'Store-visit rider' },
+];
+export const PRE_SALES_TYPES: { key: PreSalesIncentiveKey; label: string }[] = [
+  { key: 'calls', label: 'Calls incentive' },
+  { key: 'talkSeconds', label: 'Talk time incentive' },
+  { key: 'qualityGate', label: 'Quality gate (off: pays whatever the Quality Score)' },
+];
+
+/** The switched-off types, keeping only known keys, in a fixed order. */
+function checkDisabled<K extends string>(raw: unknown, all: { key: K }[]): K[] {
+  const list = Array.isArray(raw) ? raw : [];
+  return all.map((t) => t.key).filter((k) => list.includes(k));
+}
+
 export const MAX_TIERS = 6;
 export const MAX_DEDUCTIONS = 10;
 
@@ -176,7 +195,17 @@ function checkRevenuePlan(raw: any, label: string, e: Errors): Plan {
     payout: t.payout,
   }));
 
-  return { target, classMode, classes, bonuses, visitTiers, deductionRules: checkDeductions(raw?.deductionRules, label, e) };
+  const disabled = checkDisabled(raw?.disabled, REVENUE_TYPES);
+  if (disabled.length === REVENUE_TYPES.length) e.add(`${label}: at least one incentive type must stay on.`);
+  return {
+    target,
+    classMode,
+    ...(disabled.length ? { disabled } : {}),
+    classes,
+    bonuses,
+    visitTiers,
+    deductionRules: checkDeductions(raw?.deductionRules, label, e),
+  };
 }
 
 function checkPreSalesPlan(raw: any, e: Errors): PreSalesPlan {
@@ -185,7 +214,9 @@ function checkPreSalesPlan(raw: any, e: Errors): PreSalesPlan {
   const calls = checkTiers<PreSalesTier>(raw?.calls, `${label}, calls a day`, 'calls', e);
   const talkSeconds = checkTiers<PreSalesTier>(raw?.talkSeconds, `${label}, talk seconds a call`, 'seconds', e);
   const talkMethod = raw?.talkMethod === 'simple' ? 'simple' : 'weighted';
-  return { qualityGate, calls, talkSeconds, talkMethod };
+  const disabled = checkDisabled(raw?.disabled, PRE_SALES_TYPES);
+  if (disabled.includes('calls') && disabled.includes('talkSeconds')) e.add(`${label}: at least one of the two incentives must stay on.`);
+  return { qualityGate, ...(disabled.length ? { disabled } : {}), calls, talkSeconds, talkMethod };
 }
 
 /** Checks a whole cycle. `id` is the stored id (lower case letters, digits and dashes). */

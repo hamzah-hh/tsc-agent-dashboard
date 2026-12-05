@@ -948,4 +948,45 @@ export const testCases: TestCaseDefinition[] = [
       return { passed: actual === expected, expected, actual };
     },
   },
+
+  // 34-36. Incentive types switched off for a cycle
+  {
+    id: 34,
+    description: 'Switched-off types pay 0: quality bonus and store-visit rider off; class and other bonuses unchanged',
+    run: () => {
+      const metrics = { sales: 9000001, avgConnects: 150, avgTalkMinutes: 185, qualityScore: 95, visitsAttributed: 230, absentDays: null };
+      const full = calculateFromMetrics(metrics, defaultHOPlan);
+      const off = calculateFromMetrics(metrics, { ...defaultHOPlan, disabled: ['quality', 'visits'] });
+      const actual = `${off.className} q=${off.quality.amount}/${off.quality.band} rider=${off.rider.amount} c=${off.connects.amount} t=${off.talk.amount} rev=${off.revenueIncentiveNet} total=${off.total} (full ${full.total})`;
+      const expected = `B q=0/None rider=0 c=${full.connects.amount} t=${full.talk.amount} rev=${full.revenueIncentiveNet} total=${full.total - full.quality.amount - full.rider.amount} (full ${full.total})`;
+      return { passed: actual === expected && full.quality.amount > 0 && full.rider.amount > 0, expected, actual };
+    },
+  },
+  {
+    id: 35,
+    description: 'Revenue incentive off: the class still counts for bonuses, the rate pays 0, deductions are skipped',
+    run: () => {
+      const metrics = { sales: 9000001, avgConnects: 150, avgTalkMinutes: 0, qualityScore: 50, visitsAttributed: 0, absentDays: null };
+      const plan: Plan = { ...defaultHOPlan, disabled: ['revenue'], deductionRules: [{ metric: 'qualityScore', op: '<', threshold: 60, type: 'fixed', value: 500 }] };
+      const r = calculateFromMetrics(metrics, plan);
+      const actual = `${r.className} gross=${r.revenueIncentiveGross} deductions=${r.deductions.length} connects=${r.connects.amount} total=${r.total}`;
+      const expected = `B gross=0 deductions=0 connects=${defaultHOPlan.bonuses.connects.amounts.B[0]} total=${defaultHOPlan.bonuses.connects.amounts.B[0]}`;
+      return { passed: actual === expected, expected, actual };
+    },
+  },
+  {
+    id: 36,
+    description: 'Pre Sales: quality gate off pays without a Quality Score; talk incentive off pays 0; tips skip switched-off types',
+    run: () => {
+      const plan = { ...defaultPreSalesPlan, disabled: ['qualityGate', 'talkSeconds'] as any };
+      const r = calculatePreSales({ avgCalls: 120, avgTalkSeconds: 300, qualityScore: null }, plan);
+      const hoOff = { ...defaultHOPlan, disabled: ['quality', 'connects', 'talkMinutes', 'visits'] as any };
+      const rec = hoRecordWithQuality(70);
+      const tips = buildSuggestions({ ...rec, result: calculateFromMetrics(metricsFromTotals(rec.totals, rec.quality, null), hoOff) }, hoOff, testCycle);
+      const bad = tips.filter((t) => /quality|connects|talk|storeVisits|avg/i.test(t.id));
+      const actual = `eligible=${r.preSales?.eligible} calls=${r.preSales?.calls.amount} talk=${r.preSales?.talk.amount} total=${r.total} offTips=${bad.map((t) => t.id).join(',') || 'none'}`;
+      const expected = 'eligible=true calls=1000 talk=0 total=1000 offTips=none';
+      return { passed: actual === expected, expected, actual };
+    },
+  },
 ];

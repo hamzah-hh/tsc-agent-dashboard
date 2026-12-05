@@ -27,7 +27,7 @@ import {
   requiredPerDay,
 } from '../shared/planning';
 import { classLimitText, classSteps, isNotQualifiedClass, lakhs, scaleMaxPct } from '../shared/classes';
-import { isSlabPlan } from '../shared/plans';
+import { isOn, isSlabPlan } from '../shared/plans';
 import { soundFx } from '../utils/audio';
 import { fireGoldenCelebration, fireMilestoneBurst } from '../utils/confetti';
 
@@ -471,6 +471,7 @@ export const TargetTab: React.FC<TargetTabProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           {/* KPI 1: Quality Target */}
+          {isOn(plan, 'quality') && (
           <div className="bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-4.5 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -494,8 +495,10 @@ export const TargetTab: React.FC<TargetTabProps> = ({
               <strong className="text-slate-900 dark:text-white">{result.quality.band} (+{formatCurrencyINR(result.quality.amount)})</strong>
             </div>
           </div>
+          )}
 
           {/* KPI 2: Connects Target */}
+          {isOn(plan, 'connects') && (
           <div className="bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-4.5 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -520,8 +523,10 @@ export const TargetTab: React.FC<TargetTabProps> = ({
               <strong className="text-slate-900 dark:text-white">{result.connects.band} (+{formatCurrencyINR(result.connects.amount)})</strong>
             </div>
           </div>
+          )}
 
           {/* KPI 3: Talk Time Target */}
+          {isOn(plan, 'talkMinutes') && (
           <div className="bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-4.5 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -546,8 +551,10 @@ export const TargetTab: React.FC<TargetTabProps> = ({
               <strong className="text-slate-900 dark:text-white">{result.talk.band} (+{formatCurrencyINR(result.talk.amount)})</strong>
             </div>
           </div>
+          )}
 
           {/* KPI 4: Store Visits Rider Target */}
+          {isOn(plan, 'visits') && (
           <div className="bg-slate-50/80 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-4.5 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -574,6 +581,7 @@ export const TargetTab: React.FC<TargetTabProps> = ({
               </strong>
             </div>
           </div>
+          )}
         </div>
       </div>
 

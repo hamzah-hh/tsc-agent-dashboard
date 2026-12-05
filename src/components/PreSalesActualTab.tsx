@@ -40,6 +40,7 @@ import {
   Unlock,
   Zap,
 } from 'lucide-react';
+import { isOn } from '../shared/plans';
 
 interface PreSalesActualTabProps {
   agentRecord: AgentRecord | null;
@@ -277,7 +278,7 @@ export function PreSalesActualTab({ agentRecord, plan, cycle, onNavigateToSimula
 
       {/* Total incentive + quality gate */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
-        <div className="md:col-span-5 bg-brand-900 dark:bg-raised text-white rounded-3xl p-6 sm:p-7 border border-amber-500/30 flex flex-col justify-between relative overflow-hidden">
+        <div className={`${isOn(plan, 'qualityGate') ? 'md:col-span-5' : 'md:col-span-12'} bg-brand-900 dark:bg-raised text-white rounded-3xl p-6 sm:p-7 border border-amber-500/30 flex flex-col justify-between relative overflow-hidden`}>
           <div className="absolute top-0 right-0 w-44 h-44 bg-amber-500/10 rounded-full blur-2xl pointer-events-none" />
           <div>
             <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
@@ -310,9 +311,9 @@ export function PreSalesActualTab({ agentRecord, plan, cycle, onNavigateToSimula
 
           <div className="mt-5 border-t border-white/10 pt-4 space-y-2 text-xs">
             {[
-              { label: `Calls per day (${ps.calls.tier > 0 ? `Tier ${ps.calls.tier}` : 'no tier'})`, line: ps.calls },
-              { label: `Talk time (${ps.talk.tier > 0 ? `Tier ${ps.talk.tier}` : 'no tier'})`, line: ps.talk },
-            ].map((row) => (
+              { key: 'calls' as const, label: `Calls per day (${ps.calls.tier > 0 ? `Tier ${ps.calls.tier}` : 'no tier'})`, line: ps.calls },
+              { key: 'talkSeconds' as const, label: `Talk time (${ps.talk.tier > 0 ? `Tier ${ps.talk.tier}` : 'no tier'})`, line: ps.talk },
+            ].filter((row) => isOn(plan, row.key)).map((row) => (
               <div key={row.label} className="flex items-center justify-between text-slate-300">
                 <span className="inline-flex items-center gap-1.5 font-medium">
                   <span
@@ -336,6 +337,7 @@ export function PreSalesActualTab({ agentRecord, plan, cycle, onNavigateToSimula
           </div>
         </div>
 
+        {isOn(plan, 'qualityGate') && (
         <div className="md:col-span-7 bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 sm:p-7 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
@@ -418,10 +420,12 @@ export function PreSalesActualTab({ agentRecord, plan, cycle, onNavigateToSimula
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* Calls per day + Talk time */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        {isOn(plan, 'calls') && (
         <TierCard
           title="Calls per day"
           icon={<PhoneIncoming className="w-3.5 h-3.5 text-indigo-500" />}
@@ -437,6 +441,8 @@ export function PreSalesActualTab({ agentRecord, plan, cycle, onNavigateToSimula
               : null
           }
         />
+        )}
+        {isOn(plan, 'talkSeconds') && (
         <TierCard
           title="Talk time"
           icon={<Clock className="w-3.5 h-3.5 text-amber-500" />}
@@ -456,6 +462,7 @@ export function PreSalesActualTab({ agentRecord, plan, cycle, onNavigateToSimula
               : null
           }
         />
+        )}
       </div>
 
       {/* Suggestions */}

@@ -4,7 +4,7 @@ import { Cycle } from '../shared/types';
 import { formatCurrencyINR } from '../shared/incentive';
 import { defaultHOPlan, defaultPreSalesPlan, defaultSTOREPlan } from '../shared/plans';
 import { lakhs } from '../shared/classes';
-import { BONUS_KEYS, BONUS_LABELS, CLASS_NAMES, MAX_DEDUCTIONS, MAX_TIERS, checkCycle, cycleIdFromName } from '../shared/cycleRules';
+import { BONUS_KEYS, BONUS_LABELS, CLASS_NAMES, MAX_DEDUCTIONS, MAX_TIERS, PRE_SALES_TYPES, REVENUE_TYPES, checkCycle, cycleIdFromName } from '../shared/cycleRules';
 import { RosterApiError, rosterApi } from '../utils/rosterApi';
 
 type StoredCycle = Cycle & { id: string; active: boolean; updatedAt?: string; updatedBy?: string };
@@ -132,6 +132,29 @@ function TierTable({ title, unit, tiers, onChange }: { title: string; unit: stri
   );
 }
 
+/** On/off switch for each incentive type of a plan. A type that is off pays ₹0 and is hidden from agents. */
+function TypeSwitches({ types, disabled, onChange }: { types: { key: string; label: string }[]; disabled: string[] | undefined; onChange: (d: string[]) => void }) {
+  const off = disabled || [];
+  return (
+    <div className="rounded-lg border border-slate-200 dark:border-line p-3 max-w-3xl">
+      <div className={labelCls}>Incentive types paid in this cycle</div>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
+        {types.map((t) => (
+          <label key={t.key} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-fg">
+            <input
+              type="checkbox"
+              checked={!off.includes(t.key)}
+              onChange={(e) => onChange(e.target.checked ? off.filter((k) => k !== t.key) : [...off, t.key])}
+            />
+            {t.label}
+          </label>
+        ))}
+      </div>
+      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">Switched off: pays ₹0 and is hidden from agents. Its settings below are kept for later.</p>
+    </div>
+  );
+}
+
 function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | number)[], v: any) => void }) {
   const target = Number(plan.target);
   const slab = plan.classMode === 'slab';
@@ -157,6 +180,8 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
 
   return (
     <div className="space-y-5">
+      <TypeSwitches types={REVENUE_TYPES} disabled={plan.disabled} onChange={(d) => set(['disabled'], d)} />
+
       <div className="max-w-xs">
         <label className={labelCls}>Sales target for the whole cycle (₹)</label>
         <NumBox label="Sales target" value={plan.target} step="1" onChange={(v) => set(['target'], v)} />
@@ -371,6 +396,8 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
 function PreSalesPlanEditor({ plan, set }: { plan: any; set: (path: (string | number)[], v: any) => void }) {
   return (
     <div className="space-y-5">
+      <TypeSwitches types={PRE_SALES_TYPES} disabled={plan.disabled} onChange={(d) => set(['disabled'], d)} />
+
       <div className="grid gap-3 sm:grid-cols-2 max-w-lg">
         <div>
           <label className={labelCls}>Quality gate (score at least)</label>

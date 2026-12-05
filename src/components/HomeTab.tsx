@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
-import { AgentRecord, Plan } from '../shared/types';
+import { AgentRecord, Plan, RevenueIncentiveKey } from '../shared/types';
+import { isOn } from '../shared/plans';
 import { PRODUCTIVITY_RULES, breakAverages, hms, lowConnects, lowTalk, overLimit, prodStats } from '../shared/teamOps';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
 import { useAgentBreaks } from '../utils/useAgentBreaks';
@@ -102,13 +103,17 @@ export function HomeTab({ agentRecord, plan, isPreSales, getIdToken }: HomeTabPr
           </div>
           {!isPreSales && result && (
             <div className="space-y-2 text-xs md:border-l md:border-white/10 md:pl-6">
-              {[
-                ['Base revenue incentive', result.revenueIncentiveNet],
-                [`Quality bonus (${result.quality.band})`, result.quality.amount],
-                [`Connects bonus (${result.connects.band})`, result.connects.amount],
-                [`Talk time bonus (${result.talk.band})`, result.talk.amount],
-                [`Store visits rider (Tier ${result.rider.tier})`, result.rider.amount],
-              ].map(([label, amount]) => (
+              {(
+                [
+                  ['revenue', 'Base revenue incentive', result.revenueIncentiveNet],
+                  ['quality', `Quality bonus (${result.quality.band})`, result.quality.amount],
+                  ['connects', `Connects bonus (${result.connects.band})`, result.connects.amount],
+                  ['talkMinutes', `Talk time bonus (${result.talk.band})`, result.talk.amount],
+                  ['visits', `Store visits rider (Tier ${result.rider.tier})`, result.rider.amount],
+                ] as [RevenueIncentiveKey, string, number][]
+              )
+                .filter(([key]) => isOn(plan, key))
+                .map(([, label, amount]) => (
                 <div key={label as string} className="flex items-center justify-between text-slate-300">
                   <span className="inline-flex items-center gap-1.5 font-medium">
                     <span className={`w-2 h-2 rounded-full ${(amount as number) > 0 ? 'bg-amber-400' : 'bg-slate-600'}`} />

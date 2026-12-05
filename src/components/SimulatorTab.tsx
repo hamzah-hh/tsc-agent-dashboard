@@ -7,7 +7,7 @@ import { Calculator, RotateCcw, TrendingUp, Award, Sparkles, Flame, CheckCircle,
 import { AnimatedCounter } from './AnimatedCounter';
 import { soundFx } from '../utils/audio';
 import { fireMilestoneBurst } from '../utils/confetti';
-import { isSlabPlan } from '../shared/plans';
+import { isOn, isSlabPlan } from '../shared/plans';
 
 interface SimulatorTabProps {
   plan: Plan;
@@ -164,6 +164,7 @@ export function SimulatorTab({
             </span>
           </button>
         ))}
+        {(isOn(plan, 'quality') || isOn(plan, 'connects') || isOn(plan, 'talkMinutes')) && (
         <button
           onClick={() => applyPreset('maxBonuses')}
           className="group relative px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-200/80 dark:border-emerald-800/60 whitespace-nowrap transition active:scale-95 shadow-xs flex items-center gap-1.5"
@@ -171,6 +172,7 @@ export function SimulatorTab({
           <span>✨</span>
           <span>Max High Bands</span>
         </button>
+        )}
         <button
           onClick={() => applyPreset('superJackpot')}
           className="group relative px-4 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-black whitespace-nowrap transition active:scale-95 flex items-center gap-1.5 overflow-hidden"
@@ -251,6 +253,7 @@ export function SimulatorTab({
           </div>
 
           {/* 2. Unique Connects */}
+          {isOn(plan, 'connects') && (
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-900 dark:text-slate-100">
@@ -288,8 +291,10 @@ export function SimulatorTab({
               High = {cCfg.high}+ &bull; Mid = {cCfg.mid} to {cCfg.high - 1} &bull; None &lt; {cCfg.mid}
             </p>
           </div>
+          )}
 
           {/* 3. Talk Time */}
+          {isOn(plan, 'talkMinutes') && (
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-900 dark:text-slate-100">
@@ -327,8 +332,10 @@ export function SimulatorTab({
               High = {tCfg.high}m+ &bull; Mid = {tCfg.mid}m to {tCfg.high - 1}m &bull; None &lt; {tCfg.mid}m
             </p>
           </div>
+          )}
 
           {/* 4. Quality Score */}
+          {isOn(plan, 'quality') && (
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-900 dark:text-slate-100">
@@ -366,8 +373,10 @@ export function SimulatorTab({
               High = {qCfg.high}%+ &bull; Mid = {qCfg.mid}% to {qCfg.high - 1}% &bull; None &lt; {qCfg.mid}% (rounded to a whole number)
             </p>
           </div>
+          )}
 
           {/* 5. Attributed Store Visits */}
+          {isOn(plan, 'visits') && (
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-900 dark:text-slate-100">
@@ -391,6 +400,7 @@ export function SimulatorTab({
               {plan.visitTiers.map((t) => `T${t.tier}: ≥${t.min} (${formatCurrencyINR(t.payout)})`).join(' • ')}
             </p>
           </div>
+          )}
         </div>
 
         {/* Right Side: Output Card */}
@@ -441,6 +451,7 @@ export function SimulatorTab({
             </h5>
 
             {/* Revenue Incentive */}
+            {isOn(plan, 'revenue') && (
             <div className="flex items-center justify-between py-1 border-b border-white/5">
               <div>
                 <span className="font-semibold text-slate-300">Revenue Incentive</span>
@@ -452,8 +463,10 @@ export function SimulatorTab({
                 <AnimatedCounter value={simResult.revenueIncentiveNet} />
               </span>
             </div>
+            )}
 
             {/* Quality Bonus */}
+            {isOn(plan, 'quality') && (
             <div className="flex items-center justify-between py-1 border-b border-white/5">
               <div className="flex items-center gap-1.5">
                 <span className="font-semibold text-slate-300">Quality Bonus</span>
@@ -468,8 +481,10 @@ export function SimulatorTab({
                 <AnimatedCounter value={simResult.quality.amount} />
               </span>
             </div>
+            )}
 
             {/* Connects Bonus */}
+            {isOn(plan, 'connects') && (
             <div className="flex items-center justify-between py-1 border-b border-white/5">
               <div className="flex items-center gap-1.5">
                 <span className="font-semibold text-slate-300">Unique Connects</span>
@@ -484,8 +499,10 @@ export function SimulatorTab({
                 <AnimatedCounter value={simResult.connects.amount} />
               </span>
             </div>
+            )}
 
             {/* Talk Time Bonus */}
+            {isOn(plan, 'talkMinutes') && (
             <div className="flex items-center justify-between py-1 border-b border-white/5">
               <div className="flex items-center gap-1.5">
                 <span className="font-semibold text-slate-300">Talk Time Bonus</span>
@@ -500,8 +517,10 @@ export function SimulatorTab({
                 <AnimatedCounter value={simResult.talk.amount} />
               </span>
             </div>
+            )}
 
             {/* Store Visit Rider */}
+            {isOn(plan, 'visits') && (
             <div className="flex items-center justify-between py-1">
               <div className="flex items-center gap-1.5">
                 <span className="font-semibold text-slate-300">Store Visit Rider</span>
@@ -513,6 +532,7 @@ export function SimulatorTab({
                 <AnimatedCounter value={simResult.rider.amount} />
               </span>
             </div>
+            )}
           </div>
         </div>
       </div>

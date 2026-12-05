@@ -5,6 +5,7 @@ import { calculatePreSales, formatCurrencyINR } from '../shared/incentive';
 import { AnimatedCounter } from './AnimatedCounter';
 import { soundFx } from '../utils/audio';
 import { Calculator, Lock, RotateCcw, Sparkles, TrendingUp, Unlock } from 'lucide-react';
+import { isOn } from '../shared/plans';
 
 interface PreSalesSimulatorTabProps {
   plan: PreSalesPlan;
@@ -98,6 +99,7 @@ export function PreSalesSimulatorTab({
           </div>
 
           {/* Calls per day */}
+          {isOn(plan, 'calls') && (
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-900 dark:text-slate-100">Average Inbound Calls per day</label>
@@ -129,8 +131,10 @@ export function PreSalesSimulatorTab({
             </div>
             <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{tierHint(plan.calls, 'calls')}</p>
           </div>
+          )}
 
           {/* Talk time */}
+          {isOn(plan, 'talkSeconds') && (
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-900 dark:text-slate-100">Average Talk Time (seconds)</label>
@@ -162,8 +166,10 @@ export function PreSalesSimulatorTab({
             </div>
             <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{tierHint(plan.talkSeconds, 'sec')}</p>
           </div>
+          )}
 
           {/* Quality */}
+          {isOn(plan, 'qualityGate') && (
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-bold text-slate-900 dark:text-slate-100">Average Quality Audit Score (%)</label>
@@ -197,6 +203,7 @@ export function PreSalesSimulatorTab({
               You need {plan.qualityGate}% or more to receive BOTH incentives. Below {plan.qualityGate}% both are ₹0.
             </p>
           </div>
+          )}
         </div>
 
         {/* Result */}
@@ -241,6 +248,7 @@ export function PreSalesSimulatorTab({
           <div className="relative z-10 border-t border-white/10 pt-4 space-y-2.5 text-xs">
             <h5 className="text-[11px] font-bold text-amber-400 uppercase tracking-widest font-mono">Simulated Breakdown</h5>
 
+            {isOn(plan, 'qualityGate') && (
             <div className="flex items-center justify-between py-1 border-b border-white/5">
               <div>
                 <span className="font-semibold text-slate-300">Quality gate</span>
@@ -252,7 +260,9 @@ export function PreSalesSimulatorTab({
                 {ps?.eligible ? 'Met' : 'Not met'}
               </span>
             </div>
+            )}
 
+            {isOn(plan, 'calls') && (
             <div className="flex items-center justify-between py-1 border-b border-white/5">
               <div>
                 <span className="font-semibold text-slate-300">Calls per day</span>
@@ -264,7 +274,9 @@ export function PreSalesSimulatorTab({
                 <AnimatedCounter value={ps?.calls.amount ?? 0} />
               </span>
             </div>
+            )}
 
+            {isOn(plan, 'talkSeconds') && (
             <div className="flex items-center justify-between py-1">
               <div>
                 <span className="font-semibold text-slate-300">Talk time</span>
@@ -276,6 +288,7 @@ export function PreSalesSimulatorTab({
                 <AnimatedCounter value={ps?.talk.amount ?? 0} />
               </span>
             </div>
+            )}
 
             {ps && !ps.eligible && ps.potentialTotal > 0 && (
               <p className="text-[11px] text-amber-300 pt-1">
