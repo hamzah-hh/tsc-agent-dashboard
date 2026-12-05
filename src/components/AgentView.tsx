@@ -331,6 +331,7 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
               initialAvgTalkMinutes={initialAvgTalkMinutes}
               initialQualityScore={initialQualityScore}
               initialVisits={initialVisits}
+              initialActiveDays={agentRecord?.totals?.activeDays ?? 0}
               actualTotalIncentive={actualTotalIncentive}
               presetSales={simPresetSales}
             />

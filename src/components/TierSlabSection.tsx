@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { AgentRecord, Plan, PlanClass } from '../shared/types';
 import { classLimitText, isNotQualifiedClass, notQualifiedText } from '../shared/classes';
-import { isOn, isSlabPlan } from '../shared/plans';
+import { isOn, isSlabPlan, ladderLabel } from '../shared/plans';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
 import { minSalesForClass } from '../shared/planning';
 import { soundFx } from '../utils/audio';
@@ -47,6 +47,8 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
   // Threshold text for each row: "Up to 90% (Not Qualified)" / ">90% Target", or in slab mode "Below ₹36.5L" / "₹36.5L+"
   const isNq = (c: PlanClass) => isNotQualifiedClass(plan, c);
   const slab = isSlabPlan(plan);
+  const ladderOn = Boolean(plan.ladder?.steps?.length) && isOn(plan, 'ladder');
+  const kickerOn = Boolean(plan.kicker) && isOn(plan, 'kicker');
   // Slab mode also shows the most a slab can pay (one rupee below the next slab), as on the slab sheets
   const maxIncentiveOf = (c: PlanClass): number | null => {
     const i = displayClasses.findIndex((x) => x.name === c.name);
@@ -548,6 +550,80 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* 4. Achievement Ladder and Behaviour Kicker (only when part of this cycle) */}
+      {activeTab === 'all' && ((ladderOn && plan.ladder) || (kickerOn && plan.kicker)) && (
+        <div className="space-y-3 pt-2 relative z-10">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-indigo-500" />
+            <h4 className="text-xs uppercase tracking-wider font-bold text-slate-900 dark:text-white">4. Extra incentives this cycle</h4>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {ladderOn && plan.ladder && (
+              <div className="bg-slate-50/80 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4.5">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-bold text-xs text-slate-900 dark:text-white">Achievement Ladder</span>
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                    {result.ladder ? `${ladderLabel(result.ladder)} (+${formatCurrencyINR(result.ladder.amount)})` : '-'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2">
+                  For revenue below 100% of your target ({formatCurrencyINR(plan.target)}).{' '}
+                  {plan.ladder.combine === 'replace'
+                    ? 'Below 100% it is paid instead of the class rate.'
+                    : plan.ladder.combine === 'onlyNQ'
+                    ? 'Paid only if you have not reached a class.'
+                    : 'Paid on top of your class incentive.'}
+                </p>
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      <th className="text-left py-1">Achievement</th>
+                      <th className="text-right py-1">Sales from</th>
+                      <th className="text-right py-1">Pays</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...plan.ladder.steps].sort((a, b) => a.minPct - b.minPct).map((st, i) => {
+                      const isCurrent = result.ladder?.step === i + 1;
+                      return (
+                        <tr key={st.minPct} className={isCurrent ? 'font-bold text-amber-700 dark:text-amber-300' : 'text-slate-700 dark:text-slate-300'}>
+                          <td className="py-1 font-mono">{st.minPct}%+</td>
+                          <td className="py-1 text-right font-mono">{formatCurrencyINR(Math.ceil((plan.target * st.minPct) / 100))}</td>
+                          <td className="py-1 text-right font-mono">
+                            {plan.ladder!.payType === 'rate' ? `${(st.value * 100).toFixed(2)}% of sales` : formatCurrencyINR(st.value)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {kickerOn && plan.kicker && (
+              <div className="bg-slate-50/80 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4.5">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-bold text-xs text-slate-900 dark:text-white">Behaviour Kicker</span>
+                  <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full ${result.kicker?.met ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}`}>
+                    {result.kicker?.met ? `Met (+${formatCurrencyINR(result.kicker.amount)})` : 'Not met yet'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2">Both are needed for {formatCurrencyINR(plan.kicker.amount)}.</p>
+                <div className="space-y-1.5 text-xs font-mono">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500 dark:text-slate-400">Active days</span>
+                    <span className="text-slate-900 dark:text-white">{totals.activeDays} of {plan.kicker.minActiveDays} needed</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500 dark:text-slate-400">Quality Score</span>
+                    <span className="text-slate-900 dark:text-white">{result.quality?.value ?? 'no audit'} of {plan.kicker.minQuality} needed</span>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

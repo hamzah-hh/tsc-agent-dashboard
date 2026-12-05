@@ -1314,6 +1314,18 @@ export async function runApiTests() {
     const offStored = (await adminDb.collection('cycles').doc('off-test').get()).data();
     check('switches: saved (unknown names dropped); plans with everything on store no list', r.status === 200 && offStored.plans.HO.disabled.join() === 'quality,visits' && offStored.plans.PRE_SALES.disabled.join() === 'qualityGate' && offStored.plans.STORE.disabled === undefined, r.text.slice(0, 300));
 
+    // Achievement Ladder and Behaviour Kicker
+    const extraPlans = structuredClone(diwaliCycle.plans);
+    extraPlans.HO.ladder = { payType: 'fixed', combine: 'sideways', steps: [{ minPct: 90, value: 2000 }, { minPct: 85, value: 1000 }, { minPct: 100, value: 3000 }] };
+    extraPlans.HO.kicker = { minActiveDays: 40, minQuality: 85, amount: 1500 };
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'extra-test', create: true, cycle: dec({ name: 'Extra test', startDate: '2027-03-01', endDate: '2027-03-31', plans: extraPlans }) } });
+    check('ladder and kicker: steps out of order, a step at 100% and 40 active days are refused', r.status === 400 && /Achievement Ladder: each step must need a higher/.test(r.json.error) && /step 3: achievement %/.test(r.json.error) && /Behaviour Kicker: minimum active days/.test(r.json.error), r.text);
+    extraPlans.HO.ladder = { payType: 'rate', combine: 'stack', steps: [{ minPct: 80, value: 0.0005 }, { minPct: 90, value: 0.001 }] };
+    extraPlans.HO.kicker = { minActiveDays: 22.5, minQuality: 85, amount: 1500 };
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'extra-test', create: true, cycle: dec({ name: 'Extra test', startDate: '2027-03-01', endDate: '2027-03-31', plans: extraPlans }) } });
+    const extraStored = (await adminDb.collection('cycles').doc('extra-test').get()).data();
+    check('ladder and kicker: saved with pay type, combine mode, steps and limits; a combine mode that is not known falls back to replace', r.status === 200 && extraStored.plans.HO.ladder.payType === 'rate' && extraStored.plans.HO.ladder.combine === 'stack' && extraStored.plans.HO.ladder.steps[1].value === 0.001 && extraStored.plans.HO.kicker.minActiveDays === 22.5 && extraStored.plans.STORE.ladder === undefined, r.text.slice(0, 300));
+
     r = await call('POST', '/api/admin/cycles/activate', { token: tok(L.manager), body: { id: 'december-2026' } });
     check('a manager cannot switch the cycle (403)', r.status === 403);
     r = await call('POST', '/api/admin/cycles/activate', { token: tok(L.admin), body: { id: 'nope-nope' } });

@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { AgentRecord, Plan, RevenueIncentiveKey } from '../shared/types';
-import { isOn } from '../shared/plans';
+import { isOn, ladderLabel } from '../shared/plans';
 import { PRODUCTIVITY_RULES, breakAverages, hms, lowConnects, lowTalk, overLimit, prodStats } from '../shared/teamOps';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
 import { useAgentBreaks } from '../utils/useAgentBreaks';
@@ -110,6 +110,8 @@ export function HomeTab({ agentRecord, plan, isPreSales, getIdToken }: HomeTabPr
                   ['connects', `Connects bonus (${result.connects.band})`, result.connects.amount],
                   ['talkMinutes', `Talk time bonus (${result.talk.band})`, result.talk.amount],
                   ['visits', `Store visits rider (Tier ${result.rider.tier})`, result.rider.amount],
+                  ...(result.ladder ? [['ladder', `Achievement ladder (${ladderLabel(result.ladder)})`, result.ladder.amount]] : []),
+                  ...(result.kicker ? [['kicker', `Behaviour kicker (${result.kicker.met ? 'met' : 'not met'})`, result.kicker.amount]] : []),
                 ] as [RevenueIncentiveKey, string, number][]
               )
                 .filter(([key]) => isOn(plan, key))

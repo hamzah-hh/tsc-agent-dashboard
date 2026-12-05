@@ -970,7 +970,8 @@ function metricsFromTotals(totals, quality, absentDays) {
     avgTalkMinutes,
     qualityScore,
     visitsAttributed: totals.visitsAttributed,
-    absentDays
+    absentDays,
+    activeDays: totals.activeDays
   };
 }
 function evaluateBonusBand(value, config, className) {
@@ -1022,7 +1023,28 @@ function calculateFromMetrics(metrics, plan) {
   }
   const achievementPct = target > 0 ? Math.round(metrics.sales / target * 1e4) / 100 : 0;
   const on = (k) => !(plan.disabled || []).includes(k);
-  const revenueIncentiveGross = on("revenue") ? roundHalfUp(metrics.sales * activeClass.rate) : 0;
+  const ladderCfg = on("ladder") && plan.ladder && plan.ladder.steps?.length ? plan.ladder : void 0;
+  const below100 = target > 0 && sales < target;
+  let ladder;
+  if (ladderCfg) {
+    const steps = [...ladderCfg.steps].sort((a, b) => a.minPct - b.minPct);
+    let stepIdx = -1;
+    if (below100) steps.forEach((st, i) => {
+      if (sales * 100 >= target * st.minPct) stepIdx = i;
+    });
+    const reached = stepIdx >= 0 ? steps[stepIdx] : null;
+    const allowed = ladderCfg.combine !== "onlyNQ" || activeClass.name === "NQ";
+    const amount = reached && allowed ? ladderCfg.payType === "rate" ? roundHalfUp(metrics.sales * reached.value) : Math.round(reached.value) : 0;
+    ladder = { step: stepIdx + 1, minPct: reached?.minPct ?? 0, amount, below100, replacedClass: ladderCfg.combine === "replace" && below100 };
+  }
+  const revenueIncentiveGross = on("revenue") && !ladder?.replacedClass ? roundHalfUp(metrics.sales * activeClass.rate) : 0;
+  const kickerCfg = on("kicker") ? plan.kicker : void 0;
+  let kicker;
+  if (kickerCfg) {
+    const activeDays = metrics.activeDays ?? 0;
+    const met = activeDays >= kickerCfg.minActiveDays && metrics.qualityScore !== null && metrics.qualityScore >= kickerCfg.minQuality;
+    kicker = { met, activeDays, amount: met ? Math.round(kickerCfg.amount) : 0 };
+  }
   const offBand = (value) => ({ value, band: "None", amount: 0 });
   const qualityBonus = on("quality") ? evaluateBonusBand(metrics.qualityScore, plan.bonuses.quality, activeClass.name) : offBand(metrics.qualityScore);
   const connectsBonus = on("connects") ? evaluateBonusBand(metrics.avgConnects, plan.bonuses.connects, activeClass.name) : offBand(metrics.avgConnects);
@@ -1060,7 +1082,7 @@ function calculateFromMetrics(metrics, plan) {
     }
   }
   const revenueIncentiveNet = Math.max(0, revenueIncentiveGross - totalDeductionsAmount);
-  const total = revenueIncentiveNet + qualityBonus.amount + connectsBonus.amount + talkBonus.amount + riderAmount;
+  const total = revenueIncentiveNet + qualityBonus.amount + connectsBonus.amount + talkBonus.amount + riderAmount + (ladder?.amount ?? 0) + (kicker?.amount ?? 0);
   return {
     achievementPct,
     className: activeClass.name,
@@ -1075,6 +1097,8 @@ function calculateFromMetrics(metrics, plan) {
       tier: riderTier,
       amount: riderAmount
     },
+    ...ladder ? { ladder } : {},
+    ...kicker ? { kicker } : {},
     total
   };
 }
@@ -4630,7 +4654,9 @@ var REVENUE_TYPES = [
   { key: "quality", label: "Quality bonus" },
   { key: "connects", label: "Connects bonus" },
   { key: "talkMinutes", label: "Talk time bonus" },
-  { key: "visits", label: "Store-visit rider" }
+  { key: "visits", label: "Store-visit rider" },
+  { key: "ladder", label: "Achievement Ladder (below 100%)" },
+  { key: "kicker", label: "Behaviour Kicker" }
 ];
 var PRE_SALES_TYPES = [
   { key: "calls", label: "Calls incentive" },
@@ -4738,6 +4764,35 @@ function checkDeductions(raw, label, e) {
     return { metric, op, threshold, type, value };
   });
 }
+function checkLadder(raw, label, e) {
+  if (!raw) return void 0;
+  const where = `${label}, Achievement Ladder`;
+  const payType = raw.payType === "rate" ? "rate" : "fixed";
+  const combine = raw.combine === "onlyNQ" || raw.combine === "stack" ? raw.combine : "replace";
+  const list = Array.isArray(raw.steps) ? raw.steps : [];
+  if (list.length === 0) e.add(`${where}: add at least one step.`);
+  if (list.length > MAX_TIERS) e.add(`${where}: at most ${MAX_TIERS} steps.`);
+  let prev = -Infinity;
+  const steps = list.slice(0, MAX_TIERS).map((st, i) => {
+    const minPct = e.dec(st?.minPct, `${where}, step ${i + 1}: achievement %`, 1, 99.99);
+    if (Number.isFinite(minPct)) {
+      if (minPct <= prev) e.add(`${where}: each step must need a higher achievement than the one before.`);
+      prev = minPct;
+    }
+    const value = payType === "rate" ? e.dec(st?.value, `${where}, step ${i + 1}: rate`, 0, 0.05) : e.int(st?.value, `${where}, step ${i + 1}: amount`, 0, 1e7);
+    return { minPct, value: payType === "rate" && Number.isFinite(value) ? Math.round(value * 1e6) / 1e6 : value };
+  });
+  return { payType, combine, steps };
+}
+function checkKicker(raw, label, e) {
+  if (!raw) return void 0;
+  const where = `${label}, Behaviour Kicker`;
+  return {
+    minActiveDays: e.dec(raw.minActiveDays, `${where}: minimum active days`, 0, 31),
+    minQuality: e.dec(raw.minQuality, `${where}: minimum Quality Score`, 0, 100),
+    amount: e.int(raw.amount, `${where}: amount`, 0, 1e7)
+  };
+}
 function checkRevenuePlan(raw, label, e) {
   const target = e.int(raw?.target, `${label}: cycle target`, 1, 1e11);
   const classMode = raw?.classMode === "slab" ? "slab" : "achievement";
@@ -4777,12 +4832,17 @@ function checkRevenuePlan(raw, label, e) {
     min: t.min,
     payout: t.payout
   }));
+  const ladder = checkLadder(raw?.ladder, label, e);
+  const kicker = checkKicker(raw?.kicker, label, e);
   const disabled = checkDisabled(raw?.disabled, REVENUE_TYPES);
-  if (disabled.length === REVENUE_TYPES.length) e.add(`${label}: at least one incentive type must stay on.`);
+  const paying = REVENUE_TYPES.filter((t) => !disabled.includes(t.key) && (t.key !== "ladder" || ladder) && (t.key !== "kicker" || kicker));
+  if (paying.length === 0) e.add(`${label}: at least one incentive type must stay on.`);
   return {
     target,
     classMode,
     ...disabled.length ? { disabled } : {},
+    ...ladder ? { ladder } : {},
+    ...kicker ? { kicker } : {},
     classes,
     bonuses,
     visitTiers,

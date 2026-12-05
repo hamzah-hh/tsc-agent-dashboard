@@ -43,7 +43,7 @@ import { AnimatedCounter } from './AnimatedCounter';
 import { TierSlabSection } from './TierSlabSection';
 import { fireGoldenCelebration, fireMilestoneBurst } from '../utils/confetti';
 import { soundFx } from '../utils/audio';
-import { isOn } from '../shared/plans';
+import { isOn, ladderLabel } from '../shared/plans';
 
 interface ActualTabProps {
   agentRecord: AgentRecord | null;
@@ -332,6 +332,28 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
               </span>
               <span className="font-mono font-bold text-white tabular-nums">
                 {formatCurrencyINR(result.rider.amount)}
+              </span>
+            </div>
+            )}
+            {result.ladder && isOn(plan, 'ladder') && (
+            <div className="flex items-center justify-between text-slate-300">
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                <span className={`w-2 h-2 rounded-full ${result.ladder.amount > 0 ? 'bg-amber-400 ' : 'bg-slate-700'}`} />
+                Achievement Ladder ({ladderLabel(result.ladder)}):
+              </span>
+              <span className="font-mono font-bold text-white tabular-nums">
+                {formatCurrencyINR(result.ladder.amount)}
+              </span>
+            </div>
+            )}
+            {result.kicker && isOn(plan, 'kicker') && (
+            <div className="flex items-center justify-between text-slate-300">
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                <span className={`w-2 h-2 rounded-full ${result.kicker.amount > 0 ? 'bg-amber-400 ' : 'bg-slate-700'}`} />
+                Behaviour Kicker ({result.kicker.met ? 'met' : 'not met'}):
+              </span>
+              <span className="font-mono font-bold text-white tabular-nums">
+                {formatCurrencyINR(result.kicker.amount)}
               </span>
             </div>
             )}

@@ -17,6 +17,8 @@ interface SimulatorTabProps {
   initialAvgTalkMinutes: number;
   initialQualityScore: number;
   initialVisits: number;
+  /** Worked days so far, for the Behaviour Kicker */
+  initialActiveDays?: number;
   actualTotalIncentive: number;
   presetSales?: number;
 }
@@ -29,6 +31,7 @@ export function SimulatorTab({
   initialAvgTalkMinutes,
   initialQualityScore,
   initialVisits,
+  initialActiveDays = 0,
   actualTotalIncentive,
   presetSales,
 }: SimulatorTabProps) {
@@ -38,6 +41,9 @@ export function SimulatorTab({
   const [avgTalkMinutes, setAvgTalkMinutes] = useState<number>(initialAvgTalkMinutes);
   const [qualityScore, setQualityScore] = useState<number>(initialQualityScore);
   const [visitsAttributed, setVisitsAttributed] = useState<number>(initialVisits);
+  const [activeDays, setActiveDays] = useState<number>(initialActiveDays);
+  const kickerOn = Boolean(plan.kicker) && isOn(plan, 'kicker');
+  const ladderOn = Boolean(plan.ladder?.steps?.length) && isOn(plan, 'ladder');
 
   const prevClassRef = useRef<string>('NQ');
 
@@ -54,6 +60,7 @@ export function SimulatorTab({
     setAvgTalkMinutes(initialAvgTalkMinutes);
     setQualityScore(initialQualityScore);
     setVisitsAttributed(initialVisits);
+    setActiveDays(initialActiveDays);
   };
 
   // Immediate recalculation. The real calculation rounds connects, talk minutes and the quality score to
@@ -65,6 +72,7 @@ export function SimulatorTab({
     qualityScore: qualityScore > 0 ? roundHalfUp(Math.min(100, Math.max(0, qualityScore))) : null,
     visitsAttributed: Math.max(0, visitsAttributed),
     absentDays: null,
+    activeDays: Math.max(0, activeDays),
   };
 
   const simResult = calculateFromMetrics(metrics, plan);
@@ -375,6 +383,36 @@ export function SimulatorTab({
           </div>
           )}
 
+          {/* 6. Active days (Behaviour Kicker) */}
+          {kickerOn && plan.kicker && (
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="sim-active-days" className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  Active Days in the Cycle
+                </label>
+                <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/60 px-2 py-0.5 rounded font-mono">
+                  {activeDays} days
+                </span>
+              </div>
+              <input
+                id="sim-active-days"
+                type="number"
+                min={0}
+                max={31}
+                step={0.5}
+                value={activeDays}
+                onChange={(e) => {
+                  soundFx.playTick();
+                  setActiveDays(Math.min(31, Math.max(0, Number(e.target.value) || 0)));
+                }}
+                className="w-full px-3 py-2 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 rounded-xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 font-mono"
+              />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                Behaviour Kicker: {plan.kicker.minActiveDays}+ active days and a Quality Score of {plan.kicker.minQuality}+ pay {formatCurrencyINR(plan.kicker.amount)}.
+              </p>
+            </div>
+          )}
+
           {/* 5. Attributed Store Visits */}
           {isOn(plan, 'visits') && (
           <div>
@@ -517,6 +555,36 @@ export function SimulatorTab({
                 <AnimatedCounter value={simResult.talk.amount} />
               </span>
             </div>
+            )}
+
+            {/* Achievement Ladder */}
+            {ladderOn && simResult.ladder && (
+              <div className="flex items-center justify-between py-1 border-b border-white/5">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-semibold text-slate-300">Achievement Ladder</span>
+                  <span className="text-[10px] px-1.5 py-0.2 rounded font-mono font-bold bg-white/10 dark:bg-panel/10 text-slate-300 border border-white/10">
+                    {!simResult.ladder.below100 ? '100%+' : simResult.ladder.step > 0 ? `${simResult.ladder.minPct}%+` : 'None'}
+                  </span>
+                </div>
+                <span className="font-bold text-white font-mono">
+                  <AnimatedCounter value={simResult.ladder.amount} />
+                </span>
+              </div>
+            )}
+
+            {/* Behaviour Kicker */}
+            {kickerOn && simResult.kicker && (
+              <div className="flex items-center justify-between py-1 border-b border-white/5">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-semibold text-slate-300">Behaviour Kicker</span>
+                  <span className="text-[10px] px-1.5 py-0.2 rounded font-mono font-bold bg-white/10 dark:bg-panel/10 text-slate-300 border border-white/10">
+                    {simResult.kicker.met ? 'Met' : 'Not met'}
+                  </span>
+                </div>
+                <span className="font-bold text-white font-mono">
+                  <AnimatedCounter value={simResult.kicker.amount} />
+                </span>
+              </div>
             )}
 
             {/* Store Visit Rider */}

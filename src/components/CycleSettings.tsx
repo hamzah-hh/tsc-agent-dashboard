@@ -4,7 +4,7 @@ import { Cycle } from '../shared/types';
 import { formatCurrencyINR } from '../shared/incentive';
 import { defaultHOPlan, defaultPreSalesPlan, defaultSTOREPlan } from '../shared/plans';
 import { lakhs } from '../shared/classes';
-import { BONUS_KEYS, BONUS_LABELS, CLASS_NAMES, MAX_DEDUCTIONS, MAX_TIERS, PRE_SALES_TYPES, REVENUE_TYPES, checkCycle, cycleIdFromName } from '../shared/cycleRules';
+import { BONUS_KEYS, BONUS_LABELS, CLASS_NAMES, DEFAULT_KICKER, DEFAULT_LADDER, MAX_DEDUCTIONS, MAX_TIERS, PRE_SALES_TYPES, REVENUE_TYPES, checkCycle, cycleIdFromName } from '../shared/cycleRules';
 import { RosterApiError, rosterApi } from '../utils/rosterApi';
 
 type StoredCycle = Cycle & { id: string; active: boolean; updatedAt?: string; updatedBy?: string };
@@ -58,6 +58,19 @@ function toDraft(c: Partial<Cycle>): any {
     d.plans[t].classes = d.plans[t].classes.map((k: any) => ({ ...k, rate: Math.round(Number(k.rate) * 100 * 1e4) / 1e4 }));
     d.plans[t].deductionRules = d.plans[t].deductionRules || [];
     d.plans[t].classMode = d.plans[t].classMode === 'slab' ? 'slab' : 'achievement';
+    // A plan without an Achievement Ladder or Behaviour Kicker gets placeholder settings, switched off
+    const off: string[] = d.plans[t].disabled || [];
+    if (!d.plans[t].ladder) {
+      d.plans[t].ladder = structuredClone(DEFAULT_LADDER);
+      if (!off.includes('ladder')) off.push('ladder');
+    } else if (d.plans[t].ladder.payType === 'rate') {
+      d.plans[t].ladder.steps = d.plans[t].ladder.steps.map((st: any) => ({ ...st, value: Math.round(Number(st.value) * 100 * 1e4) / 1e4 }));
+    }
+    if (!d.plans[t].kicker) {
+      d.plans[t].kicker = structuredClone(DEFAULT_KICKER);
+      if (!off.includes('kicker')) off.push('kicker');
+    }
+    d.plans[t].disabled = off;
   }
   return d;
 }
@@ -70,6 +83,11 @@ function fromDraft(d: any): any {
       const pct = typeof k.rate === 'string' && k.rate.trim() === '' ? NaN : Number(k.rate);
       return { ...k, rate: pct / 100 };
     });
+    // Ladder rates are typed in percent too
+    const lad = c.plans[t].ladder;
+    if (lad?.payType === 'rate') {
+      lad.steps = (lad.steps || []).map((st: any) => ({ ...st, value: typeof st.value === 'string' && st.value.trim() === '' ? NaN : Number(st.value) / 100 }));
+    }
   }
   return c;
 }
@@ -151,6 +169,97 @@ function TypeSwitches({ types, disabled, onChange }: { types: { key: string; lab
         ))}
       </div>
       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">Switched off: pays ₹0 and is hidden from agents. Its settings below are kept for later.</p>
+    </div>
+  );
+}
+
+/** Achievement Ladder settings of a revenue plan. Rates are typed in percent. */
+function LadderEditor({ plan, set }: { plan: any; set: (path: (string | number)[], v: any) => void }) {
+  const lad = plan.ladder;
+  const off = (plan.disabled || []).includes('ladder');
+  const rate = lad.payType === 'rate';
+  return (
+    <div className={`max-w-2xl rounded-lg border border-slate-200 dark:border-line p-3 ${off ? 'opacity-60' : ''}`}>
+      <div className={labelCls}>Achievement Ladder: agents below 100% of their revenue target</div>
+      {off && <p className="text-[11px] text-amber-700 dark:text-amber-400 mb-2">Switched off above: not paid in this cycle.</p>}
+      <div className="grid gap-3 sm:grid-cols-2 mb-3">
+        <div>
+          <div className="text-[10px] text-slate-500 mb-0.5">Each step pays</div>
+          <select aria-label="Ladder pay type" className={inputCls} value={lad.payType} onChange={(e) => set(['ladder', 'payType'], e.target.value)}>
+            <option value="fixed">A fixed amount (₹)</option>
+            <option value="rate">A rate on all sales (%)</option>
+          </select>
+        </div>
+        <div>
+          <div className="text-[10px] text-slate-500 mb-0.5">With the class incentive</div>
+          <select aria-label="Ladder and class" className={inputCls} value={lad.combine} onChange={(e) => set(['ladder', 'combine'], e.target.value)}>
+            <option value="replace">Replaces it below 100% (class rate pays nothing)</option>
+            <option value="onlyNQ">Paid only to agents with no class (NQ)</option>
+            <option value="stack">Paid on top of it</option>
+          </select>
+        </div>
+      </div>
+      <table className="w-full">
+        <thead>
+          <tr>
+            <th className={thCls}>Step</th>
+            <th className={thCls}>Achievement at least (% of target)</th>
+            <th className={thCls}>{rate ? 'Pays (% of all sales)' : 'Pays (₹)'}</th>
+            <th className={thCls}></th>
+          </tr>
+        </thead>
+        <tbody>
+          {lad.steps.map((st: any, i: number) => (
+            <tr key={i}>
+              <td className={`${tdCls} text-xs text-slate-500`}>{i + 1}</td>
+              <td className={tdCls}>
+                <NumBox label={`Ladder step ${i + 1} achievement`} value={st.minPct} onChange={(v) => set(['ladder', 'steps', i, 'minPct'], v)} />
+              </td>
+              <td className={tdCls}>
+                <NumBox label={`Ladder step ${i + 1} pays`} step={rate ? 'any' : '1'} value={st.value} onChange={(v) => set(['ladder', 'steps', i, 'value'], v)} />
+              </td>
+              <td className={tdCls}>
+                <button type="button" aria-label={`Remove ladder step ${i + 1}`} className="text-slate-400 hover:text-rose-600" onClick={() => set(['ladder', 'steps'], lad.steps.filter((_: any, j: number) => j !== i))}>
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {lad.steps.length < MAX_TIERS && (
+        <button type="button" className={`${btnCls} mt-1 inline-flex items-center gap-1`} onClick={() => set(['ladder', 'steps'], [...lad.steps, { minPct: '', value: '' }])}>
+          <Plus className="w-3 h-3" /> Add step
+        </button>
+      )}
+      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">The highest step reached pays. From 100% of target the ladder pays nothing and the class incentive applies.</p>
+    </div>
+  );
+}
+
+/** Behaviour Kicker settings of a revenue plan. */
+function KickerEditor({ plan, set }: { plan: any; set: (path: (string | number)[], v: any) => void }) {
+  const k = plan.kicker;
+  const off = (plan.disabled || []).includes('kicker');
+  return (
+    <div className={`max-w-2xl rounded-lg border border-slate-200 dark:border-line p-3 ${off ? 'opacity-60' : ''}`}>
+      <div className={labelCls}>Behaviour Kicker: paid when both limits are met</div>
+      {off && <p className="text-[11px] text-amber-700 dark:text-amber-400 mb-2">Switched off above: not paid in this cycle.</p>}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div>
+          <div className="text-[10px] text-slate-500 mb-0.5">Active days at least</div>
+          <NumBox label="Kicker minimum active days" value={k.minActiveDays} onChange={(v) => set(['kicker', 'minActiveDays'], v)} />
+        </div>
+        <div>
+          <div className="text-[10px] text-slate-500 mb-0.5">Quality Score at least</div>
+          <NumBox label="Kicker minimum quality" value={k.minQuality} onChange={(v) => set(['kicker', 'minQuality'], v)} />
+        </div>
+        <div>
+          <div className="text-[10px] text-slate-500 mb-0.5">Pays (₹)</div>
+          <NumBox label="Kicker amount" step="1" value={k.amount} onChange={(v) => set(['kicker', 'amount'], v)} />
+        </div>
+      </div>
+      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Active days are worked days in the cycle (a half day counts 0.5). No audit means the Quality Score is not met.</p>
     </div>
   );
 }
@@ -316,6 +425,9 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
       <div className="max-w-md">
         <TierTable title="Store-visit rider" unit="Visits" tiers={plan.visitTiers} onChange={(t) => set(['visitTiers'], t)} />
       </div>
+
+      <LadderEditor plan={plan} set={set} />
+      <KickerEditor plan={plan} set={set} />
 
       <div className="max-w-2xl">
         <div className={labelCls}>Deductions from the revenue incentive</div>

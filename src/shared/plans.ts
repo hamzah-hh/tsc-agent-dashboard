@@ -92,6 +92,12 @@ export function getRevenuePlan(cycle: Cycle | null | undefined, type: 'HO' | 'ST
   return withSlabPositions(cycle?.plans?.[type] ?? (type === 'HO' ? defaultHOPlan : defaultSTOREPlan));
 }
 
+/** Short status of an Achievement Ladder result: "80%+ step", "no step", "100%+: class pays". */
+export function ladderLabel(l: { step: number; minPct: number; below100: boolean }): string {
+  if (!l.below100) return '100%+: class pays';
+  return l.step > 0 ? `${l.minPct}%+ step` : 'no step';
+}
+
 /** True unless the plan switched this incentive type off for the cycle. */
 export function isOn(plan: { disabled?: string[] } | null | undefined, key: RevenueIncentiveKey | PreSalesIncentiveKey): boolean {
   return !(plan?.disabled || []).includes(key);

@@ -989,4 +989,56 @@ export const testCases: TestCaseDefinition[] = [
       return { passed: actual === expected, expected, actual };
     },
   },
+
+  // 37-40. Achievement Ladder and Behaviour Kicker
+  {
+    id: 37,
+    description: 'Achievement Ladder (replace): below 100% the highest step pays instead of the class rate; from 100% the class pays',
+    run: () => {
+      const plan: Plan = { ...defaultHOPlan, ladder: { payType: 'fixed', combine: 'replace', steps: [{ minPct: 80, value: 1000 }, { minPct: 90, value: 2000 }] } };
+      const m = (sales: number) => calculateFromMetrics({ sales, avgConnects: 0, avgTalkMinutes: 0, qualityScore: null, visitsAttributed: 0, absentDays: null }, plan);
+      const got = [7199999, 7200000, 8100000, 8550000, 9000000].map((x) => { const r = m(x); return `${r.className}:rev${r.revenueIncentiveGross}:lad${r.ladder?.amount}/${r.ladder?.step}`; }).join(' ');
+      const expected = `NQ:rev0:lad0/0 NQ:rev0:lad1000/1 NQ:rev0:lad2000/2 A:rev0:lad2000/2 A:rev${Math.round(9000000 * 0.0015)}:lad0/0`; // exactly 100% is Class A (B needs more than 100%)
+      return { passed: got === expected, expected, actual: got };
+    },
+  },
+  {
+    id: 38,
+    description: 'Achievement Ladder: onlyNQ pays only without a class; stack pays on top; a rate step pays a share of all sales',
+    run: () => {
+      const metrics = { sales: 8550000, avgConnects: 0, avgTalkMinutes: 0, qualityScore: null, visitsAttributed: 0, absentDays: null };
+      const steps = [{ minPct: 80, value: 1000 }, { minPct: 90, value: 2000 }];
+      const only = calculateFromMetrics(metrics, { ...defaultHOPlan, ladder: { payType: 'fixed', combine: 'onlyNQ', steps } });
+      const stack = calculateFromMetrics(metrics, { ...defaultHOPlan, ladder: { payType: 'fixed', combine: 'stack', steps } });
+      const rate = calculateFromMetrics({ ...metrics, sales: 7600000 }, { ...defaultHOPlan, ladder: { payType: 'rate', combine: 'replace', steps: [{ minPct: 80, value: 0.0005 }] } });
+      const off = calculateFromMetrics(metrics, { ...defaultHOPlan, disabled: ['ladder'], ladder: { payType: 'fixed', combine: 'replace', steps } });
+      const actual = `onlyNQ(A)=${only.ladder?.amount}+rev${only.revenueIncentiveGross} stack=${stack.ladder?.amount}+rev${stack.revenueIncentiveGross} rate=${rate.ladder?.amount} off=${off.ladder === undefined}/rev${off.revenueIncentiveGross}`;
+      const classA = Math.round(8550000 * 0.0015);
+      const expected = `onlyNQ(A)=0+rev${classA} stack=2000+rev${classA} rate=3800 off=true/rev${classA}`;
+      return { passed: actual === expected, expected, actual };
+    },
+  },
+  {
+    id: 39,
+    description: 'Behaviour Kicker: pays only with enough active days AND a high enough Quality Score (no audit = not met)',
+    run: () => {
+      const plan: Plan = { ...defaultHOPlan, kicker: { minActiveDays: 22, minQuality: 85, amount: 1500 } };
+      const m = (activeDays: number, qualityScore: number | null) => calculateFromMetrics({ sales: 0, avgConnects: 0, avgTalkMinutes: 0, qualityScore, visitsAttributed: 0, absentDays: null, activeDays }, plan).kicker;
+      const actual = [m(22, 85), m(21.5, 95), m(25, 84), m(25, null)].map((k) => `${k?.met}:${k?.amount}`).join(' ');
+      const expected = 'true:1500 false:0 false:0 false:0';
+      return { passed: actual === expected, expected, actual };
+    },
+  },
+  {
+    id: 40,
+    description: 'Ladder and kicker count in the total; plans without them are unchanged',
+    run: () => {
+      const metrics = { sales: 8100000, avgConnects: 0, avgTalkMinutes: 0, qualityScore: 90, visitsAttributed: 0, absentDays: null, activeDays: 24 };
+      const plain = calculateFromMetrics(metrics, defaultHOPlan);
+      const both = calculateFromMetrics(metrics, { ...defaultHOPlan, ladder: { payType: 'fixed', combine: 'replace', steps: [{ minPct: 90, value: 2000 }] }, kicker: { minActiveDays: 22, minQuality: 85, amount: 1500 } });
+      const actual = `plain ladder=${plain.ladder === undefined} kicker=${plain.kicker === undefined} | both total=${both.total} expected=${plain.total - plain.revenueIncentiveNet + 2000 + 1500}`;
+      const expected = `plain ladder=true kicker=true | both total=${plain.total - plain.revenueIncentiveNet + 2000 + 1500} expected=${plain.total - plain.revenueIncentiveNet + 2000 + 1500}`;
+      return { passed: actual === expected, expected, actual };
+    },
+  },
 ];

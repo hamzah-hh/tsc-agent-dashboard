@@ -34,7 +34,32 @@ export interface DeductionRule {
 }
 
 /** Incentive types of a revenue plan that can be switched off for a cycle. */
-export type RevenueIncentiveKey = 'revenue' | 'quality' | 'connects' | 'talkMinutes' | 'visits';
+export type RevenueIncentiveKey = 'revenue' | 'quality' | 'connects' | 'talkMinutes' | 'visits' | 'ladder' | 'kicker';
+
+/** One Achievement Ladder step: revenue achievement of at least minPct (% of target, below 100) pays value. */
+export interface LadderStep {
+  minPct: number;
+  /** payType 'fixed': rupees. payType 'rate': a fraction of all sales (0.001 = 0.10%). */
+  value: number;
+}
+
+/**
+ * Achievement Ladder: pays agents below 100% of their revenue target by the highest step reached.
+ * combine: 'replace' = below 100% the ladder pays instead of the class rate; 'onlyNQ' = paid only to agents
+ * with no class; 'stack' = paid on top of the class incentive.
+ */
+export interface AchievementLadder {
+  payType: 'fixed' | 'rate';
+  combine: 'replace' | 'onlyNQ' | 'stack';
+  steps: LadderStep[];
+}
+
+/** Behaviour Kicker: a fixed amount for at least minActiveDays active days AND a Quality Score of at least minQuality. */
+export interface BehaviourKicker {
+  minActiveDays: number;
+  minQuality: number;
+  amount: number;
+}
 /** Pre Sales: the two incentives, and the quality gate in front of them. */
 export type PreSalesIncentiveKey = 'calls' | 'talkSeconds' | 'qualityGate';
 
@@ -43,6 +68,10 @@ export interface Plan {
   classMode?: ClassMode;
   /** Incentive types switched off for this cycle (pay ₹0 and are hidden from agents). Missing = all on. */
   disabled?: RevenueIncentiveKey[];
+  /** Achievement Ladder for agents below 100% of target (missing = not part of this cycle). */
+  ladder?: AchievementLadder;
+  /** Behaviour Kicker (missing = not part of this cycle). */
+  kicker?: BehaviourKicker;
   classes: PlanClass[];
   bonuses: {
     quality: BonusBandConfig;
@@ -232,6 +261,10 @@ export interface IncentiveResult {
     tier: number;
     amount: number;
   };
+  /** Present when the plan has an Achievement Ladder that is switched on. step 0 = no step reached (or 100%+). */
+  ladder?: { step: number; minPct: number; amount: number; below100: boolean; replacedClass: boolean };
+  /** Present when the plan has a Behaviour Kicker that is switched on. */
+  kicker?: { met: boolean; activeDays: number; amount: number };
   total: number;
   // Present only for Pre Sales agents (className is 'PS' and the revenue fields are 0)
   preSales?: PreSalesResult;
@@ -417,6 +450,8 @@ export interface ProcessedMetrics {
   qualityScore: number | null;
   visitsAttributed: number;
   absentDays: number | null;
+  /** Worked days (half days 0.5), for the Behaviour Kicker. Missing counts as 0. */
+  activeDays?: number;
 }
 
 export interface RawOrderRecord {

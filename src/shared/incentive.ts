@@ -312,6 +312,7 @@ export function metricsFromTotals(
     qualityScore,
     visitsAttributed: totals.visitsAttributed,
     absentDays,
+    activeDays: totals.activeDays,
   };
 }
 
@@ -403,7 +404,32 @@ export function calculateFromMetrics(
   // 3. revenueIncentiveGross = roundHalfUp(sales * rate)
   // A type switched off for the cycle (plan.disabled) pays 0; the class is still worked out (bonuses use it)
   const on = (k: string) => !(plan.disabled || []).includes(k as any);
-  const revenueIncentiveGross = on('revenue') ? roundHalfUp(metrics.sales * activeClass.rate) : 0;
+
+  // Achievement Ladder (agents below 100% of target): the highest step reached pays. With combine 'replace' the
+  // class rate pays nothing below 100%; 'onlyNQ' pays the ladder only without a class; 'stack' pays both.
+  const ladderCfg = on('ladder') && plan.ladder && plan.ladder.steps?.length ? plan.ladder : undefined;
+  const below100 = target > 0 && sales < target;
+  let ladder: IncentiveResult['ladder'];
+  if (ladderCfg) {
+    const steps = [...ladderCfg.steps].sort((a, b) => a.minPct - b.minPct);
+    let stepIdx = -1;
+    if (below100) steps.forEach((st, i) => { if (sales * 100 >= target * st.minPct) stepIdx = i; });
+    const reached = stepIdx >= 0 ? steps[stepIdx] : null;
+    const allowed = ladderCfg.combine !== 'onlyNQ' || activeClass.name === 'NQ';
+    const amount = reached && allowed ? (ladderCfg.payType === 'rate' ? roundHalfUp(metrics.sales * reached.value) : Math.round(reached.value)) : 0;
+    ladder = { step: stepIdx + 1, minPct: reached?.minPct ?? 0, amount, below100, replacedClass: ladderCfg.combine === 'replace' && below100 };
+  }
+
+  const revenueIncentiveGross = on('revenue') && !ladder?.replacedClass ? roundHalfUp(metrics.sales * activeClass.rate) : 0;
+
+  // Behaviour Kicker: a fixed amount for enough active days AND a high enough Quality Score
+  const kickerCfg = on('kicker') ? plan.kicker : undefined;
+  let kicker: IncentiveResult['kicker'];
+  if (kickerCfg) {
+    const activeDays = metrics.activeDays ?? 0;
+    const met = activeDays >= kickerCfg.minActiveDays && metrics.qualityScore !== null && metrics.qualityScore >= kickerCfg.minQuality;
+    kicker = { met, activeDays, amount: met ? Math.round(kickerCfg.amount) : 0 };
+  }
 
   // 4. Bonuses
   const offBand = (value: number | null): BonusResult => ({ value, band: 'None', amount: 0 });
@@ -467,7 +493,9 @@ export function calculateFromMetrics(
     qualityBonus.amount +
     connectsBonus.amount +
     talkBonus.amount +
-    riderAmount;
+    riderAmount +
+    (ladder?.amount ?? 0) +
+    (kicker?.amount ?? 0);
 
   return {
     achievementPct,
@@ -483,6 +511,8 @@ export function calculateFromMetrics(
       tier: riderTier,
       amount: riderAmount,
     },
+    ...(ladder ? { ladder } : {}),
+    ...(kicker ? { kicker } : {}),
     total,
   };
 }

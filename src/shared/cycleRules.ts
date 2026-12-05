@@ -1,4 +1,4 @@
-import type { BonusBandConfig, ClassMode, Cycle, DeductionRule, Plan, PlanClass, PreSalesIncentiveKey, PreSalesPlan, PreSalesTier, RevenueIncentiveKey, VisitTier } from './types';
+import type { AchievementLadder, BehaviourKicker, BonusBandConfig, ClassMode, Cycle, DeductionRule, Plan, PlanClass, PreSalesIncentiveKey, PreSalesPlan, PreSalesTier, RevenueIncentiveKey, VisitTier } from './types';
 
 /**
  * Checks an incentive cycle typed into the Admin screen and returns a clean copy, or the problems in plain English.
@@ -20,7 +20,13 @@ export const REVENUE_TYPES: { key: RevenueIncentiveKey; label: string }[] = [
   { key: 'connects', label: 'Connects bonus' },
   { key: 'talkMinutes', label: 'Talk time bonus' },
   { key: 'visits', label: 'Store-visit rider' },
+  { key: 'ladder', label: 'Achievement Ladder (below 100%)' },
+  { key: 'kicker', label: 'Behaviour Kicker' },
 ];
+
+/** Placeholders a new Achievement Ladder or Behaviour Kicker starts from in the editor (to be changed). */
+export const DEFAULT_LADDER: AchievementLadder = { payType: 'fixed', combine: 'replace', steps: [{ minPct: 80, value: 1000 }, { minPct: 90, value: 2000 }] };
+export const DEFAULT_KICKER: BehaviourKicker = { minActiveDays: 22, minQuality: 85, amount: 1500 };
 export const PRE_SALES_TYPES: { key: PreSalesIncentiveKey; label: string }[] = [
   { key: 'calls', label: 'Calls incentive' },
   { key: 'talkSeconds', label: 'Talk time incentive' },
@@ -150,6 +156,40 @@ function checkDeductions(raw: unknown, label: string, e: Errors): DeductionRule[
   });
 }
 
+function checkLadder(raw: any, label: string, e: Errors): AchievementLadder | undefined {
+  if (!raw) return undefined;
+  const where = `${label}, Achievement Ladder`;
+  const payType = raw.payType === 'rate' ? 'rate' : 'fixed';
+  const combine = raw.combine === 'onlyNQ' || raw.combine === 'stack' ? raw.combine : 'replace';
+  const list: any[] = Array.isArray(raw.steps) ? raw.steps : [];
+  if (list.length === 0) e.add(`${where}: add at least one step.`);
+  if (list.length > MAX_TIERS) e.add(`${where}: at most ${MAX_TIERS} steps.`);
+  let prev = -Infinity;
+  const steps = list.slice(0, MAX_TIERS).map((st, i) => {
+    const minPct = e.dec(st?.minPct, `${where}, step ${i + 1}: achievement %`, 1, 99.99);
+    if (Number.isFinite(minPct)) {
+      if (minPct <= prev) e.add(`${where}: each step must need a higher achievement than the one before.`);
+      prev = minPct;
+    }
+    const value =
+      payType === 'rate'
+        ? e.dec(st?.value, `${where}, step ${i + 1}: rate`, 0, 0.05)
+        : e.int(st?.value, `${where}, step ${i + 1}: amount`, 0, 10_000_000);
+    return { minPct, value: payType === 'rate' && Number.isFinite(value) ? Math.round(value * 1e6) / 1e6 : value };
+  });
+  return { payType, combine, steps };
+}
+
+function checkKicker(raw: any, label: string, e: Errors): BehaviourKicker | undefined {
+  if (!raw) return undefined;
+  const where = `${label}, Behaviour Kicker`;
+  return {
+    minActiveDays: e.dec(raw.minActiveDays, `${where}: minimum active days`, 0, 31),
+    minQuality: e.dec(raw.minQuality, `${where}: minimum Quality Score`, 0, 100),
+    amount: e.int(raw.amount, `${where}: amount`, 0, 10_000_000),
+  };
+}
+
 function checkRevenuePlan(raw: any, label: string, e: Errors): Plan {
   const target = e.int(raw?.target, `${label}: cycle target`, 1, 100_000_000_000);
   const classMode: ClassMode = raw?.classMode === 'slab' ? 'slab' : 'achievement';
@@ -195,12 +235,18 @@ function checkRevenuePlan(raw: any, label: string, e: Errors): Plan {
     payout: t.payout,
   }));
 
+  const ladder = checkLadder(raw?.ladder, label, e);
+  const kicker = checkKicker(raw?.kicker, label, e);
   const disabled = checkDisabled(raw?.disabled, REVENUE_TYPES);
-  if (disabled.length === REVENUE_TYPES.length) e.add(`${label}: at least one incentive type must stay on.`);
+  // A type with no settings (ladder, kicker) pays nothing whatever its switch says
+  const paying = REVENUE_TYPES.filter((t) => !disabled.includes(t.key) && (t.key !== 'ladder' || ladder) && (t.key !== 'kicker' || kicker));
+  if (paying.length === 0) e.add(`${label}: at least one incentive type must stay on.`);
   return {
     target,
     classMode,
     ...(disabled.length ? { disabled } : {}),
+    ...(ladder ? { ladder } : {}),
+    ...(kicker ? { kicker } : {}),
     classes,
     bonuses,
     visitTiers,
