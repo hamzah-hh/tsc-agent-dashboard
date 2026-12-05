@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Agent guide pages 8-9</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Noto Sans", "Segoe UI", Arial, sans-serif; color: #1f2333; font-size: 10pt; line-height: 1.42; }
+  .page { position: relative; width: 210mm; height: 297mm; padding: 13mm 14mm 18mm 14mm; page-break-after: always; overflow: hidden; }
+  .page:last-child { page-break-after: auto; }
+  h2 { font-size: 16pt; color: #1e2a5a; margin: 0 0 4mm 0; padding-bottom: 2mm; border-bottom: 2px solid #e09a2c; }
+  h3 { font-size: 10.8pt; color: #1e2a5a; margin: 3.5mm 0 1.5mm 0; }
+  p { margin: 0 0 2.5mm 0; }
+  ol, ul { margin: 0 0 2mm 0; padding-left: 6mm; }
+  li { margin-bottom: 0.7mm; }
+  ul li::marker { color: #1f2333; }
+  .two { display: flex; gap: 6mm; align-items: flex-start; }
+  .two .text { flex: 1 1 50%; }
+  .two .shot { flex: 0 0 76mm; border: 1px solid #d5d9e4; border-radius: 6px; background: #f3f4f8; padding: 3mm; }
+  .shot img { width: 100%; display: block; border-radius: 4px; }
+  .callout { background: #fff6e2; border-left: 4px solid #e09a2c; padding: 2.5mm 4mm; margin: 3mm 0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 1mm; font-size: 10pt; }
+  th { background: #eef0f5; text-align: left; font-weight: 700; padding: 2.2mm 3mm; border: 1px solid #d5d9e4; }
+  td { padding: 2.2mm 3mm; border: 1px solid #d5d9e4; vertical-align: top; }
+  td:first-child { width: 42%; }
+  .new { background: #f2fbf5; }
+  .footer { position: absolute; left: 14mm; right: 14mm; bottom: 9mm; display: flex; justify-content: space-between; font-size: 8pt; color: #6b7080; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <h2>9. Swapping a weekly off</h2>
+  <p><strong>Example:</strong> Colleague A is off on Wednesday. You (B) are off on Thursday and want Wednesday. A agrees. Once your team leader approves, you are off Wednesday and A is off Thursday.</p>
+
+  <div class="two">
+    <div class="text">
+      <h3>Making a swap</h3>
+      <ol>
+        <li>Agree it with your colleague in person. Both of you must have done the setup in section 8 (your colleague's code is the one used).</li>
+        <li><strong>Ask your team leader which day your colleague has off.</strong> The dashboard does not show other agents' weekly offs.</li>
+        <li>In <strong>WO Swap</strong>, check your weekly off to give. If you have more than one that can be swapped, pick the one you give.</li>
+        <li>Pick the colleague, then pick <strong>their weekly off</strong>: the day your team leader told you.</li>
+        <li>Ask your colleague for the 6 digits showing under TSC Roster in their Google Authenticator <strong>now</strong> and enter them.</li>
+        <li>Select <strong>Confirm swap</strong>. The request goes to your team leader, and your colleague is told.</li>
+        <li><strong>Both of you keep your original weekly off until your team leader approves.</strong> Check <strong>Swaps</strong> or your <strong>Inbox</strong> for the answer.</li>
+      </ol>
+    </div>
+    <div class="shot"><img src="swap.png" alt="The WO Swap card: your weekly off, the colleague, their weekly off and their code" /></div>
+  </div>
+
+  <div class="callout">
+    <strong>Wrong day?</strong> If the day you picked is not your colleague's weekly off, the dashboard says so after their code is entered. Check the day with your team leader, then ask your colleague for a new code.
+  </div>
+
+  <h3>Who you can swap with</h3>
+  <ul>
+    <li>Same caller type, same location and same team leader.</li>
+    <li>Both days in the same week, both confirmed weekly offs, and both before the cut-off.</li>
+    <li>Up to 2 swap requests a week, and only one waiting at a time.</li>
+    <li>A request lapses if it is not approved within 72 hours, or by 6:00 PM on the day before either day, whichever comes first. You can withdraw it with <strong>Cancel request</strong>.</li>
+  </ul>
+
+  <h3>Keep your code safe</h3>
+  <ul>
+    <li>Your code means "I agree". Give it only for a swap you have agreed to, after checking the two dates on your colleague's screen.</li>
+    <li>Each code works once. After 5 wrong tries it is locked for 15 minutes.</li>
+  </ul>
+
+  <div class="callout">
+    If you do not see <strong>WO Swap</strong>, code swaps are not switched on yet. Tap your weekly off, select <strong>Swap with a colleague</strong>, pick the colleague and their weekly off (ask your team leader for the day) and send the request. The colleague accepts in their dashboard, then your team leader approves.
+  </div>
+
+  <div class="footer"><span>TSC Agent Dashboard · Agent Guide · December 2026</span><span>Page 8</span></div>
+</div>
+
+<div class="page">
+  <h2>10. Common questions</h2>
+  <table>
+    <tr><th>Question</th><th>Answer</th></tr>
+    <tr><td>My numbers are not updated.</td><td>Check <strong>Data up to</strong> under your name, then use the reload button. Data changes only after a new sync.</td></tr>
+    <tr><td>I cannot see the Roster tab.</td><td>Rostering is not switched on for your team yet. Ask your team leader.</td></tr>
+    <tr><td>The day shows Full.</td><td>Pick another day, or speak to your team leader.</td></tr>
+    <tr><td>I asked to cancel but the day still shows as off.</td><td>It stays off until your team leader approves the cancellation.</td></tr>
+    <tr><td>Where can I see my colleague's weekly off?</td><td>Ask your team leader. The dashboard does not show other agents' weekly offs.</td></tr>
+    <tr><td>"… has no confirmed weekly off on that day."</td><td>The day you picked is not your colleague's weekly off. Check it with your team leader, then ask your colleague for a new code.</td></tr>
+    <tr><td>I entered the code but my day has not changed.</td><td>The swap is waiting for your team leader. Work to your original roster until it is approved.</td></tr>
+    <tr><td>I missed the 6 PM cut-off.</td><td>Only your team leader can change it now.</td></tr>
+    <tr><td>Can I use another authenticator app?</td><td>No. Use Google Authenticator only.</td></tr>
+    <tr><td>The QR code will not scan.</td><td>Make the screen brighter, hold the phone steady and fill the camera frame with the code, or use the setup key (section 8).</td></tr>
+    <tr><td>My colleague shows "code not set up".</td><td>They need to complete the one-time setup in section 8 first.</td></tr>
+    <tr><td>"That code is not right."</td><td>Use the code showing now under TSC Roster, and check that the phone's date and time are set automatically.</td></tr>
+    <tr><td>"That code was already used."</td><td>Wait for the next code (about 30 seconds).</td></tr>
+    <tr><td>My incentive looks different from last time.</td><td>It is a run-rate estimate and moves as new data arrives. Raise revenue errors with the discrepancy form.</td></tr>
+  </table>
+  <p style="margin-top:3mm">For anything else, contact your team leader.</p>
+
+  <div class="footer"><span>TSC Agent Dashboard · Agent Guide · December 2026</span><span>Page 9</span></div>
+</div>
+
+</body>
+</html>

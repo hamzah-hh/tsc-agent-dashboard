@@ -18,7 +18,7 @@ Last updated: **2026-12-05** (evening), at commit `f15c8c7`: cycle admin screen,
 | Web push | Working: devices are subscribed |
 | Git | Everything up to `f15c8c7` is pushed and deployed to Vercel production (GitHub reports each deployment as success). Check `git status` for anything newer. Vercel deploys `main` automatically |
 | Live site | Owner confirmed on 5 Dec that the full roster works as intended. The new Admin cycle screen has **not** been seen on the live site by Claude: the production address is unknown (`tsc-agent-dashboard.vercel.app` answers DEPLOYMENT_NOT_FOUND; deployment URLs need a Vercel login) |
-| Agent guide | `docs/TSC_Agent_Guide.pdf` (9 pages, matches the 4 Dec rules; does not cover slab mode or switched-off incentives) |
+| Agent guide | `docs/TSC_Agent_Guide.pdf` (9 pages). Pages 8-9 (swapping, common questions) rebuilt 5 Dec for the new swap steps; their source is in `docs/agent-guide-source/`. The page 5 roster screenshot still shows the old WO Swap card. Does not cover slab mode or switched-off incentives |
 | Neon usage | Production branch showed about **1.14 GB data transfer** on 5 Dec (free plan limit about 5 GB/month) |
 
 Database facts above came from a read-only query of production on the morning of 2026-12-05. Re-query rather than trusting them later. In auto mode the Neon `run_sql` tool was blocked by the permission check; the owner must allow it for Claude to query.
@@ -245,8 +245,8 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 1. **Set up the December cycle** with its new Google Sheet (9.1). The screen is deployed. Choose Ach. % or Slab mode and any switched-off types per plan.
 2. Check the Admin cycle screen on the live site, and record the production address here.
 3. Find the cause of the Neon data transfer (owner: "we will identify"); 1.14 GB used by 5 Dec.
-4. The agent guide's editable HTML source exists only in a temporary folder, so a future edit may mean rebuilding it.
-5. Update or retire the stale docs in 9.2. Update the agent guide: the WO Swap steps changed on 5 Dec (ask the TL for the colleague's day), and slab mode or switches if December uses them.
+4. The agent guide's source for pages 1-7 is lost (pages 8-9 are in `docs/agent-guide-source/`). Page 5's roster screenshot shows the old WO Swap card.
+5. Update or retire the stale docs in 9.2. Update the agent guide for slab mode or switches if December uses them.
 6. Not built: absenteeism data (absent days); retention and purge; relational tables for performance data (Postgres phase B); per-tab sync into them; retiring Firestore.
 7. Unmerged: branch `worktree-agent-a2f4f33e9bf9588fd` (`f8bafac`, Postgres relational foundation, not wired in).
 8. Unconfirmed assumptions: the five Pre Sales ones in `docs/GUIDELINE.md` C2.
