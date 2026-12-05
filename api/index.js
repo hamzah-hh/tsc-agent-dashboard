@@ -1015,7 +1015,8 @@ function calculateFromMetrics(metrics, plan) {
   const target = Math.round(plan.target);
   const sales = Math.round(metrics.sales);
   for (const c of plan.classes) {
-    if (sales * 100 > target * c.abovePct) {
+    const reached = plan.classMode === "slab" ? sales >= Math.round(c.minSales ?? 0) : sales * 100 > target * c.abovePct;
+    if (reached) {
       activeClass = c;
     }
   }
@@ -1247,7 +1248,18 @@ var defaultPreSalesPlan = {
   talkMethod: "weighted"
 };
 function getRevenuePlan(cycle, type) {
-  return cycle?.plans?.[type] ?? (type === "HO" ? defaultHOPlan : defaultSTOREPlan);
+  return withSlabPositions(cycle?.plans?.[type] ?? (type === "HO" ? defaultHOPlan : defaultSTOREPlan));
+}
+function withSlabPositions(plan) {
+  if (plan.classMode !== "slab") return plan;
+  const target = plan.target > 0 ? plan.target : 0;
+  return {
+    ...plan,
+    classes: plan.classes.map((c) => ({
+      ...c,
+      abovePct: target > 0 ? Math.round((c.minSales ?? 0) * 1e4 / target) / 100 : 0
+    }))
+  };
 }
 function getPreSalesPlan(cycle) {
   return cycle?.plans?.PRE_SALES ?? defaultPreSalesPlan;
@@ -1545,6 +1557,7 @@ function calculateRemainingWorkingDays(lastDataDate, startDate, endDate, working
 function minSalesForClass(plan, className) {
   const planClass = plan.classes.find((c) => c.name === className);
   if (!planClass) return 0;
+  if (plan.classMode === "slab") return Math.round(planClass.minSales ?? 0);
   return Math.floor(plan.target * planClass.abovePct / 100) + 1;
 }
 function requiredPerDay(targetSales, currentSales, remainingWorkingDays) {
@@ -4701,6 +4714,8 @@ function checkDeductions(raw, label, e) {
 }
 function checkRevenuePlan(raw, label, e) {
   const target = e.int(raw?.target, `${label}: cycle target`, 1, 1e11);
+  const classMode = raw?.classMode === "slab" ? "slab" : "achievement";
+  const slab = classMode === "slab";
   const rawClasses = Array.isArray(raw?.classes) ? raw.classes : [];
   const classes = CLASS_NAMES.map((name) => {
     const c = rawClasses.find((x) => x?.name === name);
@@ -4708,15 +4723,21 @@ function checkRevenuePlan(raw, label, e) {
       e.add(`${label}: class ${name} is missing.`);
       return { name, abovePct: NaN, rate: NaN };
     }
-    if (name === "NQ") return { name, abovePct: 0, rate: 0 };
-    const abovePct = e.dec(c.abovePct, `${label}, class ${name}: sales above % of target`, 0.01, 1e3);
+    if (name === "NQ") return slab ? { name, abovePct: 0, rate: 0, minSales: 0 } : { name, abovePct: 0, rate: 0 };
     const rate = e.dec(c.rate, `${label}, class ${name}: rate`, 0, 0.05);
-    return { name, abovePct, rate: Number.isFinite(rate) ? Math.round(rate * 1e6) / 1e6 : rate };
+    const cleanRate = Number.isFinite(rate) ? Math.round(rate * 1e6) / 1e6 : rate;
+    if (slab) {
+      const minSales = e.int(c.minSales, `${label}, class ${name}: sales from (\u20B9)`, 1, 1e11);
+      return { name, abovePct: 0, rate: cleanRate, minSales };
+    }
+    const abovePct = e.dec(c.abovePct, `${label}, class ${name}: sales above % of target`, 0.01, 1e3);
+    return { name, abovePct, rate: cleanRate };
   });
+  const limitOf = (c) => slab ? c.minSales ?? NaN : c.abovePct;
   for (let i = 2; i < classes.length; i++) {
     const a = classes[i - 1];
     const b = classes[i];
-    if (Number.isFinite(a.abovePct) && Number.isFinite(b.abovePct) && b.abovePct <= a.abovePct) {
+    if (Number.isFinite(limitOf(a)) && Number.isFinite(limitOf(b)) && limitOf(b) <= limitOf(a)) {
       e.add(`${label}: class ${b.name} must need more sales than class ${a.name}.`);
     }
   }
@@ -4730,7 +4751,7 @@ function checkRevenuePlan(raw, label, e) {
     min: t.min,
     payout: t.payout
   }));
-  return { target, classes, bonuses, visitTiers, deductionRules: checkDeductions(raw?.deductionRules, label, e) };
+  return { target, classMode, classes, bonuses, visitTiers, deductionRules: checkDeductions(raw?.deductionRules, label, e) };
 }
 function checkPreSalesPlan(raw, e) {
   const label = "Pre Sales plan";

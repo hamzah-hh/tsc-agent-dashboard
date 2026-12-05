@@ -85,7 +85,10 @@ Defaults live in `src/shared/plans.ts`; the stored cycle record overrides them.
 
 **Revenue agents (HO, Store)**
 - Target for the whole cycle: HO ₹90,00,000; Store ₹1,30,00,000.
-- Class needs sales **more than** the limit: A >90% (0.15%), B >100% (0.30%), C >120% (0.45%), D >160% (0.60%). Otherwise NQ. The rate applies to all sales.
+- Each revenue plan has a **class mode** (`plan.classMode`, set per plan in Admin):
+  - **Ach. % mode** (default, Diwali): class needs sales **more than** a % of target: A >90% (0.15%), B >100% (0.30%), C >120% (0.45%), D >160% (0.60%). Otherwise NQ.
+  - **Slab mode**: class needs sales **of at least** a rupee amount (`classes[].minSales`), whatever the target. Example from the owner: 36.5L 0.10%, 43.7L 0.35%, 62.3L 0.40%, 86.1L 0.50%. The target is still required (agents see it and achievement %). `getRevenuePlan` fills each slab's `abovePct` from the target **for screen scales only**; labels come from `src/shared/classes.ts` (`limitText`, `classLimitText`, `notQualifiedText`).
+- Either way the rate applies to all sales, and classes are fixed as NQ, A, B, C, D (bonus amounts are keyed by class).
 - Bonuses (High / Mid thresholds): Quality ≥90 / ≥85; unique connects a day ≥145 / ≥140; talk minutes a day ≥180 / ≥165. Amounts depend on class.
 - Store-visit rider: HO 110/160/200/220, Store 225/290/360/420 visits give ₹2,200/4,000/5,000/7,000.
 - Averages are per active day (worked days from the Dialer tab, half days 0.5), rounded half-up before the band lookup.
@@ -223,7 +226,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
-- **5 Dec** Admin screen for incentive cycles and rules; each cycle can have its own Google Sheet and refuses syncs from any other (parks the old sheet); Code.gs sends the sheet id. Handover file added. Agent guide updated for the approval rules and committed.
+- **5 Dec** Slab mode for revenue classes (fixed rupee slabs), selectable per plan; Target, Revenue, slab table, class ladder and Simulator follow it. Admin screen for incentive cycles and rules; each cycle can have its own Google Sheet and refuses syncs from any other (parks the old sheet); Code.gs sends the sheet id. Handover file added. Agent guide updated for the approval rules and committed.
 - **4 Dec** TL approval tightened: Store callers (`e540673`), then everyone with cancel requests and migration 014 (`88d5cb3`), then relaxed so only a week's first weekday WO is self-service (`5dd03d0`).
 - **3 Dec** Pay cycle and calendar month views, whole-month WO booking (`6d9a802`). Cancellation limit removed (`f8c233f`). Swap with colleague's authenticator code, migration 013 (`9e574dd`). QR setup, Google Authenticator wording (`6887a98`). CSV export by chosen period, approved days only (`30b6d98`, `65008ae`). Approval notices say why (`569e4ca`).
 

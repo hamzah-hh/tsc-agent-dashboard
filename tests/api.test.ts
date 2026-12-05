@@ -1284,6 +1284,24 @@ export async function runApiTests() {
     r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'overlap-test', create: true, cycle: dec({ name: 'Overlap', startDate: '2026-11-20', endDate: '2026-12-05' }) } });
     check('overlapping dates are allowed with a warning', r.status === 200 && r.json.warnings.some((w: string) => /overlap/.test(w)), r.text.slice(0, 300));
 
+    // Slab mode: fixed rupee slabs instead of % of target
+    const slabPlans = structuredClone(diwaliCycle.plans);
+    slabPlans.STORE.classMode = 'slab';
+    slabPlans.STORE.classes = [
+      { name: 'NQ', abovePct: 0, rate: 0 },
+      { name: 'A', abovePct: 0, rate: 0.001, minSales: 3650000 },
+      { name: 'B', abovePct: 0, rate: 0.0035, minSales: 3000000 },
+      { name: 'C', abovePct: 0, rate: 0.004, minSales: 6230000 },
+      { name: 'D', abovePct: 0, rate: 0.005 },
+    ];
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'slab-test', create: true, cycle: dec({ name: 'Slab test', startDate: '2027-01-01', endDate: '2027-01-31', plans: slabPlans }) } });
+    check('slab mode: slabs out of order and a missing slab start are refused', r.status === 400 && /Store plan: class B must need more sales than class A/.test(r.json.error) && /class D: sales from/.test(r.json.error), r.text);
+    slabPlans.STORE.classes[2].minSales = 4370000;
+    slabPlans.STORE.classes[4].minSales = 8610000;
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'slab-test', create: true, cycle: dec({ name: 'Slab test', startDate: '2027-01-01', endDate: '2027-01-31', plans: slabPlans }) } });
+    const slabStored = (await adminDb.collection('cycles').doc('slab-test').get()).data();
+    check('slab mode: saved with its mode and slab starts; HO stays in achievement mode', r.status === 200 && slabStored.plans.STORE.classMode === 'slab' && slabStored.plans.STORE.classes[4].minSales === 8610000 && slabStored.plans.HO.classMode === 'achievement' && slabStored.plans.HO.classes[1].minSales === undefined, r.text.slice(0, 300));
+
     r = await call('POST', '/api/admin/cycles/activate', { token: tok(L.manager), body: { id: 'december-2026' } });
     check('a manager cannot switch the cycle (403)', r.status === 403);
     r = await call('POST', '/api/admin/cycles/activate', { token: tok(L.admin), body: { id: 'nope-nope' } });

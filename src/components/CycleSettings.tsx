@@ -3,6 +3,7 @@ import { CalendarRange, ExternalLink, Plus, Trash2 } from 'lucide-react';
 import { Cycle } from '../shared/types';
 import { formatCurrencyINR } from '../shared/incentive';
 import { defaultHOPlan, defaultPreSalesPlan, defaultSTOREPlan } from '../shared/plans';
+import { lakhs } from '../shared/classes';
 import { BONUS_KEYS, BONUS_LABELS, CLASS_NAMES, MAX_DEDUCTIONS, MAX_TIERS, checkCycle, cycleIdFromName } from '../shared/cycleRules';
 import { RosterApiError, rosterApi } from '../utils/rosterApi';
 
@@ -56,6 +57,7 @@ function toDraft(c: Partial<Cycle>): any {
   for (const t of ['HO', 'STORE']) {
     d.plans[t].classes = d.plans[t].classes.map((k: any) => ({ ...k, rate: Math.round(Number(k.rate) * 100 * 1e4) / 1e4 }));
     d.plans[t].deductionRules = d.plans[t].deductionRules || [];
+    d.plans[t].classMode = d.plans[t].classMode === 'slab' ? 'slab' : 'achievement';
   }
   return d;
 }
@@ -132,44 +134,112 @@ function TierTable({ title, unit, tiers, onChange }: { title: string; unit: stri
 
 function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | number)[], v: any) => void }) {
   const target = Number(plan.target);
+  const slab = plan.classMode === 'slab';
+
+  /** Switching mode fills the other mode's limits from the current ones, so nothing has to be typed twice. */
+  const switchMode = (mode: 'achievement' | 'slab') => {
+    if (mode === plan.classMode) return;
+    const t = Number(plan.target) > 0 ? Number(plan.target) : 0;
+    const classes = plan.classes.map((c: any) => {
+      if (c.name === 'NQ') return mode === 'slab' ? { ...c, abovePct: 0, minSales: 0 } : { name: c.name, abovePct: 0, rate: 0 };
+      if (mode === 'slab') {
+        const pct = Number(c.abovePct);
+        const filled = c.minSales !== undefined && c.minSales !== '' && Number(c.minSales) > 0;
+        return { ...c, minSales: filled ? c.minSales : t > 0 && pct > 0 ? Math.round((t * pct) / 100) : '' };
+      }
+      const ms = Number(c.minSales);
+      const pct = Number(c.abovePct);
+      const { minSales: _drop, ...rest } = c;
+      return { ...rest, abovePct: pct > 0 ? c.abovePct : t > 0 && ms > 0 ? Math.round((ms * 10000) / t) / 100 : '' };
+    });
+    set([], { ...plan, classMode: mode, classes });
+  };
+
   return (
     <div className="space-y-5">
       <div className="max-w-xs">
         <label className={labelCls}>Sales target for the whole cycle (₹)</label>
         <NumBox label="Sales target" value={plan.target} step="1" onChange={(v) => set(['target'], v)} />
-        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{Number.isFinite(target) && target > 0 ? formatCurrencyINR(target) : 'Enter a whole number of rupees'}</p>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+          {Number.isFinite(target) && target > 0 ? formatCurrencyINR(target) : 'Enter a whole number of rupees'}
+          {slab ? '. Shown to agents as their target; the slabs decide the class.' : ''}
+        </p>
       </div>
 
-      <div className="max-w-lg">
+      <div className="max-w-2xl">
+        <div className={labelCls}>How the class is chosen</div>
+        <div className="inline-flex rounded-lg border border-slate-300 dark:border-line p-0.5 mb-3" role="radiogroup" aria-label="Class mode">
+          {(
+            [
+              ['achievement', 'Ach. % mode: % of target'],
+              ['slab', 'Slab mode: fixed rupee slabs'],
+            ] as const
+          ).map(([m, text]) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={plan.classMode === m}
+              className={`px-3 py-1 rounded-md text-xs font-bold ${plan.classMode === m ? 'bg-brand-900 text-white dark:bg-accent dark:text-on-accent' : 'text-slate-600 dark:text-slate-300'}`}
+              onClick={() => switchMode(m)}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
         <div className={labelCls}>Classes: the rate applies to all sales</div>
         <table className="w-full">
           <thead>
             <tr>
               <th className={thCls}>Class</th>
-              <th className={thCls}>Sales more than (% of target)</th>
+              <th className={thCls}>{slab ? 'Sales from (₹, at least)' : 'Sales more than (% of target)'}</th>
               <th className={thCls}>Rate (% of sales)</th>
+              {slab && <th className={thCls}>Pays at least</th>}
             </tr>
           </thead>
           <tbody>
-            {plan.classes.map((c: any, i: number) => (
-              <tr key={c.name}>
-                <td className={`${tdCls} text-xs font-bold`}>{c.name}</td>
-                {c.name === 'NQ' ? (
-                  <td className={`${tdCls} text-xs text-slate-500`} colSpan={2}>Below class A: no revenue incentive</td>
-                ) : (
-                  <>
-                    <td className={tdCls}>
-                      <NumBox label={`Class ${c.name} threshold`} value={c.abovePct} onChange={(v) => set(['classes', i, 'abovePct'], v)} />
+            {plan.classes.map((c: any, i: number) => {
+              const ms = Number(c.minSales);
+              const rate = Number(c.rate);
+              return (
+                <tr key={c.name}>
+                  <td className={`${tdCls} text-xs font-bold`}>{c.name}</td>
+                  {c.name === 'NQ' ? (
+                    <td className={`${tdCls} text-xs text-slate-500`} colSpan={slab ? 3 : 2}>
+                      Below class A: no revenue incentive
                     </td>
-                    <td className={tdCls}>
-                      <NumBox label={`Class ${c.name} rate`} value={c.rate} onChange={(v) => set(['classes', i, 'rate'], v)} />
-                    </td>
-                  </>
-                )}
-              </tr>
-            ))}
+                  ) : (
+                    <>
+                      <td className={tdCls}>
+                        {slab ? (
+                          <div className="flex items-center gap-2">
+                            <NumBox label={`Class ${c.name} sales from`} step="1" value={c.minSales} onChange={(v) => set(['classes', i, 'minSales'], v)} />
+                            <span className="text-[11px] text-slate-500 whitespace-nowrap w-16">{ms > 0 ? lakhs(ms) : ''}</span>
+                          </div>
+                        ) : (
+                          <NumBox label={`Class ${c.name} threshold`} value={c.abovePct} onChange={(v) => set(['classes', i, 'abovePct'], v)} />
+                        )}
+                      </td>
+                      <td className={tdCls}>
+                        <NumBox label={`Class ${c.name} rate`} value={c.rate} onChange={(v) => set(['classes', i, 'rate'], v)} />
+                      </td>
+                      {slab && (
+                        <td className={`${tdCls} text-xs tabular-nums text-slate-600 dark:text-slate-300`}>
+                          {ms > 0 && Number.isFinite(rate) ? formatCurrencyINR(Math.round((ms * rate) / 100)) : '-'}
+                        </td>
+                      )}
+                    </>
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
+        {slab && (
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+            Sales of exactly the "from" amount are in that slab. The rate is paid on all sales, not only the part above the slab.
+          </p>
+        )}
       </div>
 
       <div>

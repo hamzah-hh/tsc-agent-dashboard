@@ -7,6 +7,7 @@ import { Calculator, RotateCcw, TrendingUp, Award, Sparkles, Flame, CheckCircle,
 import { AnimatedCounter } from './AnimatedCounter';
 import { soundFx } from '../utils/audio';
 import { fireMilestoneBurst } from '../utils/confetti';
+import { isSlabPlan } from '../shared/plans';
 
 interface SimulatorTabProps {
   plan: Plan;
@@ -150,7 +151,7 @@ export function SimulatorTab({
           <button
             key={s.name}
             onClick={() => applyPreset(`class:${s.name}`)}
-            title={`Sets revenue to ${formatCurrencyINR(s.minSales)}, the first rupee above ${s.abovePct}% of the target`}
+            title={isSlabPlan(plan) ? `Sets revenue to ${formatCurrencyINR(s.minSales)}, the start of the Class ${s.name} slab` : `Sets revenue to ${formatCurrencyINR(s.minSales)}, the first rupee above ${s.abovePct}% of the target`}
             className={`group relative px-3.5 py-1.5 rounded-xl font-bold border whitespace-nowrap transition active:scale-95 shadow-xs flex items-center gap-1.5 ${
               i % 2 === 0
                 ? 'bg-amber-500/10 hover:bg-amber-500/20 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border-amber-500/30'
@@ -159,7 +160,7 @@ export function SimulatorTab({
           >
             <span>{i % 2 === 0 ? '🎯' : '🔥'}</span>
             <span>
-              Class {s.name} (&gt;{s.abovePct}%)
+              Class {s.name} ({s.limitText})
             </span>
           </button>
         ))}

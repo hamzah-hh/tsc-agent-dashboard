@@ -20,7 +20,7 @@ import {
 import { ExportCsvButton } from './ExportCsvButton';
 import { csvName, csvStamp } from '../utils/csv';
 import { buildSuggestions } from '../shared/suggestions';
-import { classSteps, scaleMaxPct } from '../shared/classes';
+import { classLimitText, classRank, classSteps, scaleMaxPct } from '../shared/classes';
 import { aiTextIsCurrent } from '../shared/aiText';
 import {
   TrendingUp,
@@ -273,7 +273,7 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
               {result.total > 0
                 ? 'Accumulated earnings to date based on current run-rate'
                 : firstStep
-                ? `Reach ${firstStep.abovePct}% target (Class ${firstStep.name}) to unlock payout`
+                ? `Reach ${firstStep.limitLong} (Class ${firstStep.name}) to unlock payout`
                 : 'Keep going to unlock payout'}
             </p>
           </div>
@@ -411,9 +411,9 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
                     </span>
                     <span className="font-bold text-slate-900 dark:text-white">
                       {nextClass
-                        ? `${formatCurrencyINR(nextClassMinSales || 0)} (${nextClass.abovePct}%)`
+                        ? `${formatCurrencyINR(nextClassMinSales || 0)} (${classLimitText(plan, nextClass)})`
                         : topStep
-                        ? `Class ${topStep.name} (${topStep.abovePct}%+)`
+                        ? `Class ${topStep.name} (${topStep.limitText})`
                         : 'Highest class'}
                     </span>
                   </div>
@@ -501,10 +501,11 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
 
                 {/* Milestone reference ticks: one for each class limit of the plan */}
                 {steps
-                  .map((s) => ({ pct: s.abovePct, label: `${s.abovePct}% (Class ${s.name})` }))
+                  .map((s) => ({ code: s.name, pct: s.abovePct, label: `${s.limitText} (Class ${s.name})` }))
                   .map((m) => {
                   const posPct = (m.pct / scaleMax) * 100;
-                  const isReached = result.achievementPct >= m.pct;
+                  // Reached = the agent's class is this one or higher (right in both achievement and slab mode)
+                  const isReached = classRank(plan, result.className) >= classRank(plan, m.code);
 
                   return (
                     <div
@@ -538,11 +539,12 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
                     code: s.name,
                     name: `Class ${s.name}`,
                     pct: s.abovePct,
+                    limit: s.limitText,
                     rate: `${s.ratePct}%`,
                     minSales: s.minSales, // the class needs MORE than the limit, so this is 1 rupee above it
                   }))
                   .map((m) => {
-                  const isReached = result.achievementPct >= m.pct;
+                  const isReached = classRank(plan, result.className) >= classRank(plan, m.code);
                   const isCurrent = result.className === m.code;
 
                   return (
@@ -563,7 +565,7 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
                         ) : isReached ? (
                           <span className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400">✓ MET</span>
                         ) : (
-                          <span className="text-[9px] text-slate-400">{m.pct}%</span>
+                          <span className="text-[9px] text-slate-400">{m.limit}</span>
                         )}
                       </div>
                       <div className="font-bold text-[11px] text-slate-900 dark:text-white tabular-nums">

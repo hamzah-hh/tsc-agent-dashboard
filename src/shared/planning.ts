@@ -45,6 +45,8 @@ export function calculateRemainingWorkingDays(
 export function minSalesForClass(plan: Plan, className: string): number {
   const planClass = plan.classes.find((c) => c.name === className);
   if (!planClass) return 0;
+  // Slab mode: the slab's own lower limit (at least this much)
+  if (plan.classMode === 'slab') return Math.round(planClass.minSales ?? 0);
   // integer math: floor(target * abovePct / 100) + 1
   return Math.floor((plan.target * planClass.abovePct) / 100) + 1;
 }

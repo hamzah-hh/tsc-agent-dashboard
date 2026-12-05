@@ -1,4 +1,4 @@
-import type { BonusBandConfig, Cycle, DeductionRule, Plan, PreSalesPlan, PreSalesTier, VisitTier } from './types';
+import type { BonusBandConfig, ClassMode, Cycle, DeductionRule, Plan, PlanClass, PreSalesPlan, PreSalesTier, VisitTier } from './types';
 
 /**
  * Checks an incentive cycle typed into the Admin screen and returns a clean copy, or the problems in plain English.
@@ -133,24 +133,33 @@ function checkDeductions(raw: unknown, label: string, e: Errors): DeductionRule[
 
 function checkRevenuePlan(raw: any, label: string, e: Errors): Plan {
   const target = e.int(raw?.target, `${label}: cycle target`, 1, 100_000_000_000);
+  const classMode: ClassMode = raw?.classMode === 'slab' ? 'slab' : 'achievement';
+  const slab = classMode === 'slab';
 
   const rawClasses: any[] = Array.isArray(raw?.classes) ? raw.classes : [];
-  const classes = CLASS_NAMES.map((name) => {
+  const classes: PlanClass[] = CLASS_NAMES.map((name) => {
     const c = rawClasses.find((x) => x?.name === name);
     if (!c) {
       e.add(`${label}: class ${name} is missing.`);
       return { name, abovePct: NaN, rate: NaN };
     }
-    if (name === 'NQ') return { name, abovePct: 0, rate: 0 };
-    const abovePct = e.dec(c.abovePct, `${label}, class ${name}: sales above % of target`, 0.01, 1000);
+    if (name === 'NQ') return slab ? { name, abovePct: 0, rate: 0, minSales: 0 } : { name, abovePct: 0, rate: 0 };
     const rate = e.dec(c.rate, `${label}, class ${name}: rate`, 0, 0.05);
     // Stored to 6 decimal places so 0.15% is exactly 0.0015
-    return { name, abovePct, rate: Number.isFinite(rate) ? Math.round(rate * 1e6) / 1e6 : rate };
+    const cleanRate = Number.isFinite(rate) ? Math.round(rate * 1e6) / 1e6 : rate;
+    if (slab) {
+      // abovePct is worked out from the target when the plan is read (getRevenuePlan), for the scales only
+      const minSales = e.int(c.minSales, `${label}, class ${name}: sales from (₹)`, 1, 100_000_000_000);
+      return { name, abovePct: 0, rate: cleanRate, minSales };
+    }
+    const abovePct = e.dec(c.abovePct, `${label}, class ${name}: sales above % of target`, 0.01, 1000);
+    return { name, abovePct, rate: cleanRate };
   });
+  const limitOf = (c: PlanClass) => (slab ? (c.minSales ?? NaN) : c.abovePct);
   for (let i = 2; i < classes.length; i++) {
     const a = classes[i - 1];
     const b = classes[i];
-    if (Number.isFinite(a.abovePct) && Number.isFinite(b.abovePct) && b.abovePct <= a.abovePct) {
+    if (Number.isFinite(limitOf(a)) && Number.isFinite(limitOf(b)) && limitOf(b) <= limitOf(a)) {
       e.add(`${label}: class ${b.name} must need more sales than class ${a.name}.`);
     }
   }
@@ -167,7 +176,7 @@ function checkRevenuePlan(raw: any, label: string, e: Errors): Plan {
     payout: t.payout,
   }));
 
-  return { target, classes, bonuses, visitTiers, deductionRules: checkDeductions(raw?.deductionRules, label, e) };
+  return { target, classMode, classes, bonuses, visitTiers, deductionRules: checkDeductions(raw?.deductionRules, label, e) };
 }
 
 function checkPreSalesPlan(raw: any, e: Errors): PreSalesPlan {

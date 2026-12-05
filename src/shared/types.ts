@@ -1,8 +1,17 @@
 export interface PlanClass {
   name: string;
+  /** Achievement mode: sales must be MORE than this % of the target. Slab mode: filled in by getRevenuePlan for the scales only. */
   abovePct: number;
   rate: number;
+  /** Slab mode only: sales of at least this many rupees reach the class. */
+  minSales?: number;
 }
+
+/**
+ * How the class is chosen. 'achievement' (default): sales against the target (more than X%).
+ * 'slab': fixed rupee slabs (sales of at least X rupees), whatever the target.
+ */
+export type ClassMode = 'achievement' | 'slab';
 
 export interface BonusBandConfig {
   high: number;
@@ -26,6 +35,7 @@ export interface DeductionRule {
 
 export interface Plan {
   target: number;
+  classMode?: ClassMode;
   classes: PlanClass[];
   bonuses: {
     quality: BonusBandConfig;

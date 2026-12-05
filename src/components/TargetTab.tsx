@@ -26,7 +26,8 @@ import {
   minSalesForClass,
   requiredPerDay,
 } from '../shared/planning';
-import { classSteps, scaleMaxPct } from '../shared/classes';
+import { classLimitText, classSteps, isNotQualifiedClass, lakhs, scaleMaxPct } from '../shared/classes';
+import { isSlabPlan } from '../shared/plans';
 import { soundFx } from '../utils/audio';
 import { fireGoldenCelebration, fireMilestoneBurst } from '../utils/confetti';
 
@@ -144,11 +145,10 @@ export const TargetTab: React.FC<TargetTabProps> = ({
             </h2>
 
             <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-              Assigned sales target for the <strong>{cycle.name}</strong> cycle. Beat{' '}
-              {steps
-                .map((s) => `${s.abovePct}% of it for Class ${s.name} (${s.ratePct}% commission)`)
-                .join(', ')}
-              .
+              Assigned sales target for the <strong>{cycle.name}</strong> cycle.{' '}
+              {isSlabPlan(plan)
+                ? `Your class goes by fixed sales slabs: ${steps.map((s) => `Class ${s.name} from ${lakhs(s.minSales)} (${s.ratePct}% commission)`).join(', ')}.`
+                : `Beat ${steps.map((s) => `${s.abovePct}% of it for Class ${s.name} (${s.ratePct}% commission)`).join(', ')}.`}
             </p>
           </div>
 
@@ -215,10 +215,10 @@ export const TargetTab: React.FC<TargetTabProps> = ({
 
               {/* Threshold Indicators (one for each class limit): alternating top & bottom to prevent any collision */}
               {steps
-                .map((s, i) => ({ pct: s.abovePct, label: `${s.abovePct}% Class ${s.name}`, isTop: i % 2 === 0 }))
+                .map((s, i) => ({ pct: s.abovePct, minSales: s.minSales, label: `${s.limitText} Class ${s.name}`, isTop: i % 2 === 0 }))
                 .map((m) => {
                 const posPct = (m.pct / scaleMax) * 100;
-                const isMet = targetAchievedPct >= m.pct;
+                const isMet = salesAchieved >= m.minSales;
 
                 return (
                   <div
@@ -292,7 +292,7 @@ export const TargetTab: React.FC<TargetTabProps> = ({
               )}
             </div>
             <span className="text-[10px] text-slate-400 font-mono mt-1 block">
-              {nextClass ? `Next milestone threshold: ${nextClass.abovePct}%` : 'You hold the highest class'}
+              {nextClass ? `Next milestone threshold: ${classLimitText(plan, nextClass)}` : 'You hold the highest class'}
             </span>
           </div>
         </div>
@@ -334,7 +334,7 @@ export const TargetTab: React.FC<TargetTabProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {plan.classes
-            .filter((c) => c.abovePct > 0)
+            .filter((c) => !isNotQualifiedClass(plan, c))
             .map((cls) => {
               const minSales = minSalesForClass(plan, cls.name);
               const isCurrent = result.className === cls.name;
@@ -371,7 +371,7 @@ export const TargetTab: React.FC<TargetTabProps> = ({
                             Class {cls.name}
                           </span>
                           <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-                            {cls.abovePct}% Target Hurdle
+                            {isSlabPlan(plan) ? `Sales slab from ${lakhs(minSales)}` : `${cls.abovePct}% Target Hurdle`}
                           </span>
                         </div>
                       </div>

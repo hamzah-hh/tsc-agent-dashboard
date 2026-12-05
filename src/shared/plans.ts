@@ -89,7 +89,27 @@ export const defaultPreSalesPlan: PreSalesPlan = {
 
 /** The cycle's revenue plan for an Agent Type, or the built-in default. */
 export function getRevenuePlan(cycle: Cycle | null | undefined, type: 'HO' | 'STORE'): Plan {
-  return cycle?.plans?.[type] ?? (type === 'HO' ? defaultHOPlan : defaultSTOREPlan);
+  return withSlabPositions(cycle?.plans?.[type] ?? (type === 'HO' ? defaultHOPlan : defaultSTOREPlan));
+}
+
+export function isSlabPlan(plan: Plan | null | undefined): boolean {
+  return plan?.classMode === 'slab';
+}
+
+/**
+ * Slab mode: every screen places classes on a "% of target" scale, so each slab also gets the % of the target
+ * its rupee limit stands for (abovePct). Only positions use it; the class itself is chosen by minSales.
+ */
+export function withSlabPositions(plan: Plan): Plan {
+  if (plan.classMode !== 'slab') return plan;
+  const target = plan.target > 0 ? plan.target : 0;
+  return {
+    ...plan,
+    classes: plan.classes.map((c) => ({
+      ...c,
+      abovePct: target > 0 ? Math.round(((c.minSales ?? 0) * 10000) / target) / 100 : 0,
+    })),
+  };
 }
 
 /** The cycle's Pre Sales plan, or the built-in default. */

@@ -4,6 +4,7 @@ import { Plan } from '../shared/types';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
 import { classRank, classSteps } from '../shared/classes';
 import { soundFx } from '../utils/audio';
+import { isSlabPlan } from '../shared/plans';
 
 interface MilestoneLadderProps {
   currentClass: string;
@@ -36,13 +37,14 @@ export const MilestoneLadder: React.FC<MilestoneLadderProps> = ({
     name: `Class ${s.name}`,
     code: s.name,
     minPct: s.abovePct,
+    limit: s.limitText,
     reward: Number(s.ratePct),
     minSales: s.minSales, // more than the limit: the first rupee that reaches the class
     desc: s.isFirst
       ? 'Base Qualification Threshold'
       : s.isTop
       ? 'Elite Pinnacle Jackpot'
-      : s.abovePct === 100
+      : !isSlabPlan(plan) && s.abovePct === 100
       ? '100% Target Met'
       : 'High Performer Multiplier',
     icon: ICONS[Math.min(i, ICONS.length - 1)],
@@ -56,10 +58,11 @@ export const MilestoneLadder: React.FC<MilestoneLadderProps> = ({
   const nextTier = tiers.find((t) => classRank(plan, t.code) > currentRankIndex);
   const remainingSalesToNext = nextTier ? Math.max(0, nextTier.minSales - sales) : 0;
 
-  // Overall journey progress (scale 0 to the top class limit)
+  // Overall journey progress (scale 0 to the top class limit; slab mode measures rupees against the top slab)
+  const slab = isSlabPlan(plan);
   const overallTrackPct = Math.min(
     100,
-    Math.max(0, (achievementPct / (topTier?.minPct || 100)) * 100)
+    Math.max(0, slab ? (sales / (topTier?.minSales || 1)) * 100 : (achievementPct / (topTier?.minPct || 100)) * 100)
   );
 
   return (
@@ -111,13 +114,15 @@ export const MilestoneLadder: React.FC<MilestoneLadderProps> = ({
           />
         </div>
         <div className="flex justify-between text-[11px] font-mono text-slate-400 mt-2 px-1">
-          <span>0% Start</span>
+          <span>{slab ? '₹0 Start' : '0% Start'}</span>
           {tiers.map((t, i) => (
             <span
               key={t.code}
-              className={achievementPct >= t.minPct ? 'text-amber-400 font-bold' : ''}
+              className={sales >= t.minSales ? 'text-amber-400 font-bold' : ''}
             >
-              {i === tiers.length - 1
+              {slab
+                ? `${t.limit} (${t.name}${i === tiers.length - 1 ? ' Pinnacle' : ''})`
+                : i === tiers.length - 1
                 ? `${t.minPct}%+ (${t.name} Pinnacle)`
                 : `${t.minPct}% (${t.name})`}
             </span>
@@ -168,7 +173,7 @@ export const MilestoneLadder: React.FC<MilestoneLadderProps> = ({
                     <TierIcon className="w-4 h-4" />
                   </div>
                   <span className="text-xs font-mono font-bold text-slate-200">
-                    {tier.minPct}% Target
+                    {slab ? `${tier.limit} Sales` : `${tier.minPct}% Target`}
                   </span>
                 </div>
 

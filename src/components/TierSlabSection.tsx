@@ -15,7 +15,9 @@ import {
   ChevronRight,
   Target,
 } from 'lucide-react';
-import { AgentRecord, Plan } from '../shared/types';
+import { AgentRecord, Plan, PlanClass } from '../shared/types';
+import { classLimitText, isNotQualifiedClass, notQualifiedText } from '../shared/classes';
+import { isSlabPlan } from '../shared/plans';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
 import { minSalesForClass } from '../shared/planning';
 import { soundFx } from '../utils/audio';
@@ -42,8 +44,17 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
 
   // Ordered list of classes for display
   const displayClasses = plan.classes || [];
-  // The first limit above 0 (90 in the standard plan), for the "not qualified" row
-  const firstQualifyingPct = displayClasses.find((c) => c.abovePct > 0)?.abovePct ?? 0;
+  // Threshold text for each row: "Up to 90% (Not Qualified)" / ">90% Target", or in slab mode "Below ₹36.5L" / "₹36.5L+"
+  const isNq = (c: PlanClass) => isNotQualifiedClass(plan, c);
+  const slab = isSlabPlan(plan);
+  // Slab mode also shows the most a slab can pay (one rupee below the next slab), as on the slab sheets
+  const maxIncentiveOf = (c: PlanClass): number | null => {
+    const i = displayClasses.findIndex((x) => x.name === c.name);
+    const next = displayClasses[i + 1];
+    // rounded like the payout itself (half up): one rupee below 43.7L at 0.10% pays ₹4,370
+    return next ? Math.round((minSalesForClass(plan, next.name) - 1) * c.rate) : null;
+  };
+  const limitCell = (c: PlanClass) => (isNq(c) ? notQualifiedText(plan) : isSlabPlan(plan) ? `${classLimitText(plan, c)} Sales` : `>${c.abovePct}% Target`);
 
   return (
     <div className="bg-white/95 dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 sm:p-7 shadow-xs space-y-6 relative overflow-hidden transition-colors duration-200">
@@ -149,15 +160,16 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
               <ExportCsvButton
                 filename={csvName('class_slabs', tierDisplayName, csvStamp())}
                 getRows={() => [
-                  ['Class', 'Achievement Threshold', 'Min Sales Required', 'Commission Rate %', 'Min Gross Incentive', 'Your Status'],
+                  ['Class', isSlabPlan(plan) ? 'Sales Slab' : 'Achievement Threshold', 'Min Sales Required', 'Commission Rate %', 'Min Gross Incentive', ...(slab ? ['Max Gross Incentive'] : []), 'Your Status'],
                   ...displayClasses.map((cls) => {
                     const minSales = minSalesForClass(plan, cls.name);
                     return [
                       cls.name,
-                      cls.abovePct === 0 ? 'Up to ' + firstQualifyingPct + '% (Not Qualified)' : '>' + cls.abovePct + '% Target',
-                      cls.abovePct === 0 ? 0 : Math.round(minSales),
+                      limitCell(cls),
+                      isNq(cls) ? 0 : Math.round(minSales),
                       Number((cls.rate * 100).toFixed(2)),
                       Math.floor(minSales * cls.rate),
+                      ...(slab ? [cls.rate > 0 ? (maxIncentiveOf(cls) ?? 'No limit') : 0] : []),
                       currentClass === cls.name ? 'Current class' : totals.sales >= minSales ? 'Achieved' : 'Not yet',
                     ];
                   }),
@@ -171,10 +183,11 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
               <thead className="bg-slate-50 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[10px] tracking-wider">
                 <tr>
                   <th className="py-3.5 px-4 font-bold">Class</th>
-                  <th className="py-3.5 px-4 font-bold">Achievement Threshold</th>
+                  <th className="py-3.5 px-4 font-bold">{slab ? 'Sales Slab' : 'Achievement Threshold'}</th>
                   <th className="py-3.5 px-4 text-right font-bold">Min Sales Required</th>
                   <th className="py-3.5 px-4 text-center font-bold">Commission Rate</th>
                   <th className="py-3.5 px-4 text-right font-bold">Min Gross Incentive</th>
+                  {slab && <th className="py-3.5 px-4 text-right font-bold">Max Gross Incentive</th>}
                   <th className="py-3.5 px-4 text-center font-bold">Your Status</th>
                   <th className="py-3.5 px-4 text-right font-bold">Action</th>
                 </tr>
@@ -213,13 +226,11 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
                       </td>
 
                       <td className="py-3.5 px-4 font-mono text-slate-600 dark:text-slate-300">
-                        {cls.abovePct === 0
-                          ? `Up to ${firstQualifyingPct}% (Not Qualified)`
-                          : `>${cls.abovePct}% Target`}
+                        {limitCell(cls)}
                       </td>
 
                       <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900 dark:text-white tabular-nums">
-                        {cls.abovePct === 0 ? '₹0' : formatCurrencyINR(minSales)}
+                        {isNq(cls) ? '₹0' : formatCurrencyINR(minSales)}
                       </td>
 
                       <td className="py-3.5 px-4 text-center font-mono font-bold">
@@ -237,6 +248,12 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
                       <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-900 dark:text-slate-200 tabular-nums">
                         {cls.rate > 0 ? formatCurrencyINR(minIncentive) : '₹0'}
                       </td>
+
+                      {slab && (
+                        <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-900 dark:text-slate-200 tabular-nums">
+                          {cls.rate <= 0 ? '₹0' : maxIncentiveOf(cls) === null ? `${formatCurrencyINR(minIncentive)}+` : formatCurrencyINR(maxIncentiveOf(cls)!)}
+                        </td>
+                      )}
 
                       <td className="py-3.5 px-4 text-center">
                         {isCurrent ? (
@@ -256,7 +273,7 @@ export const TierSlabSection: React.FC<TierSlabSectionProps> = ({
                       </td>
 
                       <td className="py-3.5 px-4 text-right">
-                        {onNavigateToSimulator && cls.abovePct > 0 && (
+                        {onNavigateToSimulator && !isNq(cls) && (
                           <button
                             type="button"
                             onClick={() => {

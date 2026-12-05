@@ -370,6 +370,7 @@ function evaluateOp(val: number, op: DeductionRule['op'], threshold: number): bo
 /**
  * C) calculateFromMetrics(metrics, plan) returns result.
  * 1. Class: the LAST class in the list for which (sales * 100 > target * abovePct). Use integer math only. If no class passes, the class is NQ.
+ *    Slab mode (plan.classMode 'slab'): the LAST class for which sales >= minSales (rupees); the target does not matter.
  * 2. achievementPct = sales / target * 100 (display only, 2 decimals).
  * 3. revenueIncentiveGross = roundHalfUp(sales * rate).
  * 4. Bands for quality, connects, talkMinutes: value >= high is "High"; value >= mid is "Mid"; else "None". Amount = amounts[className][0] for High, [1] for Mid, 0 for None. qualityScore null = band "None", amount 0. NQ agents also get bonuses.
@@ -382,13 +383,15 @@ export function calculateFromMetrics(
   plan: Plan
 ): IncentiveResult {
   // 1. Class determination: last class for which (sales * 100 > target * abovePct)
+  // Slab mode: the last class whose rupee slab the sales reach (sales >= minSales)
   let activeClass = { name: 'NQ', abovePct: 0, rate: 0 };
   const target = Math.round(plan.target);
   const sales = Math.round(metrics.sales);
 
   for (const c of plan.classes) {
     // Note: integer math
-    if (sales * 100 > target * c.abovePct) {
+    const reached = plan.classMode === 'slab' ? sales >= Math.round(c.minSales ?? 0) : sales * 100 > target * c.abovePct;
+    if (reached) {
       activeClass = c;
     }
   }

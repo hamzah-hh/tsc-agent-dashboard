@@ -6,13 +6,29 @@ import {
   preSalesMetricsFromTotals,
   resolveAgentType,
 } from './incentive';
-import { defaultHOPlan, defaultPreSalesPlan, defaultSTOREPlan } from './plans';
+import { defaultHOPlan, defaultPreSalesPlan, defaultSTOREPlan, getRevenuePlan } from './plans';
+import { minSalesForClass } from './planning';
 import { AgentRecord, AgentTotals, AgentType, Cycle, Plan, ProcessedMetrics } from './types';
 import { buildSuggestions } from './suggestions';
 import { calculateRemainingWorkingDays } from './planning';
-import { classRank, classSteps, scaleMaxPct } from './classes';
+import { classLimitText, classRank, classSteps, notQualifiedText, scaleMaxPct } from './classes';
 import { aiFingerprint, aiTextIsCurrent } from './aiText';
 import { buildLocationRows, rankRevenueRows } from './leaderboard';
+
+// --- helper for cases 31-32: the slab example, with a ₹90L target ---
+function slabPlan(): Plan {
+  return {
+    ...defaultHOPlan,
+    classMode: 'slab',
+    classes: [
+      { name: 'NQ', abovePct: 0, rate: 0, minSales: 0 },
+      { name: 'A', abovePct: 0, rate: 0.001, minSales: 3650000 },
+      { name: 'B', abovePct: 0, rate: 0.0035, minSales: 4370000 },
+      { name: 'C', abovePct: 0, rate: 0.004, minSales: 6230000 },
+      { name: 'D', abovePct: 0, rate: 0.005, minSales: 8610000 },
+    ],
+  };
+}
 
 // --- helpers for cases 25-28 ---
 const testCycle: Cycle = {
@@ -888,6 +904,47 @@ export const testCases: TestCaseDefinition[] = [
       const actual = `days ${blankDay.totals.activeDays}, calls ${blankDay.totals.calls}, avgCalls ${m.avgCalls}, tier ${res.preSales?.calls.tier}, ` +
         `filled days ${filled.totals.activeDays}, HO days ${ho.totals.activeDays}`;
       const expected = 'days 2, calls 241, avgCalls 121, tier 2, filled days 1.5, HO days 0';
+      return { passed: actual === expected, expected, actual };
+    },
+  },
+
+  // 31-33. Slab mode: fixed rupee slabs (the owner's example: up to 36.5L 0%, 36.5L 0.10%, 43.7L 0.35%, 62.3L 0.40%, 86.1L 0.50%)
+  {
+    id: 31,
+    description: 'Slab mode: the class goes by rupee slabs (at least the slab start), whatever the target; rate on all sales',
+    run: () => {
+      const plan = slabPlan();
+      const m = (sales: number) => calculateFromMetrics({ sales, avgConnects: 0, avgTalkMinutes: 0, qualityScore: null, visitsAttributed: 0, absentDays: null }, plan);
+      const got = [3649999, 3650000, 4369999, 4370000, 6230000, 8610000, 9000000].map((x) => { const r = m(x); return `${r.className}:${r.revenueIncentiveGross}`; }).join(' ');
+      const expected = 'NQ:0 A:3650 A:4370 B:15295 C:24920 D:43050 D:45000';
+      return { passed: got === expected, expected, actual: got };
+    },
+  },
+  {
+    id: 32,
+    description: 'Slab mode: screens get slab starts, rupee labels and positions on the % scale from the target',
+    run: () => {
+      const cycle: Cycle = { ...testCycle, plans: { HO: slabPlan(), STORE: defaultSTOREPlan } };
+      const plan = getRevenuePlan(cycle, 'HO');
+      const steps = classSteps(plan);
+      const actual = [
+        steps.map((s) => `${s.name}=${s.minSales}/${s.limitText}/${s.abovePct}`).join(' '),
+        minSalesForClass(plan, 'C'),
+        notQualifiedText(plan),
+        classLimitText(plan, plan.classes[4]),
+      ].join(' | ');
+      const expected = 'A=3650000/₹36.5L+/40.56 B=4370000/₹43.7L+/48.56 C=6230000/₹62.3L+/69.22 D=8610000/₹86.1L+/95.67 | 6230000 | Below ₹36.5L (Not Qualified) | ₹86.1L+';
+      return { passed: actual === expected, expected, actual };
+    },
+  },
+  {
+    id: 33,
+    description: 'Achievement mode is unchanged: >90% of target, labels in percent',
+    run: () => {
+      const plan = getRevenuePlan(testCycle, 'HO');
+      const r = calculateFromMetrics({ sales: 8100001, avgConnects: 0, avgTalkMinutes: 0, qualityScore: null, visitsAttributed: 0, absentDays: null }, plan);
+      const actual = `${r.className} ${classSteps(plan)[0].limitText} ${notQualifiedText(plan)} ${minSalesForClass(plan, 'A')}`;
+      const expected = 'A >90% Up to 90% (Not Qualified) 8100001';
       return { passed: actual === expected, expected, actual };
     },
   },
