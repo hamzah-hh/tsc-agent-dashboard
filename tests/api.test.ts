@@ -1085,8 +1085,8 @@ export async function runApiTests() {
         diwaliRows: [dw('2026-10-01', '23,000,000.00', '26,142,804.00', '6,151,607.00', '1,601,109.00'), dw('2026-10-02', '31,200,000.00', '0.00', '0.00', '0.00'), dw('oops', '1', '1', '1', '1')],
       },
     });
-    const dwWarn = (r.json?.warnings || []).find((w: string) => w.startsWith('Diwali_Projection'));
-    check('Diwali_Projection syncs; a bad row is a count-only warning', dwWarn === 'Diwali_Projection: 1 row(s) could not be read and were left out.', JSON.stringify(r.json?.warnings));
+    const dwWarn = (r.json?.warnings || []).find((w: string) => w.startsWith('Projection tabs'));
+    check('Diwali_Projection syncs; a bad row is a count-only warning', dwWarn === 'Projection tabs: 1 row(s) could not be read and were left out.', JSON.stringify(r.json?.warnings));
     r = await call('GET', '/api/cohort-report', { token: tok(anirban) });
     const diwali = r.json?.diwali || [];
     check('the report hands out the Diwali days (commas read, percent as a fraction)', diwali.length === 2 && diwali[0].projection === 23000000 && diwali[0].actual === 26142804 && diwali[0].salePct === 0.4 && diwali[0].threeMin === 1601109, JSON.stringify(diwali));
@@ -1113,6 +1113,25 @@ export async function runApiTests() {
     r = await call('GET', '/api/cohort-report-v2', { token: tok(anirban) });
     const r1 = await call('GET', '/api/cohort-report', { token: tok(anirban) });
     check('… the April onwards rows were replaced, and the other report tabs were left as they were', r.json.rows.length === 1 && r.json.rows[0].sales === 5 && (r1.json.diwali || []).length === 2 && (r1.json.company || []).length === 3, JSON.stringify([r.json.rows.length, (r1.json.diwali || []).length, (r1.json.company || []).length]));
+    // <Month><Year>_Projection tabs: Code.gs tags each row with its tab, which becomes the day's period
+    r = await call('POST', '/api/sync', {
+      headers: { 'X-Sync-Key': process.env.SYNC_KEY! },
+      body: {
+        format: 'clean-v1',
+        partial: true,
+        diwaliRows: [
+          { ...dw('2026-10-01', '100', '90', '10', '5'), Projection_Tab: 'Diwali_Projection' },
+          { ...dw('2026-12-01', '200', '0', '0', '0'), Projection_Tab: 'December2026_Projection' },
+          { ...dw('2026-12-02', '300', '0', '0', '0'), Projection_Tab: 'December2026_Projection' },
+        ],
+      },
+    });
+    r = await call('GET', '/api/cohort-report', { token: tok(anirban) });
+    const projDays = r.json?.diwali || [];
+    check('projection tabs: each day carries its period (December2026_Projection -> "December 2026", Diwali_Projection -> "Diwali")',
+      projDays.length === 3 && projDays[0].period === 'Diwali' && projDays[2].period === 'December 2026', JSON.stringify(projDays.map((d: any) => d.period)));
+    check('projection tabs: periods are listed newest first', cr.projectionPeriods(projDays).join() === 'December 2026,Diwali', cr.projectionPeriods(projDays).join());
+    check('projection tabs: rows saved before periods existed count as Diwali', cr.projectionPeriods([{ date: '2026-10-01' } as any]).join() === 'Diwali' && cr.projectionPeriodOf('january2027_projection') === 'January 2027');
     r = await call('POST', '/api/sync', { headers: { 'X-Sync-Key': 'wrong' }, body: { format: 'clean-v1', partial: true, cohortV2Rows: [] } });
     check('selected-sheets sync still needs the sync key (401)', r.status === 401, `${r.status}`);
 

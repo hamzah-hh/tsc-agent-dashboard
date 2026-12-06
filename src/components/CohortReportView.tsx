@@ -13,6 +13,7 @@ import {
   DiwaliDay,
   attributedRevenue,
   diwaliTotals,
+  projectionPeriods,
   companyForPeriod,
   cohortTableForPeriod,
   growth,
@@ -344,7 +345,7 @@ export function CohortReportView({ getIdToken }: CohortReportViewProps) {
           company={company}
           tags={periods.map((p, i) => (i === 0 ? 'Base' : periodTag(base, p) || `Comparison ${i}`))}
         />
-        <DiwaliSection days={diwali} />
+        <ProjectionSection days={diwali} />
       </div>
       <AprilAttributionSection getIdToken={getIdToken} periods={periods} picked={picked} onPick={setPicked} />
     </div>
@@ -836,16 +837,29 @@ function ragByRank(values: Array<number | null>): Array<Rag | null> {
 }
 
 /**
- * Diwali projection (Diwali_Projection tab): the company's daily projection against the actual, with attributed
+ * The projection tabs of the Reports sheet (Diwali_Projection, December2026_Projection, ...): one period at a
+ * time, the newest first, with a picker when there is more than one.
+ */
+function ProjectionSection({ days }: { days: DiwaliDay[] }) {
+  const periods = useMemo(() => projectionPeriods(days), [days]);
+  const [picked, setPicked] = useState('');
+  const period = periods.includes(picked) ? picked : periods[0] || '';
+  const shown = useMemo(() => days.filter((d) => (d.period || 'Diwali') === period), [days, period]);
+  return <DiwaliSection days={shown} period={period} periods={periods} onPick={setPicked} />;
+}
+
+/**
+ * One projection period (Diwali_Projection or a <Month><Year>_Projection tab): the company's daily projection against the actual, with attributed
  * and 3 minute revenue as a share of the actual. Days with an actual of 0 are still ahead.
  */
-function DiwaliSection({ days }: { days: DiwaliDay[] }) {
+function DiwaliSection({ days, period, periods, onPick }: { days: DiwaliDay[]; period: string; periods: string[]; onPick: (p: string) => void }) {
   // Days without data yet are folded away until asked for
   const [showAhead, setShowAhead] = useState(false);
   if (days.length === 0) {
     return (
       <section className={`${card} p-5 text-xs text-slate-500 dark:text-slate-400`}>
-        No Diwali projection yet. It arrives with the next sync of the Diwali_Projection tab (paste the updated Code.gs first).
+        No projection yet. It arrives with the next sync of a projection tab in the Reports sheet, named like December2026_Projection
+        (paste the latest Code.gs first).
       </section>
     );
   }
@@ -875,12 +889,26 @@ function DiwaliSection({ days }: { days: DiwaliDay[] }) {
   return (
     <section className={`${card} overflow-hidden`}>
       <h3 className="px-4 py-2.5 text-sm font-bold text-slate-950 dark:text-white border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-        <span>
-          Diwali Projection
-          <span className="ml-2 text-[11px] font-normal text-slate-500 dark:text-slate-400">Diwali_Projection tab; achievement = actual / projection</span>
+        <span className="flex items-center gap-2 flex-wrap">
+          {period} Projection
+          {periods.length > 1 && (
+            <select
+              aria-label="Projection period"
+              value={period}
+              onChange={(e) => onPick(e.target.value)}
+              className="text-xs font-semibold rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5"
+            >
+              {periods.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          )}
+          <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">achievement = actual / projection</span>
         </span>
         <ExportCsvButton
-          filename="diwali_projection"
+          filename={`${period.replace(/\s+/g, '').toLowerCase()}_projection`}
           title="Every day, including the days still ahead"
           getRows={() => [
             ['Date', 'Day', 'Week Flag', 'Sale %', 'Company Projection', 'Company Actual', 'Achievement %', 'Attributed Revenue', 'Attributed %', '3 min Revenue', '3 min %'],

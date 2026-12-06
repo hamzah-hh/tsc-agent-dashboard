@@ -1284,7 +1284,7 @@ async function saveReportTabs(tabs: CleanSheetTabs, warnings: string[]): Promise
       },
     },
     {
-      tab: 'Diwali_Projection',
+      tab: 'Projection tabs',
       rows: tabs.diwaliRows,
       run: async (rows) => {
         const p = parseDiwaliRows(rows);

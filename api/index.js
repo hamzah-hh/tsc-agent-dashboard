@@ -2550,6 +2550,12 @@ import crypto2 from "crypto";
 
 // src/shared/cohortReport.ts
 var COHORT_REPORT_VIEWERS = ["anirban.tsc@gmail.com", "anirban@thesleepcompany.in", "agha.h489@gmail.com"];
+function projectionPeriodOf(tabName) {
+  const base = String(tabName || "").trim().replace(/_?projection$/i, "").replace(/_/g, " ").trim();
+  if (!base) return "Diwali";
+  const m = /^([A-Za-z]+)\s*(\d{4})$/.exec(base);
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}` : base;
+}
 
 // server-cohort-report.ts
 var CHUNK2 = 2e3;
@@ -2670,6 +2676,7 @@ function parseDiwaliRows(rows) {
     const sp = pick3(row, "Sale_Percentage", "Sale Percentage");
     const spn = Number(sp.replace(/[,%\s]/g, ""));
     out.push({
+      period: projectionPeriodOf(pick3(row, "Projection_Tab") || "Diwali_Projection"),
       date,
       dow: pick3(row, "DoW"),
       weekFlag: pick3(row, "Week_Flag"),
@@ -2680,7 +2687,7 @@ function parseDiwaliRows(rows) {
       threeMin: n(row, "3_min_Revenue", "3_Minute_Revenue")
     });
   }
-  return { rows: out.sort((a, b) => a.date.localeCompare(b.date)), skipped };
+  return { rows: out.sort((a, b) => a.date.localeCompare(b.date) || String(a.period).localeCompare(String(b.period))), skipped };
 }
 var diwaliRef = () => adminDb.collection("privateReports").doc("diwali");
 async function saveDiwali(rows) {
@@ -3504,7 +3511,7 @@ async function saveReportTabs(tabs, warnings) {
       }
     },
     {
-      tab: "Diwali_Projection",
+      tab: "Projection tabs",
       rows: tabs.diwaliRows,
       run: async (rows) => {
         const p = parseDiwaliRows(rows);
@@ -3744,7 +3751,7 @@ var REPORT_TAB_KEYS = {
   cohortRows: "Anirban_Ref",
   cohortV2Rows: "Anirban_Cohort_Reportv2",
   companyDodRows: "Company_DOD",
-  diwaliRows: "Diwali_Projection",
+  diwaliRows: "Projection tabs (<Month><Year>_Projection)",
   businessOverviewRows: "Business_Overview"
 };
 var AGENT_TAB_KEYS = ["agentsRows", "ordersRows", "visitsRows", "dialerRows", "preSalesRows", "qualityRows", "breaksRows", "targetsRows"];

@@ -62,7 +62,7 @@ export const REPORT_TAB_KEYS = {
   cohortRows: 'Anirban_Ref',
   cohortV2Rows: 'Anirban_Cohort_Reportv2',
   companyDodRows: 'Company_DOD',
-  diwaliRows: 'Diwali_Projection',
+  diwaliRows: 'Projection tabs (<Month><Year>_Projection)',
   businessOverviewRows: 'Business_Overview',
 } as const;
 

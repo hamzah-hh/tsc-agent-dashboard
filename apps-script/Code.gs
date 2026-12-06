@@ -405,9 +405,34 @@ var SYNC_GROUPS_ = [
   { id: 'cohort', label: 'Anirban_Ref (Talk Time Cohort report)', keys: ['cohortRows'] },
   { id: 'cohortV2', label: 'Anirban_Cohort_Reportv2 (April onwards attribution)', keys: ['cohortV2Rows'] },
   { id: 'companyDod', label: 'Company_DOD', keys: ['companyDodRows'] },
-  { id: 'diwali', label: 'Diwali_Projection', keys: ['diwaliRows'] },
+  { id: 'diwali', label: 'Projections (every <Month><Year>_Projection tab, e.g. December2026_Projection)', keys: ['diwaliRows'] },
   { id: 'businessOverview', label: 'Business_Overview (past months)', keys: ['businessOverviewRows'] },
 ];
+
+/**
+ * The projection tabs: Diwali_Projection and every <Month><Year>_Projection tab (December2026_Projection, ...).
+ * All of them are sent together, each row tagged with its tab, because the dashboard keeps one list of
+ * projection days and shows one period at a time.
+ */
+function projectionSheets_(ss) {
+  return ss.getSheets().filter(function (sh) {
+    return /_Projection$/i.test(sh.getName());
+  });
+}
+
+function readProjectionTabs_(ss, timeZone) {
+  var rows = [];
+  var sheets = projectionSheets_(ss);
+  for (var i = 0; i < sheets.length; i++) {
+    var name = sheets[i].getName();
+    var tabRows = readTab_(ss, name, timeZone);
+    for (var r = 0; r < tabRows.length; r++) {
+      tabRows[r].Projection_Tab = name;
+      rows.push(tabRows[r]);
+    }
+  }
+  return rows;
+}
 
 /** Every tab of the full sync. Report tabs that do not exist in this spreadsheet are left out, so they are never emptied. */
 function cleanPayload_(ss, onlyKeys) {
@@ -418,6 +443,10 @@ function cleanPayload_(ss, onlyKeys) {
   for (var key in CLEAN_TABS_) {
     if (onlyKeys && onlyKeys.indexOf(key) < 0) continue;
     var isCore = coreKeys.indexOf(key) >= 0;
+    if (key === 'diwaliRows') {
+      if (projectionSheets_(ss).length > 0) data[key] = readProjectionTabs_(ss, timeZone);
+      continue;
+    }
     if (!isCore && !ss.getSheetByName(CLEAN_TABS_[key])) continue;
     data[key] = readTab_(ss, CLEAN_TABS_[key], timeZone);
   }
@@ -432,7 +461,11 @@ function showSyncPicker() {
     var g = SYNC_GROUPS_[i];
     var missing = [];
     for (var k = 0; k < g.keys.length; k++) {
-      if (!ss.getSheetByName(CLEAN_TABS_[g.keys[k]])) missing.push(CLEAN_TABS_[g.keys[k]]);
+      if (g.keys[k] === 'diwaliRows') {
+        if (projectionSheets_(ss).length === 0) missing.push('projection tab');
+      } else if (!ss.getSheetByName(CLEAN_TABS_[g.keys[k]])) {
+        missing.push(CLEAN_TABS_[g.keys[k]]);
+      }
     }
     // The incentive data needs its Agents tab; a report tab needs its own tab
     var exists = g.required ? !!ss.getSheetByName(g.required) : missing.length === 0;

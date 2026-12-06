@@ -462,6 +462,8 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
         if (workbook.SheetNames.includes('Agents')) {
           const tabRows = (name: string) =>
             workbook.SheetNames.includes(name) ? (XLSX.utils.sheet_to_json(workbook.Sheets[name], { defval: '' }) as any[]) : [];
+          // Diwali_Projection and every <Month><Year>_Projection tab
+          const projectionTabs = workbook.SheetNames.filter((n) => /_Projection$/i.test(n));
           const cleanTabs = {
             agentsRows: tabRows('Agents'),
             ordersRows: tabRows('Orders'),
@@ -471,11 +473,12 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
             qualityRows: tabRows('Quality'),
             breaksRows: tabRows('Breaks'),
             targetsRows: tabRows('Targets'),
-            cohortRows: tabRows('Anirban_Ref'),
+            // Report tabs only when the file has them: a missing tab must not empty the saved report
+            ...(workbook.SheetNames.includes('Anirban_Ref') ? { cohortRows: tabRows('Anirban_Ref') } : {}),
             ...(workbook.SheetNames.includes('Anirban_Cohort_Reportv2') ? { cohortV2Rows: tabRows('Anirban_Cohort_Reportv2') } : {}),
-            companyDodRows: tabRows('Company_DOD'),
-            diwaliRows: tabRows('Diwali_Projection'),
-            businessOverviewRows: tabRows('Business_Overview'),
+            ...(workbook.SheetNames.includes('Company_DOD') ? { companyDodRows: tabRows('Company_DOD') } : {}),
+            ...(projectionTabs.length ? { diwaliRows: projectionTabs.flatMap((n) => tabRows(n).map((r) => ({ ...r, Projection_Tab: n }))) } : {}),
+            ...(workbook.SheetNames.includes('Business_Overview') ? { businessOverviewRows: tabRows('Business_Overview') } : {}),
           };
           setFileStats({ mainCount: 0, qualityCount: cleanTabs.qualityRows.length, mainRows: [], qualityRows: [], cleanTabs });
           return;

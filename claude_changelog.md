@@ -218,14 +218,16 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 
 ### 9.4 Reports sheet (built 6 Dec)
 - **Setting**: `AppConfig.reportsSheetUrl` in `config/app`. Set or cleared in Admin > Incentive cycles and rules (card at the top) via `POST /api/admin/reports-sheet` `{ url }` (Super Admin; empty clears). `GET /api/admin/cycles` returns it. Refused: a link that is not a Google Sheet, and the **active** cycle's own sheet. A past cycle's sheet is allowed, so the parked Diwali sheet can become the Reports sheet and keep its history.
-- **Report tabs** (`REPORT_TAB_KEYS` in `src/shared/cycleRules.ts`): Anirban_Ref, Anirban_Cohort_Reportv2, Company_DOD, Diwali_Projection, Business_Overview. Agent tabs: `AGENT_TAB_KEYS`. Each report tab replaces its whole saved copy on every sync, which is why they must come from one sheet that keeps all months.
+- **Report tabs** (`REPORT_TAB_KEYS` in `src/shared/cycleRules.ts`): Anirban_Ref, Anirban_Cohort_Reportv2, Company_DOD, the projection tabs, Business_Overview. Agent tabs: `AGENT_TAB_KEYS`. Each report tab replaces its whole saved copy on every sync, which is why they must come from one sheet that keeps all months.
 - **`/api/sync`** when a Reports sheet is set:
   - From the Reports sheet (`spreadsheetId` matches): only its report tabs are saved (`processReportTabs`, no sync log, data bar unchanged). Agent tabs in it are ignored with a warning. Not affected by the active cycle's sheet guard. An old Code.gs (no `clean-v1`) gets 400 "needs the latest Code.gs".
   - From the active cycle's sheet: report tabs in the payload are dropped and named in a warning ("… ignored: report tabs sync from the Reports sheet only"); agent data syncs as before.
   - Any other sheet: 409 as before (cycle sheet guard).
   - With no Reports sheet set, nothing changes: report tabs from any accepted sheet are saved.
 - A cycle whose sheet is the Reports sheet cannot be made active, and the active cycle cannot be given it (400).
-- **Code.gs**: a sheet with no `Agents` and no `MainSheet` tab but with report tabs sends them as a report-only (`partial`) sync, from the menu and from the daily trigger. Paste the latest Code.gs into the Reports sheet. Tab names are unchanged (still `Diwali_Projection`).
+- **Code.gs**: a sheet with no `Agents` and no `MainSheet` tab but with report tabs sends them as a report-only (`partial`) sync, from the menu and from the daily trigger. Paste the latest Code.gs into the Reports sheet.
+- **Projection tabs** (owner's naming, 6 Dec): one tab per period, named `<Month><Year>_Projection` (e.g. `December2026_Projection`); the old `Diwali_Projection` keeps working. Code.gs (`projectionSheets_`, `readProjectionTabs_`) sends **every** tab ending in `_Projection` as `diwaliRows`, each row tagged `Projection_Tab` with its tab name. The server (`parseDiwaliRows`) turns that into `DiwaliDay.period` via `projectionPeriodOf` ("December2026_Projection" → "December 2026", "Diwali_Projection" → "Diwali"; rows saved earlier without a period count as "Diwali"). The private cohort report shows one period at a time (`ProjectionSection` in `CohortReportView.tsx`): newest period first, a picker when there is more than one, CSV named after the period. Keep old months' projection tabs in the Reports sheet: the saved list is replaced on every sync. Sync warnings now say "Projection tabs" instead of "Diwali_Projection".
+- Admin file import (`TestCenter.tsx`) now sends a report tab only if the file has it (a missing tab used to empty the saved report), and reads every `_Projection` tab the same way.
 - **Tests**: 10 checks "reports sheet: …" in the cycles section of `tests/api.test.ts`.
 
 ### 9.2 Others
@@ -280,6 +282,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **6 Dec** Projection tabs named `<Month><Year>_Projection` (all synced, one period shown at a time with a picker); file import no longer empties report tabs the file lacks (see 9.4). Server checks now 578.
 - **6 Dec** **Reports sheet**: one fixed sheet for the report tabs (company, Anirban cohort, projection, Business Overview), one agent data sheet per cycle. Admin setting, sync routing, Code.gs report-only sync, 10 tests (see 9.4). Server checks now 575.
 - **5 Dec** Classes/slabs can be added or removed per plan (1 to 8 after NQ), with bonus amounts following each class (see section 5).
 - **5 Dec** **Coaching removed** (owner: no value add): the Revenue tab's "Performance Pulse / AI Coaching Advice" banner and "Daily Coaching Checklist", the same two on the Pre Sales tab, the Gemini AI text step in every sync (syncs no longer report `aiOk`/`aiSkipped`), the Admin "AI Coaching Suggestions" section and its routes `/api/admin/test-ai` and `/api/admin/generate-ai-all` (now 404), the readiness "AI" check, and `aiEnabled`/`aiTone` handling. Deleted `server-ai.ts`, `suggestions.ts`, `aiText.ts` and their tests (calc cases 25, 28 and the tips part of 36; the API "AI text" section became a plain sync sequence). `GEMINI_API_KEY` dropped from `.env.example`. The agent guide's Revenue page still says "Includes coaching tips".

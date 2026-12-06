@@ -181,8 +181,13 @@ export function growth(current: number | null, earlier: number | null): number |
   return current / earlier - 1;
 }
 
-/** One day of the Diwali_Projection tab: the company's projection against what was achieved. */
+/**
+ * One day of a projection tab (Diwali_Projection, or <Month><Year>_Projection such as December2026_Projection):
+ * the company's projection against what was achieved.
+ */
 export interface DiwaliDay {
+  /** The period the day belongs to, from its tab name: "December 2026", "Diwali". Missing on rows saved before 6 Dec = "Diwali". */
+  period?: string;
   date: string; // 'YYYY-MM-DD'
   dow: string;
   weekFlag: string; // Weekday / Weekend
@@ -191,6 +196,24 @@ export interface DiwaliDay {
   actual: number;
   attributed: number;
   threeMin: number;
+}
+
+/** "December2026_Projection" -> "December 2026"; "Diwali_Projection" -> "Diwali"; anything else without the suffix as it is. */
+export function projectionPeriodOf(tabName: string | undefined | null): string {
+  const base = String(tabName || '').trim().replace(/_?projection$/i, '').replace(/_/g, ' ').trim();
+  if (!base) return 'Diwali';
+  const m = /^([A-Za-z]+)\s*(\d{4})$/.exec(base);
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}` : base;
+}
+
+/** The periods of the projection days, newest (latest date) first. */
+export function projectionPeriods(days: DiwaliDay[]): string[] {
+  const last = new Map<string, string>();
+  for (const d of days) {
+    const p = d.period || 'Diwali';
+    if (!last.has(p) || d.date > last.get(p)!) last.set(p, d.date);
+  }
+  return [...last.entries()].sort((a, b) => b[1].localeCompare(a[1])).map(([p]) => p);
 }
 
 export interface DiwaliTotals {

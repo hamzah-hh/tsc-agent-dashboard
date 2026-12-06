@@ -8,7 +8,7 @@
 import crypto from 'crypto';
 import { adminDb } from './server-firebase-admin';
 import { normalizeEmail } from './src/shared/incentive';
-import { COHORT_REPORT_VIEWERS, CohortRow, CompanyDay, DiwaliDay } from './src/shared/cohortReport';
+import { COHORT_REPORT_VIEWERS, CohortRow, CompanyDay, DiwaliDay, projectionPeriodOf } from './src/shared/cohortReport';
 import { sheetDateTime } from './server-clean-sheet';
 
 const CHUNK = 2000;
@@ -137,7 +137,11 @@ export async function cohortReportStatus(): Promise<{ count: number; updatedAt: 
   return { count: d.count || 0, updatedAt: d.updatedAt || null };
 }
 
-/** Reads the Diwali_Projection tab (one row per day). A row without a date is counted in `skipped`. */
+/**
+ * Reads the projection tabs (one row per day). Code.gs tags each row with its tab in `Projection_Tab`
+ * (Diwali_Projection, December2026_Projection, ...), which becomes the day's period. A row without a date is
+ * counted in `skipped`.
+ */
 export function parseDiwaliRows(rows: any[]): { rows: DiwaliDay[]; skipped: number } {
   const out: DiwaliDay[] = [];
   let skipped = 0;
@@ -156,6 +160,7 @@ export function parseDiwaliRows(rows: any[]): { rows: DiwaliDay[]; skipped: numb
     const sp = pick(row, 'Sale_Percentage', 'Sale Percentage');
     const spn = Number(sp.replace(/[,%\s]/g, ''));
     out.push({
+      period: projectionPeriodOf(pick(row, 'Projection_Tab') || 'Diwali_Projection'),
       date,
       dow: pick(row, 'DoW'),
       weekFlag: pick(row, 'Week_Flag'),
@@ -166,7 +171,7 @@ export function parseDiwaliRows(rows: any[]): { rows: DiwaliDay[]; skipped: numb
       threeMin: n(row, '3_min_Revenue', '3_Minute_Revenue'),
     });
   }
-  return { rows: out.sort((a, b) => a.date.localeCompare(b.date)), skipped };
+  return { rows: out.sort((a, b) => a.date.localeCompare(b.date) || String(a.period).localeCompare(String(b.period))), skipped };
 }
 
 const diwaliRef = () => adminDb.collection('privateReports').doc('diwali');
