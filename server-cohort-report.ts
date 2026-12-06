@@ -176,8 +176,29 @@ export function parseDiwaliRows(rows: any[]): { rows: DiwaliDay[]; skipped: numb
 
 const diwaliRef = () => adminDb.collection('privateReports').doc('diwali');
 
+/**
+ * Saves projection days per period: the periods in `rows` replace their saved days, every other period stays.
+ * Each monthly sheet sends only its own Projection_<Month><Year> tab, so the earlier months must be kept.
+ */
 export async function saveDiwali(rows: DiwaliDay[]): Promise<void> {
-  await diwaliRef().set({ rows, count: rows.length, updatedAt: new Date().toISOString() });
+  const periodOf = (d: DiwaliDay) => d.period || 'Diwali';
+  const incoming = new Set(rows.map(periodOf));
+  const kept = (await loadDiwali()).filter((d) => !incoming.has(periodOf(d)));
+  const merged = [...kept, ...rows].sort((a, b) => a.date.localeCompare(b.date) || periodOf(a).localeCompare(periodOf(b)));
+  await diwaliRef().set({ rows: merged, count: merged.length, updatedAt: new Date().toISOString() });
+}
+
+/** The Quality tab of the main sheet (every month), as it was sent. Each monthly sync uses it. */
+const mainQualityRef = () => adminDb.collection('privateReports').doc('mainQuality');
+
+export async function saveMainQuality(rows: any[]): Promise<void> {
+  await mainQualityRef().set({ rows, count: rows.length, updatedAt: new Date().toISOString() });
+}
+
+export async function loadMainQuality(): Promise<{ rows: any[]; updatedAt: string | null }> {
+  const snap = await mainQualityRef().get();
+  const data: any = snap.exists ? snap.data() : null;
+  return { rows: Array.isArray(data?.rows) ? data.rows : [], updatedAt: data?.updatedAt || null };
 }
 
 export async function loadDiwali(): Promise<DiwaliDay[]> {

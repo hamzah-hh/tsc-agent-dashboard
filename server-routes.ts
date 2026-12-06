@@ -15,7 +15,7 @@ import {
 } from './server-import';
 import { isCleanSheetPayload } from './server-clean-sheet';
 import { loadTeamOps } from './server-team-ops';
-import { canSeeCohortReport, cohortReportStatus, loadCohortRows, loadCohortV2Rows, loadCompanyDod, loadDiwali } from './server-cohort-report';
+import { canSeeCohortReport, cohortReportStatus, loadCohortRows, loadCohortV2Rows, loadCompanyDod, loadDiwali, loadMainQuality } from './server-cohort-report';
 import { TeamSummaryResponse } from './src/shared/teamOps';
 import { buildReadiness } from './server-readiness';
 import { normalizeEmail } from './src/shared/incentive';
@@ -359,20 +359,22 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
         const sent = typeof req.body?.spreadsheetId === 'string' ? req.body.spreadsheetId : '';
         const reportKeys = Object.keys(REPORT_TAB_KEYS) as Array<keyof typeof REPORT_TAB_KEYS>;
 
-        // The fixed Reports sheet (same every cycle): only its report tabs are saved. Agent tabs in it are
-        // ignored, so it can never overwrite a cycle's incentive data.
+        // The fixed main sheet (same every cycle; reportsSheetUrl): its report tabs, Quality and any projection
+        // tab are saved. Monthly tabs in it are ignored, so it can never overwrite a cycle's incentive data.
+        // Quality is stored and used by the next monthly sync.
         const reportsSheet = sheetIdOf(appConfig.reportsSheetUrl);
         if (reportsSheet && sent === reportsSheet) {
           if (req.body?.format !== 'clean-v1') {
-            throw new HttpError(400, 'The Reports sheet needs the latest Code.gs: paste it into that sheet\'s script editor.');
+            throw new HttpError(400, 'The main sheet needs the latest Code.gs: paste it into that sheet\'s script editor.');
           }
           const only: Record<string, any> = { format: 'clean-v1', partial: true };
-          for (const k of reportKeys) if (Array.isArray(req.body[k])) only[k] = req.body[k];
+          for (const k of [...reportKeys, 'diwaliRows', 'qualityRows']) if (Array.isArray(req.body[k])) only[k] = req.body[k];
           const out = await processReportTabs(only);
-          if (AGENT_TAB_KEYS.some((k) => Array.isArray(req.body[k]) && req.body[k].length > 0)) {
-            out.warnings.push('This is the Reports sheet: its agent tabs (Agents, Orders and the rest) were ignored. Agent data syncs from the active cycle\'s own sheet.');
+          if (AGENT_TAB_KEYS.some((k) => k !== 'qualityRows' && Array.isArray(req.body[k]) && req.body[k].length > 0)) {
+            out.warnings.push('This is the main sheet: its monthly tabs (Agents, Orders and the rest) were ignored. Agent data syncs from the active cycle\'s own monthly sheet.');
           }
-          if (out.saved.length === 0) out.warnings.push('No report tab was found in the Reports sheet.');
+          if (only.qualityRows) out.warnings.push('Quality saved: payouts use it from the next sync of the monthly sheet.');
+          if (out.saved.length === 0) out.warnings.push('No main-sheet tab was found.');
           return res.json(out);
         }
 
@@ -389,9 +391,12 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
             );
           }
         }
-        // With a Reports sheet set, report tabs from a cycle sheet are left out: a cycle sheet holds one
-        // period, and saving its report tabs would replace the whole history kept from the Reports sheet.
+        // With a main sheet set, its tabs in a monthly sheet are left out: a monthly sheet holds one period, and
+        // saving them would replace the whole history kept from the main sheet. Quality comes from the main sheet's
+        // stored copy (every month; the cycle's months are picked out when the data is built). The projection
+        // is kept per month, so a monthly sheet may send its own.
         const ignoredReports: string[] = [];
+        const qualityNotes: string[] = [];
         if (reportsSheet && req.body?.format === 'clean-v1') {
           for (const k of reportKeys) {
             if (req.body[k] !== undefined) {
@@ -399,13 +404,22 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
               delete req.body[k];
             }
           }
+          if (Array.isArray(req.body.qualityRows) && req.body.qualityRows.length > 0) ignoredReports.push('Quality');
+          if (req.body.partial === true) {
+            delete req.body.qualityRows;
+          } else {
+            const mainQuality = await loadMainQuality();
+            req.body.qualityRows = mainQuality.rows;
+            if (mainQuality.rows.length === 0) qualityNotes.push('No Quality data from the main sheet yet: quality scores count as 0 until the main sheet syncs.');
+          }
         }
         const ignoredNote = ignoredReports.length
-          ? `${ignoredReports.join(', ')} ignored: report tabs sync from the Reports sheet only.`
+          ? `${ignoredReports.join(', ')} ignored: ${ignoredReports.length > 1 ? 'these tabs sync' : 'this tab syncs'} from the main sheet only.`
           : '';
         if (isCleanSheetPayload(req.body)) {
           const done = await processCleanSheetImport('apps-script', req.body);
           if (ignoredNote) done.warnings.push(ignoredNote);
+          done.warnings.push(...qualityNotes);
           await announceDataUpdated(done, 'apps-script');
           return res.json(done);
         }
@@ -796,7 +810,7 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
     })
   );
 
-  // The fixed Reports sheet: report tabs sync from it only. Empty clears it (any sheet's report tabs count again).
+  // The fixed main sheet (reportsSheetUrl): Quality and the report tabs sync from it only. Empty clears it.
   api.post(
     '/api/admin/reports-sheet',
     route(async (req, res) => {
@@ -805,10 +819,10 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
       if (url) {
         const id = sheetIdOf(url);
         if (!id) throw new HttpError(400, 'Paste the full link of a Google Sheet (https://docs.google.com/spreadsheets/d/...).');
-        // A past cycle's sheet may become the Reports sheet (the parked sheet keeps the history); the active one may not
+        // A past cycle's sheet may become the main sheet (the parked sheet keeps the history); the active one may not
         const clash = (await listCycles(appConfig.activeCycleId)).find((c) => c.active && sheetIdOf(c.sheetUrl) === id);
         if (clash) {
-          throw new HttpError(400, `That sheet is the agent data sheet of the active cycle "${clash.name || clash.id}". The Reports sheet must be a different sheet.`);
+          throw new HttpError(400, `That sheet is the monthly sheet of the active cycle "${clash.name || clash.id}". The main sheet must be a different sheet.`);
         }
       }
       await adminDb.collection('config').doc('app').set({ reportsSheetUrl: url }, { merge: true });
@@ -830,10 +844,10 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
       if (create && existing.exists) throw new HttpError(409, `A cycle with the id "${checked.id}" already exists. Pick another name or id.`);
       if (!create && !existing.exists) throw new HttpError(404, `There is no cycle "${checked.id}".`);
       const reportsSheet = sheetIdOf(appConfig.reportsSheetUrl);
-      // A past cycle may keep its link to the parked sheet that became the Reports sheet; a cycle that is
+      // A past cycle may keep its link to the parked sheet that became the main sheet; a cycle that is
       // or becomes active may not (activate checks the same)
       if (reportsSheet && checked.id === appConfig.activeCycleId && sheetIdOf(checked.cycle.sheetUrl) === reportsSheet) {
-        throw new HttpError(400, 'That Google Sheet is the Reports sheet. Give the active cycle its own sheet for agent data.');
+        throw new HttpError(400, 'That Google Sheet is the main sheet. Give the active cycle its own monthly sheet.');
       }
 
       const isActive = checked.id === appConfig.activeCycleId;
@@ -871,7 +885,7 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
       if (!checked.ok) throw new HttpError(400, `Fix this cycle's rules before making it active: ${checked.errors.join(' ')}`);
       const reportsSheet = sheetIdOf(appConfig.reportsSheetUrl);
       if (reportsSheet && sheetIdOf(checked.cycle.sheetUrl) === reportsSheet) {
-        throw new HttpError(400, 'This cycle\'s Google Sheet is the Reports sheet. Give the cycle its own sheet for agent data first.');
+        throw new HttpError(400, 'This cycle\'s Google Sheet is the main sheet. Give the cycle its own monthly sheet first.');
       }
 
       const previous = appConfig.activeCycleId;

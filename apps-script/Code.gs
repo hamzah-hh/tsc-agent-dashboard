@@ -80,8 +80,8 @@ function syncAll() {
     return;
   }
 
-  // Clean layout (an Agents tab): send the six input tabs and stop here
-  if (ss.getSheetByName('Agents')) {
+  // Monthly sheet (an Agents tab, plain or Agents_<Month><Year>): send its tabs and stop here
+  if (findTab_(ss, 'Agents')) {
     sendPayload_(interactive, ss, syncUrl, syncKey, cleanPayload_(ss));
     return;
   }
@@ -89,10 +89,11 @@ function syncAll() {
   var mainSheet = ss.getSheetByName('MainSheet');
   var qualitySheet = ss.getSheetByName('D-1_QualityAudit_Summary');
 
-  // Reports sheet (no Agents tab, the same sheet every cycle): send only the report tabs it has
+  // Main sheet (no Agents tab, the same sheet every cycle): send only the main-sheet tabs it has
   if (!mainSheet) {
     var reportKeys = [];
     for (var g = 1; g < SYNC_GROUPS_.length; g++) reportKeys = reportKeys.concat(SYNC_GROUPS_[g].keys);
+    if (findTab_(ss, 'Quality')) reportKeys.push('qualityRows');
     var reportPayload = cleanPayload_(ss, reportKeys);
     var found = 0;
     for (var r = 0; r < reportKeys.length; r++) if (reportPayload[reportKeys[r]]) found++;
@@ -104,7 +105,7 @@ function syncAll() {
   }
 
   if (!mainSheet) {
-    report_(interactive, ss, 'Error', "Nothing to sync: this sheet has no 'Agents' tab (agent data) and no report tab.", true);
+    report_(interactive, ss, 'Error', "Nothing to sync: this sheet has no 'Agents' tab (monthly sheet) and no main-sheet tab.", true);
     return;
   }
 
@@ -366,8 +367,26 @@ var CLEAN_TABS_ = {
   diwaliRows: 'Diwali_Projection',
 };
 
+/**
+ * A tab by its plain name ('Orders') or with a month suffix ('Orders_December2026'), as each monthly sheet names
+ * them. Two tabs that both fit would be a guess, so that stops the sync with a message.
+ */
+function findTab_(ss, name) {
+  var exact = ss.getSheetByName(name);
+  if (exact) return exact;
+  var re = new RegExp('^' + name + '_[A-Za-z]+[0-9]{4}$', 'i');
+  var found = ss.getSheets().filter(function (sh) {
+    return re.test(sh.getName());
+  });
+  if (found.length > 1) {
+    throw new Error('This sheet has more than one ' + name + ' tab (' + found.map(function (sh) { return sh.getName(); }).join(', ') +
+      '). Keep one month per sheet.');
+  }
+  return found.length ? found[0] : null;
+}
+
 function readTab_(ss, name, timeZone) {
-  var sheet = ss.getSheetByName(name);
+  var sheet = findTab_(ss, name);
   if (!sheet) return [];
   var data = sheet.getDataRange().getValues();
   var rows = [];
@@ -398,25 +417,26 @@ function readTab_(ss, name, timeZone) {
 var SYNC_GROUPS_ = [
   {
     id: 'core',
-    label: 'Incentive data: Agents, Orders, Visits, Dialer, PreSales, Quality, Breaks, Targets',
+    label: 'Incentive data (monthly sheet): Agents, Orders, Visits, Dialer, PreSales, Breaks, Targets',
     keys: ['agentsRows', 'ordersRows', 'visitsRows', 'dialerRows', 'preSalesRows', 'qualityRows', 'breaksRows', 'targetsRows'],
     required: 'Agents',
   },
+  { id: 'quality', label: 'Quality (main sheet)', keys: ['qualityRows'] },
   { id: 'cohort', label: 'Anirban_Ref (Talk Time Cohort report)', keys: ['cohortRows'] },
   { id: 'cohortV2', label: 'Anirban_Cohort_Reportv2 (April onwards attribution)', keys: ['cohortV2Rows'] },
   { id: 'companyDod', label: 'Company_DOD', keys: ['companyDodRows'] },
-  { id: 'diwali', label: 'Projections (every <Month><Year>_Projection tab, e.g. December2026_Projection)', keys: ['diwaliRows'] },
+  { id: 'diwali', label: 'Projection (Projection_<Month><Year>, e.g. Projection_December2026)', keys: ['diwaliRows'] },
   { id: 'businessOverview', label: 'Business_Overview (past months)', keys: ['businessOverviewRows'] },
 ];
 
 /**
- * The projection tabs: Diwali_Projection and every <Month><Year>_Projection tab (December2026_Projection, ...).
- * All of them are sent together, each row tagged with its tab, because the dashboard keeps one list of
- * projection days and shows one period at a time.
+ * The projection tabs: Projection_<Month><Year> (Projection_December2026) in each monthly sheet, and the old
+ * Diwali_Projection / <Month><Year>_Projection names. Each row is tagged with its tab: the dashboard keeps every
+ * month's projection and replaces only the months a sync sends.
  */
 function projectionSheets_(ss) {
   return ss.getSheets().filter(function (sh) {
-    return /_Projection$/i.test(sh.getName());
+    return /_Projection$/i.test(sh.getName()) || /^Projection_[A-Za-z]+\d{4}$/i.test(sh.getName());
   });
 }
 
@@ -447,7 +467,7 @@ function cleanPayload_(ss, onlyKeys) {
       if (projectionSheets_(ss).length > 0) data[key] = readProjectionTabs_(ss, timeZone);
       continue;
     }
-    if (!isCore && !ss.getSheetByName(CLEAN_TABS_[key])) continue;
+    if (!isCore && !findTab_(ss, CLEAN_TABS_[key])) continue;
     data[key] = readTab_(ss, CLEAN_TABS_[key], timeZone);
   }
   return data;
@@ -463,12 +483,12 @@ function showSyncPicker() {
     for (var k = 0; k < g.keys.length; k++) {
       if (g.keys[k] === 'diwaliRows') {
         if (projectionSheets_(ss).length === 0) missing.push('projection tab');
-      } else if (!ss.getSheetByName(CLEAN_TABS_[g.keys[k]])) {
+      } else if (!findTab_(ss, CLEAN_TABS_[g.keys[k]])) {
         missing.push(CLEAN_TABS_[g.keys[k]]);
       }
     }
     // The incentive data needs its Agents tab; a report tab needs its own tab
-    var exists = g.required ? !!ss.getSheetByName(g.required) : missing.length === 0;
+    var exists = g.required ? !!findTab_(ss, g.required) : missing.length === 0;
     groups.push({ id: g.id, label: g.label, exists: exists, note: exists ? '' : 'sheet not found' });
   }
   var html =
@@ -520,7 +540,7 @@ function syncSelected(groupIds) {
     report_(interactive, ss, 'Nothing selected', 'Choose at least one sheet to sync.', true);
     return;
   }
-  if (withCore && !ss.getSheetByName('Agents')) {
+  if (withCore && !findTab_(ss, 'Agents')) {
     report_(interactive, ss, 'Error', "The incentive data needs the 'Agents' sheet, which was not found.", true);
     return;
   }
@@ -539,17 +559,20 @@ function installDailyTrigger() {
     }
   }
 
-  // Daily at about 1:30 PM in the script time zone (Project Settings must say Asia/Kolkata)
+  // Daily, in the script time zone (Project Settings must say Asia/Kolkata). The main sheet goes first (about
+  // 12:30 PM) so the monthly sheet's sync (about 1:30 PM) already uses the day's Quality scores.
+  var isMain = !findTab_(SpreadsheetApp.getActiveSpreadsheet(), 'Agents');
   ScriptApp.newTrigger('syncNow')
     .timeBased()
-    .atHour(13)
+    .atHour(isMain ? 12 : 13)
     .nearMinute(30)
     .everyDays(1)
     .create();
 
   SpreadsheetApp.getUi().alert(
     'Trigger Installed',
-    'Daily sync trigger scheduled for about 1:30 PM IST (Apps Script may start it up to 15 minutes either side). ' +
+    'Daily sync trigger scheduled for about ' + (isMain ? '12:30 PM (main sheet)' : '1:30 PM (monthly sheet)') +
+      ' IST (Apps Script may start it up to 15 minutes either side). ' +
       'In the Triggers page, set "Failure notification settings" to notify you immediately, so a failed daily sync is never silent.',
     SpreadsheetApp.getUi().ButtonSet.OK
   );

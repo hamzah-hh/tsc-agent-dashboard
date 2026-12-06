@@ -2551,7 +2551,7 @@ import crypto2 from "crypto";
 // src/shared/cohortReport.ts
 var COHORT_REPORT_VIEWERS = ["anirban.tsc@gmail.com", "anirban@thesleepcompany.in", "agha.h489@gmail.com"];
 function projectionPeriodOf(tabName) {
-  const base = String(tabName || "").trim().replace(/_?projection$/i, "").replace(/_/g, " ").trim();
+  const base = String(tabName || "").trim().replace(/_?projection$/i, "").replace(/^projection_?/i, "").replace(/_/g, " ").trim();
   if (!base) return "Diwali";
   const m = /^([A-Za-z]+)\s*(\d{4})$/.exec(base);
   return m ? `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}` : base;
@@ -2691,7 +2691,20 @@ function parseDiwaliRows(rows) {
 }
 var diwaliRef = () => adminDb.collection("privateReports").doc("diwali");
 async function saveDiwali(rows) {
-  await diwaliRef().set({ rows, count: rows.length, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+  const periodOf2 = (d) => d.period || "Diwali";
+  const incoming = new Set(rows.map(periodOf2));
+  const kept = (await loadDiwali()).filter((d) => !incoming.has(periodOf2(d)));
+  const merged = [...kept, ...rows].sort((a, b) => a.date.localeCompare(b.date) || periodOf2(a).localeCompare(periodOf2(b)));
+  await diwaliRef().set({ rows: merged, count: merged.length, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+}
+var mainQualityRef = () => adminDb.collection("privateReports").doc("mainQuality");
+async function saveMainQuality(rows) {
+  await mainQualityRef().set({ rows, count: rows.length, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+}
+async function loadMainQuality() {
+  const snap = await mainQualityRef().get();
+  const data = snap.exists ? snap.data() : null;
+  return { rows: Array.isArray(data?.rows) ? data.rows : [], updatedAt: data?.updatedAt || null };
 }
 async function loadDiwali() {
   const snap = await diwaliRef().get();
@@ -3535,6 +3548,14 @@ async function saveReportTabs(tabs, warnings) {
 async function processReportTabs(tabs) {
   const warnings = [];
   const saved = await saveReportTabs(tabs, warnings);
+  if (Array.isArray(tabs.qualityRows)) {
+    try {
+      await saveMainQuality(tabs.qualityRows);
+      saved.push(`Quality (${tabs.qualityRows.length} rows)`);
+    } catch (err) {
+      warnings.push(`Quality not saved: ${err?.message || String(err)}`);
+    }
+  }
   if (tabs.businessOverviewRows) {
     try {
       const parsed = parseBusinessOverviewRows(tabs.businessOverviewRows);
@@ -3751,7 +3772,6 @@ var REPORT_TAB_KEYS = {
   cohortRows: "Anirban_Ref",
   cohortV2Rows: "Anirban_Cohort_Reportv2",
   companyDodRows: "Company_DOD",
-  diwaliRows: "Projection tabs (<Month><Year>_Projection)",
   businessOverviewRows: "Business_Overview"
 };
 var AGENT_TAB_KEYS = ["agentsRows", "ordersRows", "visitsRows", "dialerRows", "preSalesRows", "qualityRows", "breaksRows", "targetsRows"];
@@ -6408,15 +6428,16 @@ function createApiApp(options = {}) {
         const reportsSheet = sheetIdOf(appConfig.reportsSheetUrl);
         if (reportsSheet && sent === reportsSheet) {
           if (req.body?.format !== "clean-v1") {
-            throw new HttpError(400, "The Reports sheet needs the latest Code.gs: paste it into that sheet's script editor.");
+            throw new HttpError(400, "The main sheet needs the latest Code.gs: paste it into that sheet's script editor.");
           }
           const only = { format: "clean-v1", partial: true };
-          for (const k of reportKeys) if (Array.isArray(req.body[k])) only[k] = req.body[k];
+          for (const k of [...reportKeys, "diwaliRows", "qualityRows"]) if (Array.isArray(req.body[k])) only[k] = req.body[k];
           const out = await processReportTabs(only);
-          if (AGENT_TAB_KEYS.some((k) => Array.isArray(req.body[k]) && req.body[k].length > 0)) {
-            out.warnings.push("This is the Reports sheet: its agent tabs (Agents, Orders and the rest) were ignored. Agent data syncs from the active cycle's own sheet.");
+          if (AGENT_TAB_KEYS.some((k) => k !== "qualityRows" && Array.isArray(req.body[k]) && req.body[k].length > 0)) {
+            out.warnings.push("This is the main sheet: its monthly tabs (Agents, Orders and the rest) were ignored. Agent data syncs from the active cycle's own monthly sheet.");
           }
-          if (out.saved.length === 0) out.warnings.push("No report tab was found in the Reports sheet.");
+          if (only.qualityRows) out.warnings.push("Quality saved: payouts use it from the next sync of the monthly sheet.");
+          if (out.saved.length === 0) out.warnings.push("No main-sheet tab was found.");
           return res.json(out);
         }
         const expectedSheet = sheetIdOf(activeCycle.sheetUrl);
@@ -6429,6 +6450,7 @@ function createApiApp(options = {}) {
           }
         }
         const ignoredReports = [];
+        const qualityNotes = [];
         if (reportsSheet && req.body?.format === "clean-v1") {
           for (const k of reportKeys) {
             if (req.body[k] !== void 0) {
@@ -6436,11 +6458,20 @@ function createApiApp(options = {}) {
               delete req.body[k];
             }
           }
+          if (Array.isArray(req.body.qualityRows) && req.body.qualityRows.length > 0) ignoredReports.push("Quality");
+          if (req.body.partial === true) {
+            delete req.body.qualityRows;
+          } else {
+            const mainQuality = await loadMainQuality();
+            req.body.qualityRows = mainQuality.rows;
+            if (mainQuality.rows.length === 0) qualityNotes.push("No Quality data from the main sheet yet: quality scores count as 0 until the main sheet syncs.");
+          }
         }
-        const ignoredNote = ignoredReports.length ? `${ignoredReports.join(", ")} ignored: report tabs sync from the Reports sheet only.` : "";
+        const ignoredNote = ignoredReports.length ? `${ignoredReports.join(", ")} ignored: ${ignoredReports.length > 1 ? "these tabs sync" : "this tab syncs"} from the main sheet only.` : "";
         if (isCleanSheetPayload(req.body)) {
           const done = await processCleanSheetImport("apps-script", req.body);
           if (ignoredNote) done.warnings.push(ignoredNote);
+          done.warnings.push(...qualityNotes);
           await announceDataUpdated(done, "apps-script");
           return res.json(done);
         }
@@ -6769,7 +6800,7 @@ function createApiApp(options = {}) {
         if (!id) throw new HttpError(400, "Paste the full link of a Google Sheet (https://docs.google.com/spreadsheets/d/...).");
         const clash = (await listCycles(appConfig.activeCycleId)).find((c) => c.active && sheetIdOf(c.sheetUrl) === id);
         if (clash) {
-          throw new HttpError(400, `That sheet is the agent data sheet of the active cycle "${clash.name || clash.id}". The Reports sheet must be a different sheet.`);
+          throw new HttpError(400, `That sheet is the monthly sheet of the active cycle "${clash.name || clash.id}". The main sheet must be a different sheet.`);
         }
       }
       await adminDb.collection("config").doc("app").set({ reportsSheetUrl: url }, { merge: true });
@@ -6790,7 +6821,7 @@ function createApiApp(options = {}) {
       if (!create && !existing.exists) throw new HttpError(404, `There is no cycle "${checked.id}".`);
       const reportsSheet = sheetIdOf(appConfig.reportsSheetUrl);
       if (reportsSheet && checked.id === appConfig.activeCycleId && sheetIdOf(checked.cycle.sheetUrl) === reportsSheet) {
-        throw new HttpError(400, "That Google Sheet is the Reports sheet. Give the active cycle its own sheet for agent data.");
+        throw new HttpError(400, "That Google Sheet is the main sheet. Give the active cycle its own monthly sheet.");
       }
       const isActive = checked.id === appConfig.activeCycleId;
       const saved = {
@@ -6822,7 +6853,7 @@ function createApiApp(options = {}) {
       if (!checked.ok) throw new HttpError(400, `Fix this cycle's rules before making it active: ${checked.errors.join(" ")}`);
       const reportsSheet = sheetIdOf(appConfig.reportsSheetUrl);
       if (reportsSheet && sheetIdOf(checked.cycle.sheetUrl) === reportsSheet) {
-        throw new HttpError(400, "This cycle's Google Sheet is the Reports sheet. Give the cycle its own sheet for agent data first.");
+        throw new HttpError(400, "This cycle's Google Sheet is the main sheet. Give the cycle its own monthly sheet first.");
       }
       const previous = appConfig.activeCycleId;
       const now = (/* @__PURE__ */ new Date()).toISOString();

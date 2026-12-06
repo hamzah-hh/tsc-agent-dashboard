@@ -33,7 +33,7 @@ import { DEFAULT_RAW_SHEET_URL, saveRawPayload, syncRawSheetData } from './serve
 import { buildFromCleanSheet, CleanSheetTabs } from './server-clean-sheet';
 import { saveTeamOps } from './server-team-ops';
 import { parseBusinessOverviewRows, saveBusinessOverview } from './server-business-overview';
-import { parseCohortRows, parseCompanyDodRows, parseDiwaliRows, saveCohortRows, saveCohortV2Rows, saveCompanyDod, saveDiwali } from './server-cohort-report';
+import { parseCohortRows, parseCompanyDodRows, parseDiwaliRows, saveCohortRows, saveCohortV2Rows, saveCompanyDod, saveDiwali, saveMainQuality } from './server-cohort-report';
 
 const REQUIRED_MAIN_HEADERS = [
   'Date',
@@ -1314,6 +1314,15 @@ async function saveReportTabs(tabs: CleanSheetTabs, warnings: string[]): Promise
 export async function processReportTabs(tabs: CleanSheetTabs): Promise<{ result: 'ok'; partial: true; rows: number; agents: number; lastDataDate: string; saved: string[]; warnings: string[] }> {
   const warnings: string[] = [];
   const saved = await saveReportTabs(tabs, warnings);
+  // The main sheet's Quality tab: stored as sent; the next monthly sync uses it (payouts change then)
+  if (Array.isArray(tabs.qualityRows)) {
+    try {
+      await saveMainQuality(tabs.qualityRows);
+      saved.push(`Quality (${tabs.qualityRows.length} rows)`);
+    } catch (err: any) {
+      warnings.push(`Quality not saved: ${err?.message || String(err)}`);
+    }
+  }
   if (tabs.businessOverviewRows) {
     try {
       const parsed = parseBusinessOverviewRows(tabs.businessOverviewRows);

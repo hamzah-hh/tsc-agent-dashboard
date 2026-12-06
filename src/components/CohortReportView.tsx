@@ -837,7 +837,7 @@ function ragByRank(values: Array<number | null>): Array<Rag | null> {
 }
 
 /**
- * The projection tabs of the Reports sheet (Diwali_Projection, December2026_Projection, ...): one period at a
+ * The projection tabs (Projection_December2026 in each monthly sheet; Diwali_Projection): one period at a
  * time, the newest first, with a picker when there is more than one.
  */
 function ProjectionSection({ days }: { days: DiwaliDay[] }) {
@@ -858,8 +858,8 @@ function DiwaliSection({ days, period, periods, onPick }: { days: DiwaliDay[]; p
   if (days.length === 0) {
     return (
       <section className={`${card} p-5 text-xs text-slate-500 dark:text-slate-400`}>
-        No projection yet. It arrives with the next sync of a projection tab in the Reports sheet, named like December2026_Projection
-        (paste the latest Code.gs first).
+        No projection yet. It arrives with the next sync of the monthly sheet's Projection_&lt;Month&gt;&lt;Year&gt; tab, such as
+        Projection_December2026 (paste the latest Code.gs first).
       </section>
     );
   }

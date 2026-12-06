@@ -57,14 +57,23 @@ export function sheetIdOf(url?: string): string | null {
   return m ? m[1] : null;
 }
 
-/** Sync payload keys of the report tabs, which live in the fixed Reports sheet (AppConfig.reportsSheetUrl). */
+/**
+ * Sync payload keys of the report tabs that live only in the fixed main sheet (AppConfig.reportsSheetUrl).
+ * Quality also lives there but is handled on its own (stored, then used by every monthly sync); the projection
+ * (Projection_<Month><Year>) lives in each monthly sheet and is kept per month.
+ */
 export const REPORT_TAB_KEYS = {
   cohortRows: 'Anirban_Ref',
   cohortV2Rows: 'Anirban_Cohort_Reportv2',
   companyDodRows: 'Company_DOD',
-  diwaliRows: 'Projection tabs (<Month><Year>_Projection)',
   businessOverviewRows: 'Business_Overview',
 } as const;
+
+/** Every tab name the main sheet carries, for the Admin text. */
+export const MAIN_SHEET_TABS = ['Quality', 'Anirban_Ref', 'Anirban_Cohort_Reportv2', 'Company_DOD', 'Business_Overview'] as const;
+
+/** Every tab name a monthly sheet carries (each may end in _<Month><Year>), for the Admin text. */
+export const MONTHLY_SHEET_TABS = ['Agents', 'Orders', 'Visits', 'PreSales', 'Dialer', 'Breaks', 'Targets', 'Projection'] as const;
 
 /** Sync payload keys of the agent (incentive) tabs, which live in each cycle's own sheet. */
 export const AGENT_TAB_KEYS = ['agentsRows', 'ordersRows', 'visitsRows', 'dialerRows', 'preSalesRows', 'qualityRows', 'breaksRows', 'targetsRows'] as const;

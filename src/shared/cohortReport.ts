@@ -198,9 +198,9 @@ export interface DiwaliDay {
   threeMin: number;
 }
 
-/** "December2026_Projection" -> "December 2026"; "Diwali_Projection" -> "Diwali"; anything else without the suffix as it is. */
+/** "Projection_December2026" or "December2026_Projection" -> "December 2026"; "Diwali_Projection" -> "Diwali"; anything else as it is. */
 export function projectionPeriodOf(tabName: string | undefined | null): string {
-  const base = String(tabName || '').trim().replace(/_?projection$/i, '').replace(/_/g, ' ').trim();
+  const base = String(tabName || '').trim().replace(/_?projection$/i, '').replace(/^projection_?/i, '').replace(/_/g, ' ').trim();
   if (!base) return 'Diwali';
   const m = /^([A-Za-z]+)\s*(\d{4})$/.exec(base);
   return m ? `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}` : base;

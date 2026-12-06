@@ -4,7 +4,7 @@ import { Cycle } from '../shared/types';
 import { formatCurrencyINR } from '../shared/incentive';
 import { defaultHOPlan, defaultPreSalesPlan, defaultSTOREPlan } from '../shared/plans';
 import { lakhs } from '../shared/classes';
-import { BONUS_KEYS, BONUS_LABELS, REPORT_TAB_KEYS, DEFAULT_KICKER, MAX_CLASSES, classNameAt, DEFAULT_LADDER, MAX_DEDUCTIONS, MAX_TIERS, PRE_SALES_TYPES, REVENUE_TYPES, checkCycle, cycleIdFromName } from '../shared/cycleRules';
+import { BONUS_KEYS, BONUS_LABELS, MAIN_SHEET_TABS, MONTHLY_SHEET_TABS, DEFAULT_KICKER, MAX_CLASSES, classNameAt, DEFAULT_LADDER, MAX_DEDUCTIONS, MAX_TIERS, PRE_SALES_TYPES, REVENUE_TYPES, checkCycle, cycleIdFromName } from '../shared/cycleRules';
 import { RosterApiError, rosterApi } from '../utils/rosterApi';
 
 type StoredCycle = Cycle & { id: string; active: boolean; updatedAt?: string; updatedBy?: string };
@@ -737,8 +737,8 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
       setReportsMsg({
         ok: true,
         text: out.reportsSheetUrl
-          ? 'Saved. Paste the latest Code.gs into the Reports sheet and run Sync Now there; report tabs from cycle sheets are now ignored.'
-          : 'Cleared. Report tabs are taken from whichever sheet syncs, as before.',
+          ? 'Saved. Paste the latest Code.gs into the main sheet and run Sync Now there; its tabs in monthly sheets are now ignored.'
+          : 'Cleared. Every tab is taken from whichever sheet syncs, as before.',
       });
       await load();
     } catch (err: any) {
@@ -806,11 +806,11 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
 
       {list && (
         <div className="mb-4 rounded-lg border border-slate-200 dark:border-line p-3 max-w-4xl">
-          <label className={labelCls} htmlFor="cy-reports">Reports sheet (stays the same every cycle)</label>
+          <label className={labelCls} htmlFor="cy-reports">Main sheet (stays the same every cycle)</label>
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
-            Holds the report tabs: {Object.values(REPORT_TAB_KEYS).join(', ')}. When set, report tabs sync from this sheet only and its
-            agent tabs are ignored. Each cycle's own sheet then needs only the agent tabs: Agents, Orders, Visits, Dialer, PreSales, Quality,
-            Breaks, Targets.
+            Holds {MAIN_SHEET_TABS.join(', ')} (Quality with every month). When set, these tabs sync from this sheet only, and each monthly sync
+            uses its latest Quality. Each cycle's monthly sheet holds {MONTHLY_SHEET_TABS.join(', ')}, each named plainly or with the month,
+            such as Agents_December2026 and Projection_December2026.
           </p>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
@@ -850,7 +850,7 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
               <tr className="border-b border-slate-200 dark:border-line">
                 <th className={thCls}>Cycle</th>
                 <th className={thCls}>Dates</th>
-                <th className={thCls}>Agent data sheet</th>
+                <th className={thCls}>Monthly sheet</th>
                 <th className={thCls}>Status</th>
                 <th className={thCls}></th>
               </tr>
@@ -950,7 +950,7 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
               <input id="cy-end" type="date" className={inputCls} value={d.endDate} onChange={(e) => set(['endDate'], e.target.value)} />
             </div>
             <div className="sm:col-span-2 lg:col-span-3">
-              <label className={labelCls} htmlFor="cy-sheet">Agent data sheet link</label>
+              <label className={labelCls} htmlFor="cy-sheet">Monthly sheet link</label>
               <input
                 id="cy-sheet"
                 className={inputCls}
@@ -960,7 +960,7 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
               />
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                 The sheet this cycle's agent data syncs from (one sheet per cycle). While this cycle is active, agent data from any other sheet is refused, so
-                the old sheet is parked. Leave empty to accept any sheet that has the sync key. Report tabs belong in the Reports sheet above.
+                the old sheet is parked. Leave empty to accept any sheet that has the sync key. Quality and the report tabs belong in the main sheet above.
               </p>
             </div>
           </div>

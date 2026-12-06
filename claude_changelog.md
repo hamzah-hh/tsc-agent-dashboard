@@ -10,7 +10,7 @@ Last updated: **2026-12-05** (evening), at commit `f15c8c7`: cycle admin screen,
 
 | Item | State on 2026-12-05 |
 |---|---|
-| **Incentive cycle** | `diwali-2026` (1 Oct to 30 Nov) is **over** and still the active cycle. December rows are filtered out until a new cycle is set up in Admin > Incentive cycles and rules. December gets a **new Google Sheet** for agent data only; report tabs move to one fixed **Reports sheet** (Admin setting, built 6 Dec, not yet set). See 9.1 and 9.4 |
+| **Incentive cycle** | `diwali-2026` (1 Oct to 30 Nov) is **over** and still the active cycle. December rows are filtered out until a new cycle is set up in Admin > Incentive cycles and rules. From December: one fixed **main sheet** (Quality and reports) plus a **monthly sheet** per cycle (agent data, Targets, Projection). Built 6-7 Dec; the main sheet is not yet set in Admin. See 9.1 and 9.4 |
 | Last sync | 1 Dec, ok, data up to 30 Nov |
 | Database | Neon Postgres, migrations **010 to 014 all applied** |
 | Rostering | **On for all teams** (pilot list empty). Test mode off |
@@ -183,7 +183,7 @@ Admin > **Incentive cycles and rules** (`CycleSettings.tsx`; routes `GET/POST /a
 - Still hard-coded Diwali wording: `server-import.ts` default cycle, `AgentView.tsx` fallback, Targets tab column names in `server-clean-sheet.ts`.
 - Deduction rules can be set, but `absentDays` never arrives from the sheet, so only quality-score deductions do anything.
 
-**Two kinds of sheet (owner's decision, 6 Dec):** one fixed **Reports sheet** for company / Anirban / TL / Business Overview data, and **one agent data sheet per cycle**. Set the Reports sheet once at the top of Admin > Incentive cycles and rules (see 9.4). Each cycle sheet then needs only the 8 agent tabs: Agents, Orders, Visits, Dialer, PreSales, Quality, Breaks, Targets (Targets = TL targets of that cycle).
+**Two kinds of sheet (owner's layout, 7 Dec):** the **main sheet** stays the same every cycle and holds Quality (every month), Anirban_Ref, Anirban_Cohort_Reportv2, Company_DOD, Business_Overview and the owner's own TL_AM_Ref (never synced). Each cycle has its own **monthly sheet** with Agents, Orders, Visits, PreSales, Dialer, Breaks, Targets and Projection, each named plainly or with the month: `Agents_December2026`, `Projection_December2026`. Set the main sheet once at the top of Admin > Incentive cycles and rules (see 9.4; stored as `reportsSheetUrl`, shown as "Main sheet").
 
 Suggested tidy column names for the December cycle sheet. The server already accepts every one of them, so no code change is needed: Orders `Agent_Email`, `Order_ID`, `Order_Value`; Dialer, PreSales and Breaks `Agent_Email` instead of `Agent_ID` (`Agent_Location` there is not read); Visits `Visit Source`; Targets `Manager_Email`, `Total_Sales`, `Total_Target` (`Total Achievement` is not read). `TL_AM_Ref` in the Diwali sheet is never synced.
 
@@ -216,18 +216,20 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 
 **Known limits**: absent days never arrive, so absent-day deductions do nothing; the agent guide PDF does not describe slab mode or switches.
 
-### 9.4 Reports sheet (built 6 Dec)
-- **Setting**: `AppConfig.reportsSheetUrl` in `config/app`. Set or cleared in Admin > Incentive cycles and rules (card at the top) via `POST /api/admin/reports-sheet` `{ url }` (Super Admin; empty clears). `GET /api/admin/cycles` returns it. Refused: a link that is not a Google Sheet, and the **active** cycle's own sheet. A past cycle's sheet is allowed, so the parked Diwali sheet can become the Reports sheet and keep its history.
-- **Report tabs** (`REPORT_TAB_KEYS` in `src/shared/cycleRules.ts`): Anirban_Ref, Anirban_Cohort_Reportv2, Company_DOD, the projection tabs, Business_Overview. Agent tabs: `AGENT_TAB_KEYS`. Each report tab replaces its whole saved copy on every sync, which is why they must come from one sheet that keeps all months.
-- **`/api/sync`** when a Reports sheet is set:
-  - From the Reports sheet (`spreadsheetId` matches): only its report tabs are saved (`processReportTabs`, no sync log, data bar unchanged). Agent tabs in it are ignored with a warning. Not affected by the active cycle's sheet guard. An old Code.gs (no `clean-v1`) gets 400 "needs the latest Code.gs".
-  - From the active cycle's sheet: report tabs in the payload are dropped and named in a warning ("… ignored: report tabs sync from the Reports sheet only"); agent data syncs as before.
+### 9.4 Main sheet and monthly sheets (built 6-7 Dec)
+- **Setting**: `AppConfig.reportsSheetUrl` in `config/app` (the main sheet; the code still calls it the Reports sheet). Set or cleared in Admin > Incentive cycles and rules (card "Main sheet" at the top) via `POST /api/admin/reports-sheet` `{ url }` (Super Admin; empty clears). `GET /api/admin/cycles` returns it. Refused: a link that is not a Google Sheet, and the **active** cycle's own sheet. A past cycle's sheet is allowed, so the parked Diwali sheet can become the main sheet and keep its history. A cycle's own sheet is shown as "Monthly sheet".
+- **Main-sheet-only report tabs** (`REPORT_TAB_KEYS` in `src/shared/cycleRules.ts`): Anirban_Ref, Anirban_Cohort_Reportv2, Company_DOD, Business_Overview. Each replaces its whole saved copy on every sync, which is why they come from one sheet that keeps all months. `MAIN_SHEET_TABS` / `MONTHLY_SHEET_TABS` are the lists the Admin card shows.
+- **Quality** lives in the main sheet with every month. A main-sheet sync stores it as sent (`saveMainQuality`, `privateReports/mainQuality`, in `processReportTabs`). Every monthly (full) sync replaces the payload's `qualityRows` with that stored copy (`loadMainQuality`); `buildFromCleanSheet` then picks the cycle's months as before. A Quality tab in a monthly sheet is ignored with a warning; no stored copy yet = a warning that scores count as 0. **A Quality change reaches payouts only at the next monthly sync** (the main sheet's daily trigger runs at about 12:30, the monthly one at about 13:30).
+- **Projection** lives in each monthly sheet as `Projection_<Month><Year>` (also accepted: `<Month><Year>_Projection`, `Diwali_Projection`). Code.gs (`projectionSheets_`, `readProjectionTabs_`) tags each row `Projection_Tab`; the server makes it `DiwaliDay.period` via `projectionPeriodOf` ("Projection_December2026" → "December 2026"; rows saved without a period count as "Diwali"). `saveDiwali` **merges by period**: the periods in a sync replace their saved days, every other period is kept. Accepted from the main sheet and from the monthly sheet. The private cohort report shows one period at a time (`ProjectionSection` in `CohortReportView.tsx`): newest first, a picker when there is more than one, CSV named after the period. Sync warnings say "Projection tabs".
+- **`/api/sync`** when a main sheet is set:
+  - From the main sheet (`spreadsheetId` matches): its report tabs, Quality and any projection are saved (`processReportTabs`, no sync log, data bar unchanged). Monthly tabs in it are ignored with a warning. Not affected by the active cycle's sheet guard. An old Code.gs (no `clean-v1`) gets 400.
+  - From the active cycle's monthly sheet: main-sheet tabs in the payload are dropped and named in a warning ("… ignored: this tab syncs from the main sheet only"); Quality comes from the stored copy; agent data and projection sync as before.
   - Any other sheet: 409 as before (cycle sheet guard).
-  - With no Reports sheet set, nothing changes: report tabs from any accepted sheet are saved.
-- A cycle whose sheet is the Reports sheet cannot be made active, and the active cycle cannot be given it (400).
-- **Code.gs**: a sheet with no `Agents` and no `MainSheet` tab but with report tabs sends them as a report-only (`partial`) sync, from the menu and from the daily trigger. Paste the latest Code.gs into the Reports sheet.
-- **Projection tabs** (owner's naming, 6 Dec): one tab per period, named `<Month><Year>_Projection` (e.g. `December2026_Projection`); the old `Diwali_Projection` keeps working. Code.gs (`projectionSheets_`, `readProjectionTabs_`) sends **every** tab ending in `_Projection` as `diwaliRows`, each row tagged `Projection_Tab` with its tab name. The server (`parseDiwaliRows`) turns that into `DiwaliDay.period` via `projectionPeriodOf` ("December2026_Projection" → "December 2026", "Diwali_Projection" → "Diwali"; rows saved earlier without a period count as "Diwali"). The private cohort report shows one period at a time (`ProjectionSection` in `CohortReportView.tsx`): newest period first, a picker when there is more than one, CSV named after the period. Keep old months' projection tabs in the Reports sheet: the saved list is replaced on every sync. Sync warnings now say "Projection tabs" instead of "Diwali_Projection".
-- Admin file import (`TestCenter.tsx`) now sends a report tab only if the file has it (a missing tab used to empty the saved report), and reads every `_Projection` tab the same way.
+  - With no main sheet set, nothing changes: every tab from any accepted sheet is saved, Quality from the payload.
+- A cycle whose sheet is the main sheet cannot be made active, and the active cycle cannot be given it (400).
+- **Code.gs**: `findTab_(ss, name)` finds a tab by its plain name or `name_<Month><Year>` (`Agents_December2026`); two month tabs of one kind in a sheet stop the sync with a message. A sheet with an Agents tab is a monthly sheet (full sync). A sheet without Agents or `MainSheet` sends its report tabs, Quality and projection as a `partial` sync. The picker has a separate "Quality (main sheet)" entry. `installDailyTrigger` sets about 12:30 for the main sheet, 13:30 for a monthly sheet. Paste the latest Code.gs into both sheets.
+- Admin file import (`TestCenter.tsx`) sends a report tab only if the file has it (a missing tab used to empty the saved report), and reads every projection tab the same way.
+- **Tests**: "reports sheet: …", "quality: …" and "projection: …" checks in the cycles section of `tests/api.test.ts`; projection periods in the cohort report section.
 - **Tests**: 10 checks "reports sheet: …" in the cycles section of `tests/api.test.ts`.
 
 ### 9.2 Others
@@ -282,6 +284,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **7 Dec** Sheet layout brought in line with the owner's table: monthly tab names may end in `_<Month><Year>`; Quality comes from the main sheet (stored, used by each monthly sync); Projection_<Month><Year> comes from the monthly sheet and is kept per month; Admin says "Main sheet" / "Monthly sheet" (see 9.4). Server checks now 583.
 - **6 Dec** Projection tabs named `<Month><Year>_Projection` (all synced, one period shown at a time with a picker); file import no longer empties report tabs the file lacks (see 9.4). Server checks now 578.
 - **6 Dec** **Reports sheet**: one fixed sheet for the report tabs (company, Anirban cohort, projection, Business Overview), one agent data sheet per cycle. Admin setting, sync routing, Code.gs report-only sync, 10 tests (see 9.4). Server checks now 575.
 - **5 Dec** Classes/slabs can be added or removed per plan (1 to 8 after NQ), with bonus amounts following each class (see section 5).

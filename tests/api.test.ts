@@ -1342,7 +1342,7 @@ export async function runApiTests() {
       r.status === 200 && (await call('GET', '/api/admin/cycles', { token: tok(L.admin) })).json.reportsSheetUrl === reportsUrl, r.text);
     r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', spreadsheetId: REPORTS_ID, companyDodRows: [dodRow], agentsRows: [{ Agent_Email_Official: 'x@co.in' }] } });
     check('reports sheet: its report tabs are saved, its agent tabs ignored with a warning (no agent data sync)',
-      r.status === 200 && r.json.partial === true && r.json.saved.some((s: string) => /^Company_DOD \(1 rows\)/.test(s)) && r.json.warnings.some((w: string) => /agent tabs/.test(w)), r.text.slice(0, 400));
+      r.status === 200 && r.json.partial === true && r.json.saved.some((s: string) => /^Company_DOD \(1 rows\)/.test(s)) && r.json.warnings.some((w: string) => /monthly tabs/.test(w)), r.text.slice(0, 400));
     r = await call('POST', '/api/sync', { headers: syncHeaders, body: { mainRows: [], spreadsheetId: REPORTS_ID } });
     check('reports sheet: an old Code.gs there is told to update (400)', r.status === 400 && /latest Code.gs/.test(r.json.error), r.text);
     r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', partial: true, spreadsheetId: 'NEWSHEETabcdefghijklmnop12345', companyDodRows: [dodRow, dodRow] } });
@@ -1351,7 +1351,33 @@ export async function runApiTests() {
     r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', partial: true, spreadsheetId: 'OTHERSHEETabcdefghijklmnop1234', companyDodRows: [dodRow] } });
     check('reports sheet: any other sheet is still refused (409)', r.status === 409);
     r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'december-2026', create: false, cycle: dec({ sheetUrl: reportsUrl }) } });
-    check('reports sheet: the active cycle cannot take the Reports sheet as its own', r.status === 400 && /Reports sheet/.test(r.json.error), r.text);
+    check('reports sheet: the active cycle cannot take the main sheet as its own', r.status === 400 && /main sheet/.test(r.json.error), r.text);
+
+    // Quality lives in the main sheet; every monthly sync uses the stored copy
+    const NEWSHEET = 'NEWSHEETabcdefghijklmnop12345';
+    const qaAgent = { Agent_Name: 'Qa Quinn', Agent_Email_Official: 'qa@co.in', Agent_Location: 'Dighe', Agent_Tier: 'HO Callers', Status: 'Active' };
+    const qaDoc = async () => (await adminDb.collection('cycles').doc('december-2026').collection('agents').doc('qa@co.in').get()).data() as any;
+    r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', spreadsheetId: NEWSHEET, agentsRows: [qaAgent], qualityRows: [] } });
+    check('quality: a monthly sync before the main sheet has sent Quality says scores count as 0', r.json?.result === 'ok' && r.json.warnings.some((w: string) => /No Quality data from the main sheet/.test(w)), r.text.slice(0, 400));
+    r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', spreadsheetId: REPORTS_ID, qualityRows: [{ Month: 'Nov-2026', Agent_Email: 'qa@co.in', Total_Audits: 2, Average_Score: 50 }, { Month: 'Dec-2026', Agent_Email: 'qa@co.in', Total_Audits: 4, Average_Score: 88 }] } });
+    check('quality: the main sheet Quality tab is saved, with a note that payouts follow the next monthly sync',
+      r.status === 200 && r.json.saved.includes('Quality (2 rows)') && r.json.warnings.some((w: string) => /next sync of the monthly sheet/.test(w)), r.text.slice(0, 400));
+    r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', spreadsheetId: NEWSHEET, agentsRows: [qaAgent], qualityRows: [{ Month: 'Dec-2026', Agent_Email: 'qa@co.in', Total_Audits: 1, Average_Score: 10 }] } });
+    const qa = await qaDoc();
+    check('quality: the monthly sync uses the main sheet Quality (December only), and a Quality tab in the monthly sheet is ignored with a warning',
+      r.json?.result === 'ok' && qa?.quality?.score === 88 && qa?.quality?.audits === 4 && r.json.warnings.some((w: string) => /Quality ignored: this tab syncs from the main sheet only/.test(w)), JSON.stringify([qa?.quality, r.json?.warnings]));
+
+    // Projection_<Month><Year> comes from the monthly sheet and is kept per month
+    const pd = (Date: string, Projection_Tab: string) => ({ Date, DoW: 'Tue', Week_Flag: 'Weekday', Sale_Percentage: '3%', Company_Projection: '100', Company_Actual: '0', Attributed_Revenue: '0', '3_min_Revenue': '0', Projection_Tab });
+    const savedProjection = async () => ((await adminDb.collection('privateReports').doc('diwali').get()).data() as any)?.rows || [];
+    const before = (await savedProjection()).filter((d: any) => d.period !== 'December 2026').length;
+    r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', partial: true, spreadsheetId: NEWSHEET, diwaliRows: [pd('2026-12-01', 'Projection_December2026'), pd('2026-12-02', 'Projection_December2026')] } });
+    let proj = await savedProjection();
+    check('projection: Projection_December2026 from the monthly sheet is saved as "December 2026", and the other months are kept',
+      r.status === 200 && proj.filter((d: any) => d.period === 'December 2026').length === 2 && before > 0 && proj.filter((d: any) => d.period !== 'December 2026').length === before, JSON.stringify(proj.map((d: any) => [d.period, d.date])));
+    r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', partial: true, spreadsheetId: NEWSHEET, diwaliRows: [pd('2026-12-03', 'Projection_December2026')] } });
+    proj = await savedProjection();
+    check('projection: a new sync of a month replaces only that month', proj.filter((d: any) => d.period === 'December 2026').map((d: any) => d.date).join() === '2026-12-03' && proj.filter((d: any) => d.period !== 'December 2026').length === before, JSON.stringify(proj.map((d: any) => [d.period, d.date])));
     r = await call('POST', '/api/admin/reports-sheet', { token: tok(L.admin), body: { url: '' } });
     check('reports sheet: clearing it works', r.status === 200 && (await adminDb.collection('config').doc('app').get()).data().reportsSheetUrl === '', r.text);
 
