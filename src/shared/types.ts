@@ -167,6 +167,12 @@ export interface AppConfig {
   locations: string[];
   testMode: boolean;
   googleSpreadsheetUrl?: string;
+  /**
+   * The one Google Sheet that stays the same every cycle and carries the report tabs (Company_DOD,
+   * Anirban_Ref, Anirban_Cohort_Reportv2, Diwali_Projection, Business_Overview). When set, report tabs
+   * are taken only from it, and it never sends agent data. Agent data comes from each cycle's own sheet.
+   */
+  reportsSheetUrl?: string;
   loginTracker?: LoginTrackerConfig;
   /** Rostering switch: off until `enabled`; with `pilotTeams` (TL emails) only those teams see it, empty = everyone. */
   roster?: { enabled: boolean; pilotTeams: string[] };

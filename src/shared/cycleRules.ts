@@ -57,6 +57,18 @@ export function sheetIdOf(url?: string): string | null {
   return m ? m[1] : null;
 }
 
+/** Sync payload keys of the report tabs, which live in the fixed Reports sheet (AppConfig.reportsSheetUrl). */
+export const REPORT_TAB_KEYS = {
+  cohortRows: 'Anirban_Ref',
+  cohortV2Rows: 'Anirban_Cohort_Reportv2',
+  companyDodRows: 'Company_DOD',
+  diwaliRows: 'Diwali_Projection',
+  businessOverviewRows: 'Business_Overview',
+} as const;
+
+/** Sync payload keys of the agent (incentive) tabs, which live in each cycle's own sheet. */
+export const AGENT_TAB_KEYS = ['agentsRows', 'ordersRows', 'visitsRows', 'dialerRows', 'preSalesRows', 'qualityRows', 'breaksRows', 'targetsRows'] as const;
+
 /** A cycle id made from its name: "December 2026" -> "december-2026". */
 export function cycleIdFromName(name: string): string {
   return String(name || '')

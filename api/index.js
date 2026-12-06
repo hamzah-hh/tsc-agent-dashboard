@@ -3740,6 +3740,14 @@ function sheetIdOf(url) {
   const m = String(url || "").match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9-_]{20,})/);
   return m ? m[1] : null;
 }
+var REPORT_TAB_KEYS = {
+  cohortRows: "Anirban_Ref",
+  cohortV2Rows: "Anirban_Cohort_Reportv2",
+  companyDodRows: "Company_DOD",
+  diwaliRows: "Diwali_Projection",
+  businessOverviewRows: "Business_Overview"
+};
+var AGENT_TAB_KEYS = ["agentsRows", "ordersRows", "visitsRows", "dialerRows", "preSalesRows", "qualityRows", "breaksRows", "targetsRows"];
 function isRealDate(s) {
   if (typeof s !== "string" || !DATE_RE.test(s)) return false;
   const d = /* @__PURE__ */ new Date(`${s}T00:00:00Z`);
@@ -6388,9 +6396,24 @@ function createApiApp(options = {}) {
         if (!isAuthorized) {
           throw new HttpError(401, "Unauthorized: Invalid or missing X-Sync-Key header.");
         }
+        const sent = typeof req.body?.spreadsheetId === "string" ? req.body.spreadsheetId : "";
+        const reportKeys = Object.keys(REPORT_TAB_KEYS);
+        const reportsSheet = sheetIdOf(appConfig.reportsSheetUrl);
+        if (reportsSheet && sent === reportsSheet) {
+          if (req.body?.format !== "clean-v1") {
+            throw new HttpError(400, "The Reports sheet needs the latest Code.gs: paste it into that sheet's script editor.");
+          }
+          const only = { format: "clean-v1", partial: true };
+          for (const k of reportKeys) if (Array.isArray(req.body[k])) only[k] = req.body[k];
+          const out = await processReportTabs(only);
+          if (AGENT_TAB_KEYS.some((k) => Array.isArray(req.body[k]) && req.body[k].length > 0)) {
+            out.warnings.push("This is the Reports sheet: its agent tabs (Agents, Orders and the rest) were ignored. Agent data syncs from the active cycle's own sheet.");
+          }
+          if (out.saved.length === 0) out.warnings.push("No report tab was found in the Reports sheet.");
+          return res.json(out);
+        }
         const expectedSheet = sheetIdOf(activeCycle.sheetUrl);
         if (expectedSheet) {
-          const sent = typeof req.body?.spreadsheetId === "string" ? req.body.spreadsheetId : "";
           if (sent !== expectedSheet) {
             throw new HttpError(
               409,
@@ -6398,13 +6421,26 @@ function createApiApp(options = {}) {
             );
           }
         }
+        const ignoredReports = [];
+        if (reportsSheet && req.body?.format === "clean-v1") {
+          for (const k of reportKeys) {
+            if (req.body[k] !== void 0) {
+              ignoredReports.push(REPORT_TAB_KEYS[k]);
+              delete req.body[k];
+            }
+          }
+        }
+        const ignoredNote = ignoredReports.length ? `${ignoredReports.join(", ")} ignored: report tabs sync from the Reports sheet only.` : "";
         if (isCleanSheetPayload(req.body)) {
           const done = await processCleanSheetImport("apps-script", req.body);
+          if (ignoredNote) done.warnings.push(ignoredNote);
           await announceDataUpdated(done, "apps-script");
           return res.json(done);
         }
         if (req.body?.format === "clean-v1" && req.body?.partial === true) {
-          return res.json(await processReportTabs(req.body));
+          const out = await processReportTabs(req.body);
+          if (ignoredNote) out.warnings.push(ignoredNote);
+          return res.json(out);
         }
         const { mainRows, qualityRows, revenueRows, leaderMappingRows, excludedAgentsRows, rawVisitRows, rawRevenueTabRows } = req.body || {};
         const result = await processImport("apps-script", mainRows || [], qualityRows || [], {
@@ -6708,7 +6744,30 @@ function createApiApp(options = {}) {
     route(async (req, res) => {
       const { appConfig } = await requireSuperAdmin(req);
       const locations = (appConfig.locations || []).filter((l) => !/pre\s*sales/i.test(l));
-      return res.json({ activeCycleId: appConfig.activeCycleId, cycles: await listCycles(appConfig.activeCycleId), locations });
+      return res.json({
+        activeCycleId: appConfig.activeCycleId,
+        cycles: await listCycles(appConfig.activeCycleId),
+        locations,
+        reportsSheetUrl: appConfig.reportsSheetUrl || ""
+      });
+    })
+  );
+  api.post(
+    "/api/admin/reports-sheet",
+    route(async (req, res) => {
+      const { user, appConfig } = await requireSuperAdmin(req);
+      const url = typeof req.body?.url === "string" ? req.body.url.trim() : "";
+      if (url) {
+        const id = sheetIdOf(url);
+        if (!id) throw new HttpError(400, "Paste the full link of a Google Sheet (https://docs.google.com/spreadsheets/d/...).");
+        const clash = (await listCycles(appConfig.activeCycleId)).find((c) => c.active && sheetIdOf(c.sheetUrl) === id);
+        if (clash) {
+          throw new HttpError(400, `That sheet is the agent data sheet of the active cycle "${clash.name || clash.id}". The Reports sheet must be a different sheet.`);
+        }
+      }
+      await adminDb.collection("config").doc("app").set({ reportsSheetUrl: url }, { merge: true });
+      console.log(`[reports-sheet] ${url ? "set" : "cleared"} by ${user.email}`);
+      return res.json({ status: "ok", reportsSheetUrl: url });
     })
   );
   api.post(
@@ -6722,6 +6781,10 @@ function createApiApp(options = {}) {
       const existing = await ref2.get();
       if (create && existing.exists) throw new HttpError(409, `A cycle with the id "${checked.id}" already exists. Pick another name or id.`);
       if (!create && !existing.exists) throw new HttpError(404, `There is no cycle "${checked.id}".`);
+      const reportsSheet = sheetIdOf(appConfig.reportsSheetUrl);
+      if (reportsSheet && checked.id === appConfig.activeCycleId && sheetIdOf(checked.cycle.sheetUrl) === reportsSheet) {
+        throw new HttpError(400, "That Google Sheet is the Reports sheet. Give the active cycle its own sheet for agent data.");
+      }
       const isActive = checked.id === appConfig.activeCycleId;
       const saved = {
         ...checked.cycle,
@@ -6750,6 +6813,10 @@ function createApiApp(options = {}) {
       if (!snap.exists) throw new HttpError(404, `There is no cycle "${id}".`);
       const checked = checkCycle(id, snap.data());
       if (!checked.ok) throw new HttpError(400, `Fix this cycle's rules before making it active: ${checked.errors.join(" ")}`);
+      const reportsSheet = sheetIdOf(appConfig.reportsSheetUrl);
+      if (reportsSheet && sheetIdOf(checked.cycle.sheetUrl) === reportsSheet) {
+        throw new HttpError(400, "This cycle's Google Sheet is the Reports sheet. Give the cycle its own sheet for agent data first.");
+      }
       const previous = appConfig.activeCycleId;
       const now = (/* @__PURE__ */ new Date()).toISOString();
       await adminDb.collection("cycles").doc(id).set({ status: "active", updatedAt: now, updatedBy: user.email }, { merge: true });

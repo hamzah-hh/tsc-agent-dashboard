@@ -19,7 +19,7 @@ import { canSeeCohortReport, cohortReportStatus, loadCohortRows, loadCohortV2Row
 import { TeamSummaryResponse } from './src/shared/teamOps';
 import { buildReadiness } from './server-readiness';
 import { normalizeEmail } from './src/shared/incentive';
-import { checkCycle, overlappingCycles, sheetIdOf } from './src/shared/cycleRules';
+import { AGENT_TAB_KEYS, REPORT_TAB_KEYS, checkCycle, overlappingCycles, sheetIdOf } from './src/shared/cycleRules';
 import { isAgentOfTl } from './server-scope';
 import { registerRosterRoutes } from './server-roster';
 import { getRosterDb } from './server-roster-db';
@@ -356,11 +356,30 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
         if (!isAuthorized) {
           throw new HttpError(401, 'Unauthorized: Invalid or missing X-Sync-Key header.');
         }
+        const sent = typeof req.body?.spreadsheetId === 'string' ? req.body.spreadsheetId : '';
+        const reportKeys = Object.keys(REPORT_TAB_KEYS) as Array<keyof typeof REPORT_TAB_KEYS>;
+
+        // The fixed Reports sheet (same every cycle): only its report tabs are saved. Agent tabs in it are
+        // ignored, so it can never overwrite a cycle's incentive data.
+        const reportsSheet = sheetIdOf(appConfig.reportsSheetUrl);
+        if (reportsSheet && sent === reportsSheet) {
+          if (req.body?.format !== 'clean-v1') {
+            throw new HttpError(400, 'The Reports sheet needs the latest Code.gs: paste it into that sheet\'s script editor.');
+          }
+          const only: Record<string, any> = { format: 'clean-v1', partial: true };
+          for (const k of reportKeys) if (Array.isArray(req.body[k])) only[k] = req.body[k];
+          const out = await processReportTabs(only);
+          if (AGENT_TAB_KEYS.some((k) => Array.isArray(req.body[k]) && req.body[k].length > 0)) {
+            out.warnings.push('This is the Reports sheet: its agent tabs (Agents, Orders and the rest) were ignored. Agent data syncs from the active cycle\'s own sheet.');
+          }
+          if (out.saved.length === 0) out.warnings.push('No report tab was found in the Reports sheet.');
+          return res.json(out);
+        }
+
         // A cycle with its own Google Sheet takes syncs from that sheet only, so a parked sheet's daily
         // trigger cannot overwrite the new cycle.
         const expectedSheet = sheetIdOf(activeCycle.sheetUrl);
         if (expectedSheet) {
-          const sent = typeof req.body?.spreadsheetId === 'string' ? req.body.spreadsheetId : '';
           if (sent !== expectedSheet) {
             throw new HttpError(
               409,
@@ -370,14 +389,31 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
             );
           }
         }
+        // With a Reports sheet set, report tabs from a cycle sheet are left out: a cycle sheet holds one
+        // period, and saving its report tabs would replace the whole history kept from the Reports sheet.
+        const ignoredReports: string[] = [];
+        if (reportsSheet && req.body?.format === 'clean-v1') {
+          for (const k of reportKeys) {
+            if (req.body[k] !== undefined) {
+              ignoredReports.push(REPORT_TAB_KEYS[k]);
+              delete req.body[k];
+            }
+          }
+        }
+        const ignoredNote = ignoredReports.length
+          ? `${ignoredReports.join(', ')} ignored: report tabs sync from the Reports sheet only.`
+          : '';
         if (isCleanSheetPayload(req.body)) {
           const done = await processCleanSheetImport('apps-script', req.body);
+          if (ignoredNote) done.warnings.push(ignoredNote);
           await announceDataUpdated(done, 'apps-script');
           return res.json(done);
         }
         // "Sync selected sheets" without the incentive data: only the report tabs that were sent are saved
         if (req.body?.format === 'clean-v1' && req.body?.partial === true) {
-          return res.json(await processReportTabs(req.body));
+          const out = await processReportTabs(req.body);
+          if (ignoredNote) out.warnings.push(ignoredNote);
+          return res.json(out);
         }
         const { mainRows, qualityRows, revenueRows, leaderMappingRows, excludedAgentsRows, rawVisitRows, rawRevenueTabRows } = req.body || {};
         const result = await processImport('apps-script', mainRows || [], qualityRows || [], {
@@ -751,7 +787,33 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
       const { appConfig } = await requireSuperAdmin(req);
       // Locations that can get their own structure (Pre Sales has its own plan already)
       const locations = (appConfig.locations || []).filter((l) => !/pre\s*sales/i.test(l));
-      return res.json({ activeCycleId: appConfig.activeCycleId, cycles: await listCycles(appConfig.activeCycleId), locations });
+      return res.json({
+        activeCycleId: appConfig.activeCycleId,
+        cycles: await listCycles(appConfig.activeCycleId),
+        locations,
+        reportsSheetUrl: appConfig.reportsSheetUrl || '',
+      });
+    })
+  );
+
+  // The fixed Reports sheet: report tabs sync from it only. Empty clears it (any sheet's report tabs count again).
+  api.post(
+    '/api/admin/reports-sheet',
+    route(async (req, res) => {
+      const { user, appConfig } = await requireSuperAdmin(req);
+      const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+      if (url) {
+        const id = sheetIdOf(url);
+        if (!id) throw new HttpError(400, 'Paste the full link of a Google Sheet (https://docs.google.com/spreadsheets/d/...).');
+        // A past cycle's sheet may become the Reports sheet (the parked sheet keeps the history); the active one may not
+        const clash = (await listCycles(appConfig.activeCycleId)).find((c) => c.active && sheetIdOf(c.sheetUrl) === id);
+        if (clash) {
+          throw new HttpError(400, `That sheet is the agent data sheet of the active cycle "${clash.name || clash.id}". The Reports sheet must be a different sheet.`);
+        }
+      }
+      await adminDb.collection('config').doc('app').set({ reportsSheetUrl: url }, { merge: true });
+      console.log(`[reports-sheet] ${url ? 'set' : 'cleared'} by ${user.email}`);
+      return res.json({ status: 'ok', reportsSheetUrl: url });
     })
   );
 
@@ -767,6 +829,12 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
       const existing = await ref.get();
       if (create && existing.exists) throw new HttpError(409, `A cycle with the id "${checked.id}" already exists. Pick another name or id.`);
       if (!create && !existing.exists) throw new HttpError(404, `There is no cycle "${checked.id}".`);
+      const reportsSheet = sheetIdOf(appConfig.reportsSheetUrl);
+      // A past cycle may keep its link to the parked sheet that became the Reports sheet; a cycle that is
+      // or becomes active may not (activate checks the same)
+      if (reportsSheet && checked.id === appConfig.activeCycleId && sheetIdOf(checked.cycle.sheetUrl) === reportsSheet) {
+        throw new HttpError(400, 'That Google Sheet is the Reports sheet. Give the active cycle its own sheet for agent data.');
+      }
 
       const isActive = checked.id === appConfig.activeCycleId;
       const saved: Cycle & { updatedAt: string; updatedBy: string } = {
@@ -801,6 +869,10 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
       // Never switch to a cycle whose stored rules would not pass the checks (for example one written by hand)
       const checked = checkCycle(id, snap.data());
       if (!checked.ok) throw new HttpError(400, `Fix this cycle's rules before making it active: ${checked.errors.join(' ')}`);
+      const reportsSheet = sheetIdOf(appConfig.reportsSheetUrl);
+      if (reportsSheet && sheetIdOf(checked.cycle.sheetUrl) === reportsSheet) {
+        throw new HttpError(400, 'This cycle\'s Google Sheet is the Reports sheet. Give the cycle its own sheet for agent data first.');
+      }
 
       const previous = appConfig.activeCycleId;
       const now = new Date().toISOString();

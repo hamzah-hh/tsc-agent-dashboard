@@ -1308,6 +1308,34 @@ export async function runApiTests() {
     r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', partial: true, spreadsheetId: 'NEWSHEETabcdefghijklmnop12345' } });
     check('the cycle\'s own sheet gets through', r.status !== 409 && r.status !== 401, `${r.status} ${r.text.slice(0, 200)}`);
 
+    // The fixed Reports sheet: report tabs come only from it; it never sends agent data
+    const REPORTS_ID = 'REPORTSabcdefghijklmnop12345';
+    const reportsUrl = `https://docs.google.com/spreadsheets/d/${REPORTS_ID}/edit`;
+    const dodRow = { date: '2026-12-01 00:00:00', channel: 'Retail', sales: 1000, order_id: 1, Main_Channel: 'Retail' };
+    r = await call('POST', '/api/admin/reports-sheet', { token: tok(L.manager), body: { url: reportsUrl } });
+    check('reports sheet: a manager cannot set it (403)', r.status === 403);
+    r = await call('POST', '/api/admin/reports-sheet', { token: tok(L.admin), body: { url: 'not a link' } });
+    check('reports sheet: a link that is not a Google Sheet is refused', r.status === 400 && /full link/.test(r.json.error), r.text);
+    r = await call('POST', '/api/admin/reports-sheet', { token: tok(L.admin), body: { url: 'https://docs.google.com/spreadsheets/d/NEWSHEETabcdefghijklmnop12345/edit' } });
+    check('reports sheet: the active cycle\'s own sheet is refused', r.status === 400 && /active cycle/.test(r.json.error), r.text);
+    r = await call('POST', '/api/admin/reports-sheet', { token: tok(L.admin), body: { url: reportsUrl } });
+    check('reports sheet: the Super Admin sets it, and the cycle list reports it',
+      r.status === 200 && (await call('GET', '/api/admin/cycles', { token: tok(L.admin) })).json.reportsSheetUrl === reportsUrl, r.text);
+    r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', spreadsheetId: REPORTS_ID, companyDodRows: [dodRow], agentsRows: [{ Agent_Email_Official: 'x@co.in' }] } });
+    check('reports sheet: its report tabs are saved, its agent tabs ignored with a warning (no agent data sync)',
+      r.status === 200 && r.json.partial === true && r.json.saved.some((s: string) => /^Company_DOD \(1 rows\)/.test(s)) && r.json.warnings.some((w: string) => /agent tabs/.test(w)), r.text.slice(0, 400));
+    r = await call('POST', '/api/sync', { headers: syncHeaders, body: { mainRows: [], spreadsheetId: REPORTS_ID } });
+    check('reports sheet: an old Code.gs there is told to update (400)', r.status === 400 && /latest Code.gs/.test(r.json.error), r.text);
+    r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', partial: true, spreadsheetId: 'NEWSHEETabcdefghijklmnop12345', companyDodRows: [dodRow, dodRow] } });
+    check('reports sheet: report tabs from the cycle sheet are ignored and named in a warning',
+      r.status === 200 && !r.json.saved.some((s: string) => /Company_DOD/.test(s)) && r.json.warnings.some((w: string) => /Company_DOD ignored/.test(w)), r.text.slice(0, 400));
+    r = await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', partial: true, spreadsheetId: 'OTHERSHEETabcdefghijklmnop1234', companyDodRows: [dodRow] } });
+    check('reports sheet: any other sheet is still refused (409)', r.status === 409);
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'december-2026', create: false, cycle: dec({ sheetUrl: reportsUrl }) } });
+    check('reports sheet: the active cycle cannot take the Reports sheet as its own', r.status === 400 && /Reports sheet/.test(r.json.error), r.text);
+    r = await call('POST', '/api/admin/reports-sheet', { token: tok(L.admin), body: { url: '' } });
+    check('reports sheet: clearing it works', r.status === 200 && (await adminDb.collection('config').doc('app').get()).data().reportsSheetUrl === '', r.text);
+
     r = await call('POST', '/api/admin/cycles/activate', { token: tok(L.admin), body: { id: CYCLE } });
     check('switching back works, and a cycle without its own sheet accepts any sheet again', r.status === 200 && (await call('POST', '/api/sync', { headers: syncHeaders, body: { format: 'clean-v1', partial: true } })).status !== 409);
 

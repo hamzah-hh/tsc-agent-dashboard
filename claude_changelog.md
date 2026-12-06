@@ -10,7 +10,7 @@ Last updated: **2026-12-05** (evening), at commit `f15c8c7`: cycle admin screen,
 
 | Item | State on 2026-12-05 |
 |---|---|
-| **Incentive cycle** | `diwali-2026` (1 Oct to 30 Nov) is **over** and still the active cycle. December rows are filtered out until a new cycle is set up in Admin > Incentive cycles and rules. December gets a **new Google Sheet**; the Diwali sheet is parked. See 9.1 |
+| **Incentive cycle** | `diwali-2026` (1 Oct to 30 Nov) is **over** and still the active cycle. December rows are filtered out until a new cycle is set up in Admin > Incentive cycles and rules. December gets a **new Google Sheet** for agent data only; report tabs move to one fixed **Reports sheet** (Admin setting, built 6 Dec, not yet set). See 9.1 and 9.4 |
 | Last sync | 1 Dec, ok, data up to 30 Nov |
 | Database | Neon Postgres, migrations **010 to 014 all applied** |
 | Rostering | **On for all teams** (pilot list empty). Test mode off |
@@ -183,6 +183,10 @@ Admin > **Incentive cycles and rules** (`CycleSettings.tsx`; routes `GET/POST /a
 - Still hard-coded Diwali wording: `server-import.ts` default cycle, `AgentView.tsx` fallback, Targets tab column names in `server-clean-sheet.ts`.
 - Deduction rules can be set, but `absentDays` never arrives from the sheet, so only quality-score deductions do anything.
 
+**Two kinds of sheet (owner's decision, 6 Dec):** one fixed **Reports sheet** for company / Anirban / TL / Business Overview data, and **one agent data sheet per cycle**. Set the Reports sheet once at the top of Admin > Incentive cycles and rules (see 9.4). Each cycle sheet then needs only the 8 agent tabs: Agents, Orders, Visits, Dialer, PreSales, Quality, Breaks, Targets (Targets = TL targets of that cycle).
+
+Suggested tidy column names for the December cycle sheet. The server already accepts every one of them, so no code change is needed: Orders `Agent_Email`, `Order_ID`, `Order_Value`; Dialer, PreSales and Breaks `Agent_Email` instead of `Agent_ID` (`Agent_Location` there is not read); Visits `Visit Source`; Targets `Manager_Email`, `Total_Sales`, `Total_Target` (`Total Achievement` is not read). `TL_AM_Ref` in the Diwali sheet is never synced.
+
 The roster borrows the previous cycle's agents only for the first 14 days counted from the **new cycle's start date**. A cycle starting 1 Dec that is set up late has little or none of that cover, so sync the new cycle's sheet straight away.
 
 ### 9.3 Cycle and rule admin: how it works (built 5 Dec)
@@ -211,6 +215,18 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 **Tests**: calculation cases 31-36 (`incentive.testcases.ts`: the owner's slab table, labels, unchanged Ach. % mode, switches, Pre Sales gate off, tips); API section "Admin: incentive cycles and rules" in `tests/api.test.ts` (permissions, checks, create/edit/activate, sheet guard, slab saving, switches). Totals on 5 Dec: 50 calculation, 563 server checks.
 
 **Known limits**: absent days never arrive, so absent-day deductions do nothing; the agent guide PDF does not describe slab mode or switches.
+
+### 9.4 Reports sheet (built 6 Dec)
+- **Setting**: `AppConfig.reportsSheetUrl` in `config/app`. Set or cleared in Admin > Incentive cycles and rules (card at the top) via `POST /api/admin/reports-sheet` `{ url }` (Super Admin; empty clears). `GET /api/admin/cycles` returns it. Refused: a link that is not a Google Sheet, and the **active** cycle's own sheet. A past cycle's sheet is allowed, so the parked Diwali sheet can become the Reports sheet and keep its history.
+- **Report tabs** (`REPORT_TAB_KEYS` in `src/shared/cycleRules.ts`): Anirban_Ref, Anirban_Cohort_Reportv2, Company_DOD, Diwali_Projection, Business_Overview. Agent tabs: `AGENT_TAB_KEYS`. Each report tab replaces its whole saved copy on every sync, which is why they must come from one sheet that keeps all months.
+- **`/api/sync`** when a Reports sheet is set:
+  - From the Reports sheet (`spreadsheetId` matches): only its report tabs are saved (`processReportTabs`, no sync log, data bar unchanged). Agent tabs in it are ignored with a warning. Not affected by the active cycle's sheet guard. An old Code.gs (no `clean-v1`) gets 400 "needs the latest Code.gs".
+  - From the active cycle's sheet: report tabs in the payload are dropped and named in a warning ("… ignored: report tabs sync from the Reports sheet only"); agent data syncs as before.
+  - Any other sheet: 409 as before (cycle sheet guard).
+  - With no Reports sheet set, nothing changes: report tabs from any accepted sheet are saved.
+- A cycle whose sheet is the Reports sheet cannot be made active, and the active cycle cannot be given it (400).
+- **Code.gs**: a sheet with no `Agents` and no `MainSheet` tab but with report tabs sends them as a report-only (`partial`) sync, from the menu and from the daily trigger. Paste the latest Code.gs into the Reports sheet. Tab names are unchanged (still `Diwali_Projection`).
+- **Tests**: 10 checks "reports sheet: …" in the cycles section of `tests/api.test.ts`.
 
 ### 9.2 Others
 - **Neon free plan:** hitting the monthly transfer limit took the app down in late Nov (the API now answers 503 `DB_QUOTA` when this happens). A sync succeeded again on 1 Dec. The cause of about 5.5 GB transfer is **still unknown**; `[db-read]` lines in Vercel logs show large reads.
@@ -246,7 +262,7 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 
 ## 11. Open items
 
-1. **Set up the December cycle** with its new Google Sheet (9.1). The screen is deployed. Choose Ach. % or Slab mode and any switched-off types per plan.
+1. **Set up the December cycle** with its new Google Sheet (9.1). The screen is deployed. Choose Ach. % or Slab mode and any switched-off types per plan. Set the **Reports sheet** first (9.4) and paste the latest Code.gs into both sheets.
 2. Check the Admin cycle screen on the live site, and record the production address here.
 3. Find the cause of the Neon data transfer (owner: "we will identify"); 1.14 GB used by 5 Dec.
 4. The agent guide's source for pages 1-7 is lost (pages 8-9 are in `docs/agent-guide-source/`). Page 5's roster screenshot shows the old WO Swap card.
@@ -264,6 +280,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **6 Dec** **Reports sheet**: one fixed sheet for the report tabs (company, Anirban cohort, projection, Business Overview), one agent data sheet per cycle. Admin setting, sync routing, Code.gs report-only sync, 10 tests (see 9.4). Server checks now 575.
 - **5 Dec** Classes/slabs can be added or removed per plan (1 to 8 after NQ), with bonus amounts following each class (see section 5).
 - **5 Dec** **Coaching removed** (owner: no value add): the Revenue tab's "Performance Pulse / AI Coaching Advice" banner and "Daily Coaching Checklist", the same two on the Pre Sales tab, the Gemini AI text step in every sync (syncs no longer report `aiOk`/`aiSkipped`), the Admin "AI Coaching Suggestions" section and its routes `/api/admin/test-ai` and `/api/admin/generate-ai-all` (now 404), the readiness "AI" check, and `aiEnabled`/`aiTone` handling. Deleted `server-ai.ts`, `suggestions.ts`, `aiText.ts` and their tests (calc cases 25, 28 and the tips part of 36; the API "AI text" section became a plain sync sequence). `GEMINI_API_KEY` dropped from `.env.example`. The agent guide's Revenue page still says "Includes coaching tips".
 - **5 Dec** Separate incentive structures per location (e.g. Andheri, Bangalore) and "Copy rules from" between structures (see section 5).

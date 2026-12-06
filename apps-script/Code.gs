@@ -89,8 +89,22 @@ function syncAll() {
   var mainSheet = ss.getSheetByName('MainSheet');
   var qualitySheet = ss.getSheetByName('D-1_QualityAudit_Summary');
 
+  // Reports sheet (no Agents tab, the same sheet every cycle): send only the report tabs it has
   if (!mainSheet) {
-    report_(interactive, ss, 'Error', "Sheet 'MainSheet' was not found.", true);
+    var reportKeys = [];
+    for (var g = 1; g < SYNC_GROUPS_.length; g++) reportKeys = reportKeys.concat(SYNC_GROUPS_[g].keys);
+    var reportPayload = cleanPayload_(ss, reportKeys);
+    var found = 0;
+    for (var r = 0; r < reportKeys.length; r++) if (reportPayload[reportKeys[r]]) found++;
+    if (found > 0) {
+      reportPayload.partial = true;
+      sendPayload_(interactive, ss, syncUrl, syncKey, reportPayload);
+      return;
+    }
+  }
+
+  if (!mainSheet) {
+    report_(interactive, ss, 'Error', "Nothing to sync: this sheet has no 'Agents' tab (agent data) and no report tab.", true);
     return;
   }
 

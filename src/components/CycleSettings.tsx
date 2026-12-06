@@ -4,7 +4,7 @@ import { Cycle } from '../shared/types';
 import { formatCurrencyINR } from '../shared/incentive';
 import { defaultHOPlan, defaultPreSalesPlan, defaultSTOREPlan } from '../shared/plans';
 import { lakhs } from '../shared/classes';
-import { BONUS_KEYS, BONUS_LABELS, DEFAULT_KICKER, MAX_CLASSES, classNameAt, DEFAULT_LADDER, MAX_DEDUCTIONS, MAX_TIERS, PRE_SALES_TYPES, REVENUE_TYPES, checkCycle, cycleIdFromName } from '../shared/cycleRules';
+import { BONUS_KEYS, BONUS_LABELS, REPORT_TAB_KEYS, DEFAULT_KICKER, MAX_CLASSES, classNameAt, DEFAULT_LADDER, MAX_DEDUCTIONS, MAX_TIERS, PRE_SALES_TYPES, REVENUE_TYPES, checkCycle, cycleIdFromName } from '../shared/cycleRules';
 import { RosterApiError, rosterApi } from '../utils/rosterApi';
 
 type StoredCycle = Cycle & { id: string; active: boolean; updatedAt?: string; updatedBy?: string };
@@ -621,7 +621,9 @@ function PreSalesPlanEditor({ plan, set }: { plan: any; set: (path: (string | nu
  * active one; making it active switches the whole dashboard to it, and its data arrives with the next sync.
  */
 export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string> }) {
-  const [list, setList] = useState<{ activeCycleId: string; cycles: StoredCycle[]; locations?: string[] } | null>(null);
+  const [list, setList] = useState<{ activeCycleId: string; cycles: StoredCycle[]; locations?: string[]; reportsSheetUrl?: string } | null>(null);
+  const [reportsUrl, setReportsUrl] = useState('');
+  const [reportsMsg, setReportsMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [newLoc, setNewLoc] = useState<{ type: 'HO' | 'STORE'; location: string }>({ type: 'STORE', location: '' });
   const [copyFrom, setCopyFrom] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -634,7 +636,9 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
   const load = async () => {
     try {
       setLoadError('');
-      setList(await rosterApi(getIdToken, 'GET', '/api/admin/cycles'));
+      const got = await rosterApi<{ activeCycleId: string; cycles: StoredCycle[]; locations?: string[]; reportsSheetUrl?: string }>(getIdToken, 'GET', '/api/admin/cycles');
+      setList(got);
+      setReportsUrl(got.reportsSheetUrl || '');
     } catch (err: any) {
       setLoadError(err instanceof RosterApiError ? err.message : 'Could not load the cycles.');
     }
@@ -725,6 +729,25 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
     }
   };
 
+  const saveReportsSheet = async () => {
+    setBusy(true);
+    setReportsMsg(null);
+    try {
+      const out = await rosterApi<{ reportsSheetUrl: string }>(getIdToken, 'POST', '/api/admin/reports-sheet', { url: reportsUrl.trim() });
+      setReportsMsg({
+        ok: true,
+        text: out.reportsSheetUrl
+          ? 'Saved. Paste the latest Code.gs into the Reports sheet and run Sync Now there; report tabs from cycle sheets are now ignored.'
+          : 'Cleared. Report tabs are taken from whichever sheet syncs, as before.',
+      });
+      await load();
+    } catch (err: any) {
+      setReportsMsg({ ok: false, text: err instanceof RosterApiError ? err.message : 'Could not save.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const statusOf = (c: StoredCycle) => {
     if (c.active) return { text: 'Active', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300' };
     if (c.startDate > todayIst()) return { text: 'Upcoming', cls: 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300' };
@@ -780,6 +803,44 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
       </p>
 
       {loadError && <p className="text-xs font-semibold text-rose-600 dark:text-rose-400 mb-2">{loadError}</p>}
+
+      {list && (
+        <div className="mb-4 rounded-lg border border-slate-200 dark:border-line p-3 max-w-4xl">
+          <label className={labelCls} htmlFor="cy-reports">Reports sheet (stays the same every cycle)</label>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
+            Holds the report tabs: {Object.values(REPORT_TAB_KEYS).join(', ')}. When set, report tabs sync from this sheet only and its
+            agent tabs are ignored. Each cycle's own sheet then needs only the agent tabs: Agents, Orders, Visits, Dialer, PreSales, Quality,
+            Breaks, Targets.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              id="cy-reports"
+              className={`${inputCls} flex-1 font-mono`}
+              value={reportsUrl}
+              placeholder="https://docs.google.com/spreadsheets/d/..."
+              onChange={(e) => setReportsUrl(e.target.value)}
+            />
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                className={primaryCls}
+                disabled={busy || reportsUrl.trim() === (list.reportsSheetUrl || '')}
+                onClick={saveReportsSheet}
+              >
+                {reportsUrl.trim() || !list.reportsSheetUrl ? 'Save' : 'Clear'}
+              </button>
+              {list.reportsSheetUrl && (
+                <a href={list.reportsSheetUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+                  Open <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+          </div>
+          {reportsMsg && (
+            <p className={`mt-2 text-xs font-semibold ${reportsMsg.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>{reportsMsg.text}</p>
+          )}
+        </div>
+      )}
       {!list && !loadError && <p className="text-xs text-slate-500">Loading...</p>}
 
       {list && (
@@ -789,7 +850,7 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
               <tr className="border-b border-slate-200 dark:border-line">
                 <th className={thCls}>Cycle</th>
                 <th className={thCls}>Dates</th>
-                <th className={thCls}>Google Sheet</th>
+                <th className={thCls}>Agent data sheet</th>
                 <th className={thCls}>Status</th>
                 <th className={thCls}></th>
               </tr>
@@ -889,7 +950,7 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
               <input id="cy-end" type="date" className={inputCls} value={d.endDate} onChange={(e) => set(['endDate'], e.target.value)} />
             </div>
             <div className="sm:col-span-2 lg:col-span-3">
-              <label className={labelCls} htmlFor="cy-sheet">Google Sheet link</label>
+              <label className={labelCls} htmlFor="cy-sheet">Agent data sheet link</label>
               <input
                 id="cy-sheet"
                 className={inputCls}
@@ -898,8 +959,8 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
                 onChange={(e) => set(['sheetUrl'], e.target.value)}
               />
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                The sheet this cycle syncs from. While this cycle is active, a sync from any other sheet is refused, so the old sheet is parked. Leave empty to
-                accept any sheet that has the sync key.
+                The sheet this cycle's agent data syncs from (one sheet per cycle). While this cycle is active, agent data from any other sheet is refused, so
+                the old sheet is parked. Leave empty to accept any sheet that has the sync key. Report tabs belong in the Reports sheet above.
               </p>
             </div>
           </div>
