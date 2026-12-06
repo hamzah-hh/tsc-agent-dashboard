@@ -230,7 +230,6 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 - **Code.gs**: `findTab_(ss, name)` finds a tab by its plain name or `name_<Month><Year>` (`Agents_December2026`); two month tabs of one kind in a sheet stop the sync with a message. A sheet with an Agents tab is a monthly sheet (full sync). A sheet without Agents or `MainSheet` sends its report tabs, Quality and projection as a `partial` sync. The picker has a separate "Quality (main sheet)" entry. `installDailyTrigger` sets about 12:30 for the main sheet, 13:30 for a monthly sheet. Paste the latest Code.gs into both sheets.
 - Admin file import (`TestCenter.tsx`) sends a report tab only if the file has it (a missing tab used to empty the saved report), and reads every projection tab the same way.
 - **Tests**: "reports sheet: …", "quality: …" and "projection: …" checks in the cycles section of `tests/api.test.ts`; projection periods in the cohort report section.
-- **Tests**: 10 checks "reports sheet: …" in the cycles section of `tests/api.test.ts`.
 
 ### 9.2 Others
 - **Neon free plan:** hitting the monthly transfer limit took the app down in late Nov (the API now answers 503 `DB_QUOTA` when this happens). A sync succeeded again on 1 Dec. The cause of about 5.5 GB transfer is **still unknown**; `[db-read]` lines in Vercel logs show large reads.
