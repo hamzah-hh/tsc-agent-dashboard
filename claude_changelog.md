@@ -17,7 +17,7 @@ Last updated: **2026-12-05** (evening), at commit `f15c8c7`: cycle admin screen,
 | Swap codes (TOTP) | Working: agents have set up codes |
 | Web push | Working: devices are subscribed |
 | Git | Everything up to `f15c8c7` is pushed and deployed to Vercel production (GitHub reports each deployment as success). Check `git status` for anything newer. Vercel deploys `main` automatically |
-| Live site | Owner confirmed on 5 Dec that the full roster works as intended. The new Admin cycle screen has **not** been seen on the live site by Claude: the production address is unknown (`tsc-agent-dashboard.vercel.app` answers DEPLOYMENT_NOT_FOUND; deployment URLs need a Vercel login) |
+| Live site | Owner confirmed on 5 Dec that the full roster works as intended. The new Admin cycle screen has **not** been seen on the live site by Claude: the production address is **https://tsc-agent-dashboard-one.vercel.app** (from the sheet's `SYNC_URL`, 7 Dec; `/api/health` answers 200) |
 | Agent guide | `docs/TSC_Agent_Guide.pdf` (9 pages). Pages 8-9 (swapping, common questions) rebuilt 5 Dec for the new swap steps; their source is in `docs/agent-guide-source/`. The page 5 roster screenshot still shows the old WO Swap card. Does not cover slab mode or switched-off incentives |
 | Neon usage | Production branch showed about **1.14 GB data transfer** on 5 Dec (free plan limit about 5 GB/month) |
 
@@ -266,7 +266,7 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 ## 11. Open items
 
 1. **Set up the December cycle** with its new Google Sheet (9.1). The screen is deployed. Choose Ach. % or Slab mode and any switched-off types per plan. Set the **Reports sheet** first (9.4) and paste the latest Code.gs into both sheets.
-2. Check the Admin cycle screen on the live site, and record the production address here.
+2. Check the Admin cycle screen on the live site (https://tsc-agent-dashboard-one.vercel.app).
 3. Find the cause of the Neon data transfer (owner: "we will identify"); 1.14 GB used by 5 Dec.
 4. The agent guide's source for pages 1-7 is lost (pages 8-9 are in `docs/agent-guide-source/`). Page 5's roster screenshot shows the old WO Swap card.
 5. Update or retire the stale docs in 9.2. Update the agent guide for slab mode or switches if December uses them.
@@ -283,6 +283,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **7 Dec** Production address recorded: https://tsc-agent-dashboard-one.vercel.app. Apps Script "Address unavailable" on sync: the site was up; most likely a stray space or line break in the `SYNC_URL` property, or a passing Google fetch error.
 - **7 Dec** Sheet layout brought in line with the owner's table: monthly tab names may end in `_<Month><Year>`; Quality comes from the main sheet (stored, used by each monthly sync); Projection_<Month><Year> comes from the monthly sheet and is kept per month; Admin says "Main sheet" / "Monthly sheet" (see 9.4). Server checks now 583.
 - **6 Dec** Projection tabs named `<Month><Year>_Projection` (all synced, one period shown at a time with a picker); file import no longer empties report tabs the file lacks (see 9.4). Server checks now 578.
 - **6 Dec** **Reports sheet**: one fixed sheet for the report tabs (company, Anirban cohort, projection, Business Overview), one agent data sheet per cycle. Admin setting, sync routing, Code.gs report-only sync, 10 tests (see 9.4). Server checks now 575.
