@@ -18,7 +18,7 @@ Last updated: **2026-12-05** (evening), at commit `f15c8c7`: cycle admin screen,
 | Web push | Working: devices are subscribed |
 | Git | Everything up to `f15c8c7` is pushed and deployed to Vercel production (GitHub reports each deployment as success). Check `git status` for anything newer. Vercel deploys `main` automatically |
 | Live site | Owner confirmed on 5 Dec that the full roster works as intended. The new Admin cycle screen has **not** been seen on the live site by Claude: the production address is **https://tsc-agent-dashboard-one.vercel.app** (from the sheet's `SYNC_URL`, 7 Dec; `/api/health` answers 200) |
-| Agent guide | `docs/TSC_Agent_Guide.pdf` (9 pages). Pages 8-9 (swapping, common questions) rebuilt 5 Dec for the new swap steps; their source is in `docs/agent-guide-source/`. The page 5 roster screenshot still shows the old WO Swap card. Does not cover slab mode or switched-off incentives |
+| Agent guide | `docs/TSC_Agent_Guide.pdf` (10 pages). Pages 8-10 (swapping, **shift times** (new section 10, 8 Dec), common questions (now section 11)) have their source in `docs/agent-guide-source/`. Page 3's "Includes coaching tips" removed 8 Dec. Still out of date: page 5's roster screenshot shows the old WO Swap card; page 1's tab table does not mention shift times; nothing on slab mode, switched-off incentives, Achievement Ladder or Behaviour Kicker |
 | Neon usage | Production branch showed about **1.14 GB data transfer** on 5 Dec (free plan limit about 5 GB/month) |
 
 Database facts above came from a read-only query of production on the morning of 2026-12-05. Re-query rather than trusting them later. In auto mode the Neon `run_sql` tool was blocked by the permission check; the owner must allow it for Claude to query.
@@ -292,6 +292,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **8 Dec** Agent guide updated: new section 10 "Your shift times" with a screenshot, two shift questions in Common questions (now section 11), coaching line removed from page 3 (see `docs/agent-guide-source/README.md`). Agent "My shift times" cells no longer wrap a time onto two lines.
 - **8 Dec** **Shift times** for Store and Pre Sales callers: TLs set 09:30 AM to 12:00 PM start times per day or week, agents see only their own and get a notice, new roster grid export (Name x dates: time / WO / PL). Migration 015 applied. See section 6. Server checks now 602.
 - **7 Dec** Production address recorded: https://tsc-agent-dashboard-one.vercel.app. Apps Script "Address unavailable" on sync: the site was up; most likely a stray space or line break in the `SYNC_URL` property, or a passing Google fetch error.
 - **7 Dec** Sheet layout brought in line with the owner's table: monthly tab names may end in `_<Month><Year>`; Quality comes from the main sheet (stored, used by each monthly sync); Projection_<Month><Year> comes from the monthly sheet and is kept per month; Admin says "Main sheet" / "Monthly sheet" (see 9.4). Server checks now 583.

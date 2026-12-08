@@ -248,9 +248,9 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
               const off = entryOn(d);
               const t = off ? undefined : shiftOn(d);
               return (
-                <li key={d} className={`rounded-lg border px-2 py-1.5 text-xs ${d === data.today ? 'border-accent' : 'border-slate-200 dark:border-line'}`}>
-                  <span className="block text-[10px] text-slate-500 dark:text-slate-400">{dayLabel(d)}</span>
-                  <span className={`block font-bold ${off ? 'text-slate-600 dark:text-slate-300' : t ? 'text-slate-950 dark:text-fg' : 'text-slate-400 dark:text-slate-500'}`}>
+                <li key={d} className={`rounded-lg border px-1.5 py-1.5 text-xs ${d === data.today ? 'border-accent' : 'border-slate-200 dark:border-line'}`}>
+                  <span className="block text-[10px] text-slate-500 dark:text-slate-400 whitespace-nowrap">{dayLabel(d)}</span>
+                  <span className={`block font-bold whitespace-nowrap ${off ? 'text-slate-600 dark:text-slate-300' : t ? 'text-slate-950 dark:text-fg' : 'text-slate-400 dark:text-slate-500'}`}>
                     {off ? (off.kind === 'PL' ? 'Leave' : 'Weekly off') + (off.status === 'pending' ? '?' : '') : t ? shiftLabel(t) : 'Not set'}
                   </span>
                 </li>
