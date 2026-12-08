@@ -1,6 +1,6 @@
 import { PushToggle } from './PushToggle';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, CalendarDays, Lock } from 'lucide-react';
+import { Bell, CalendarDays, Clock, Lock } from 'lucide-react';
 import { MonthGrid, PeriodBar } from './RosterCalendar';
 import { WoSwapCards } from './WoSwapCode';
 import {
@@ -15,6 +15,7 @@ import {
   dayLabel,
   dayProblem,
   periodOf,
+  shiftLabel,
   weekEnd,
   weekStart,
 } from '../shared/roster';
@@ -177,6 +178,10 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
   };
   const sel = selected ? dayInfo.get(selected) : undefined;
   const selEntry = selected ? entryOn(selected) : undefined;
+  // Store and Pre Sales callers: their own shift start times (a day off wins over a shift)
+  const shiftOn = (day: string) => data.shifts?.find((x) => x.day === day)?.start;
+  const selShift = selected && !selEntry ? shiftOn(selected) : undefined;
+  const upcoming = data.shifts ? Array.from({ length: 14 }, (_, i) => addDays(data.today, i)) : [];
   const dayBlocked = (kind: 'WO' | 'PL') => (selected ? dayProblem(kind, selected, 'agent', nowMs) : null);
   const fullOnWeekday = Boolean(sel && !sel.weekend && sel.left === 0);
 
@@ -234,12 +239,36 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
         )}
       </div>
 
+      {data.shifts && (
+        <div className={`${CARD} mt-6`}>
+          <h3 className="text-sm font-bold text-slate-950 dark:text-fg mb-1 flex items-center gap-2"><Clock className="w-4 h-4 text-accent" /> {readOnly ? 'Shift times' : 'My shift times'}</h3>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">The next two weeks. Your TL sets these; ask them about a change.</p>
+          <ul className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            {upcoming.map((d) => {
+              const off = entryOn(d);
+              const t = off ? undefined : shiftOn(d);
+              return (
+                <li key={d} className={`rounded-lg border px-2 py-1.5 text-xs ${d === data.today ? 'border-accent' : 'border-slate-200 dark:border-line'}`}>
+                  <span className="block text-[10px] text-slate-500 dark:text-slate-400">{dayLabel(d)}</span>
+                  <span className={`block font-bold ${off ? 'text-slate-600 dark:text-slate-300' : t ? 'text-slate-950 dark:text-fg' : 'text-slate-400 dark:text-slate-500'}`}>
+                    {off ? (off.kind === 'PL' ? 'Leave' : 'Weekly off') + (off.status === 'pending' ? '?' : '') : t ? shiftLabel(t) : 'Not set'}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
       </div>
       <div className="lg:col-span-2 space-y-6">
       {selected ? (
         <div className={CARD} aria-live="polite">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <h3 className="text-sm font-bold text-slate-950 dark:text-fg">{dayLabel(selected)}</h3>
+            <h3 className="text-sm font-bold text-slate-950 dark:text-fg">
+              {dayLabel(selected)}
+              {selShift && <span className="ml-2 text-xs font-semibold text-accent">Shift {shiftLabel(selShift)}</span>}
+            </h3>
             {sel && (
               <span className="text-[11px] text-slate-500 dark:text-slate-400">
                 {sel.limit === null ? 'Your TL decides this day' : `Team limit ${sel.limit} · ${sel.used} off · ${sel.left} left`}

@@ -260,6 +260,55 @@ export interface RosterStatusResponse {
   badge?: number;
 }
 
+// ------------------------------------------------------------------ shifts (Store and Pre Sales callers)
+
+/** Start times a TL can give, 'HH:MM' 24 h. */
+export const SHIFT_TIMES = ['09:30', '10:00', '10:30', '11:00', '11:30', '12:00'] as const;
+export type ShiftTime = (typeof SHIFT_TIMES)[number];
+export const isShiftTime = (v: unknown): v is ShiftTime => typeof v === 'string' && (SHIFT_TIMES as readonly string[]).includes(v);
+
+/** '09:30' -> '09:30 AM', '12:00' -> '12:00 PM'. */
+export function shiftLabel(t: string): string {
+  const m = /^(\d{2}):(\d{2})$/.exec(t);
+  if (!m) return t;
+  const h = Number(m[1]);
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, '0')}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/** Only Store and Pre Sales callers have shifts. */
+export const hasShifts = (agentType: unknown) => agentType === 'STORE' || agentType === 'PRE_SALES';
+
+/** The most days one shift screen or save covers. */
+export const SHIFT_MAX_DAYS = 62;
+
+export interface RosterShiftDTO {
+  agentEmail: string;
+  day: string;
+  start: string;
+}
+
+export interface RosterShiftsResponse {
+  today: string;
+  from: string;
+  to: string;
+  teamKey: string;
+  teamKeys: string[];
+  /** Store and Pre Sales callers of the team */
+  agents: Array<{ email: string; name: string; agentType: string }>;
+  shifts: RosterShiftDTO[];
+  /** weekly offs and planned leave (pending or approved) of those agents in the range */
+  offs: Array<{ agentEmail: string; day: string; kind: RosterKind; status: RosterStatus }>;
+  /** days before this one can no longer be changed by the viewer */
+  firstDay: string;
+}
+
+export interface RosterShiftSaveResponse {
+  saved: number;
+  cleared: number;
+  skipped: Array<{ agentEmail: string; day: string; reason: string }>;
+}
+
 export interface RosterMeResponse {
   /** swaps are agreed with the colleague's authenticator code (otherwise: request, accept, TL approval) */
   swapByCode: boolean;
@@ -276,6 +325,8 @@ export interface RosterMeResponse {
   /** WOs (pending or approved) per week start, for the weeks in view; hadWo also counts a confirmed one since given up */
   weeks: Array<{ weekStart: string; woCount: number; hadWo: boolean }>;
   unread: number;
+  /** the agent's own shift start times (Store and Pre Sales callers), from history start to the last bookable day */
+  shifts?: Array<{ day: string; start: string }>;
 }
 
 export interface RosterTeamAgent {

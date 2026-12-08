@@ -4,6 +4,7 @@ import { AlertTriangle, Download, History, Users } from 'lucide-react';
 import { ROSTER_RULES, RosterDayInfo, RosterEntryDTO, RosterSwapDTO, RosterTeamResponse, RosterView, addDays, dayLabel, defaultWeekdayLimit, isDay, isWeekend, istDay, periodOf } from '../shared/roster';
 import { PeriodBar } from './RosterCalendar';
 import { SwapCodeResetCard } from './WoSwapCode';
+import { ShiftPlanner } from './ShiftPlanner';
 import { RosterApiError, newRequestId, rosterApi } from '../utils/rosterApi';
 import { CARD } from './MetricTile';
 import { CHIP, chipClass, statusText } from './RosterTab';
@@ -487,6 +488,8 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
           </div>
         )}
       </div>
+
+      <ShiftPlanner getIdToken={getIdToken} teamKey={team.teamKey} onChanged={onChanged} />
 
       <SwapCodeResetCard getIdToken={getIdToken} />
 

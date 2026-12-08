@@ -12,7 +12,7 @@ Last updated: **2026-12-05** (evening), at commit `f15c8c7`: cycle admin screen,
 |---|---|
 | **Incentive cycle** | `diwali-2026` (1 Oct to 30 Nov) is **over** and still the active cycle. December rows are filtered out until a new cycle is set up in Admin > Incentive cycles and rules. From December: one fixed **main sheet** (Quality and reports) plus a **monthly sheet** per cycle (agent data, Targets, Projection). Built 6-7 Dec; the main sheet is not yet set in Admin. See 9.1 and 9.4 |
 | Last sync | 1 Dec, ok, data up to 30 Nov |
-| Database | Neon Postgres, migrations **010 to 014 all applied** |
+| Database | Neon Postgres, migrations **010 to 014 applied**; **015 (`roster_shift`) written 8 Dec, not yet applied** (shift screens say "not set up yet" until it runs) |
 | Rostering | **On for all teams** (pilot list empty). Test mode off |
 | Swap codes (TOTP) | Working: agents have set up codes |
 | Web push | Working: devices are subscribed |
@@ -129,6 +129,15 @@ Code: `src/shared/roster.ts`, `server-roster.ts`. History and detail: `docs/ROST
 - Switch: Admin > Rostering. An empty pilot list means every team.
 
 **Swap codes (TOTP):** on when `TOTP_ENC_KEY` (32+ chars) is set and migration 013 ran; otherwise the older request, accept, approve flow. The agent sets up once by QR code or key (**Google Authenticator** is the only app the owner wants named; it cannot be enforced technically). Agent B enters colleague A's 6-digit code; the swap then **waits for the TL**. RFC 6238 SHA-1, 30 s, ±1 step; secrets AES-256-GCM with the agent email as AAD; a code works once; 5 failures lock for 15 minutes (attempt counted atomically before checking). TL or manager can reset. Changing the key forces everyone to set up again.
+
+**Shift times (built 8 Dec, owner's request):** Store and Pre Sales callers only (`hasShifts(agentType)`: `STORE`, `PRE_SALES`). A TL (or manager, for the team picked) sets a start time per agent per day: 09:30, 10:00, 10:30, 11:00, 11:30 or 12:00 (`SHIFT_TIMES` in `src/shared/roster.ts`, stored `'HH:MM'`, shown as "09:30 AM" by `shiftLabel`). Owner chose times over shift numbers, and a notice to the agent on every save.
+- **Table** `roster_shift` (migration `015_roster_shift.sql`): one row per agent and day (PK `agent_email, day`), `start_time`, `team_key`, `is_test`, `set_by`, `set_at`. Routes check `to_regclass('roster_shift')` (`shiftsReady`) and answer 503 `SHIFTS_OFF` until the migration runs; `/api/roster/me` then simply has no `shifts`.
+- **API** (`server-roster.ts`): `GET /api/roster/shifts?from&to&team` (staff; the team's Store/Pre Sales callers, their shifts and their pending/approved WO/PL; at most 62 days; `firstDay` = first changeable day). `PUT /api/roster/shifts` `{ items: [{ agentEmail, day, start | null }] }` (staff; up to 1000; `null` clears). Refused: an agent outside scope (404), an HO caller (400 `NOT_SHIFT_AGENT`), a time not in the list (400 `BAD_SHIFT`), a day listed twice. Skipped and listed (not an error): a day with a pending/approved WO or PL, and a day the viewer can no longer change (`canChangeDay`: a TL until the day starts, so not today). One inbox/push notice ("Shift times updated", naming the day span) and one `roster_audit` row (`shift_set`) per agent per save.
+- **Privacy:** an agent gets only their own shifts (`RosterMeResponse.shifts`, from history start to the last PL day); there is no agent route to anyone else's.
+- A day off booked later wins over a shift on screens and in the export; the shift row stays and shows again if the off is cancelled.
+- **Grid export** `GET /api/roster/export-grid?from&to&team` (staff; at most 62 days): CSV with `Name` then one column per date ("Mon 7 Dec 2026"); cells are the shift time ("10:00 AM"), `WO` or `PL` (approved only), or empty. A TL gets their team; a manager everyone, or one team with `team`. Agents of every type are listed (HO rows show only WO/PL). The older list export `/api/roster/export` is unchanged.
+- **Screens**: `ShiftPlanner.tsx` in the staff Roster tab (below the team grid): one week at a time, a time per cell, "Set week..." per agent and "Set all..." for everyone (only open, changeable days), changed cells highlighted, "Save N changes", download "Export roster grid" for the week on screen or the current/next pay cycle. Hidden when the team has no Store/Pre Sales callers. Agent Roster tab (`RosterTab.tsx`): "My shift times" for the next 14 days, and the shift next to the selected day.
+- **Tests**: section "rostering: shift times" in `tests/roster.test.ts` (19 checks).
 
 **Notifications:** in-app inbox plus web push (needs VAPID keys). On iPhone the app must be added to the Home Screen.
 
@@ -283,6 +292,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **8 Dec** **Shift times** for Store and Pre Sales callers: TLs set 09:30 AM to 12:00 PM start times per day or week, agents see only their own and get a notice, new roster grid export (Name x dates: time / WO / PL). Migration 015 (not yet applied). See section 6. Server checks now 602.
 - **7 Dec** Production address recorded: https://tsc-agent-dashboard-one.vercel.app. Apps Script "Address unavailable" on sync: the site was up; most likely a stray space or line break in the `SYNC_URL` property, or a passing Google fetch error.
 - **7 Dec** Sheet layout brought in line with the owner's table: monthly tab names may end in `_<Month><Year>`; Quality comes from the main sheet (stored, used by each monthly sync); Projection_<Month><Year> comes from the monthly sheet and is kept per month; Admin says "Main sheet" / "Monthly sheet" (see 9.4). Server checks now 583.
 - **6 Dec** Projection tabs named `<Month><Year>_Projection` (all synced, one period shown at a time with a picker); file import no longer empties report tabs the file lacks (see 9.4). Server checks now 578.

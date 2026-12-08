@@ -795,6 +795,61 @@ export async function runRosterTests() {
     }
 
     // ------------------------------------------------------------------
+    section('rostering: shift times (Store and Pre Sales callers)');
+    {
+      now = ist('2026-12-03', 10, 0); // Thursday
+      const wk = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'];
+      r = await call('GET', '/api/roster/shifts?from=2026-12-07&to=2026-12-13', { token: tok(B(1).login) });
+      check('shifts: an agent cannot open the team shift screen (403)', r.status === 403, msg(r));
+      r = await call('PUT', '/api/roster/shifts', { token: tok(B(1).login), body: { items: [{ agentEmail: B(1).official, day: '2026-12-07', start: '10:00' }] } });
+      check('shifts: an agent cannot set shifts (403)', r.status === 403, msg(r));
+      r = await call('GET', '/api/roster/shifts?from=2026-12-07&to=2026-12-13', { token: tok(L.tlA) });
+      check('shifts: an HO team has no one with shifts', r.status === 200 && r.json.agents.length === 0, r.text.slice(0, 200));
+      r = await call('GET', '/api/roster/shifts?from=2026-12-07&to=2026-12-13', { token: tok(L.tlB) });
+      check('shifts: the Store TL sees their Store callers', r.status === 200 && r.json.agents.map((a: any) => a.email).join() === `${B(1).official},${B(2).official}`, r.text.slice(0, 300));
+      r = await call('GET', '/api/roster/shifts?from=2026-12-01&to=2027-02-15', { token: tok(L.tlB) });
+      check('shifts: more than 62 days at a time is refused', r.status === 400, msg(r));
+
+      r = await book(B(1).login, '2026-12-09');
+      check('shifts: b1 books a weekly off on Wednesday', r.status === 200 && r.json.entry.status === 'approved', msg(r));
+      r = await call('PUT', '/api/roster/shifts', { token: tok(L.tlB), body: { items: [{ agentEmail: B(1).official, day: '2026-12-07', start: '09:00' }] } });
+      check('shifts: a time outside the list is refused', r.status === 400 && r.json.code === 'BAD_SHIFT', msg(r));
+      r = await call('PUT', '/api/roster/shifts', { token: tok(L.tlA), body: { items: [{ agentEmail: B(1).official, day: '2026-12-07', start: '10:00' }] } });
+      check('shifts: another TL cannot set them (404)', r.status === 404, msg(r));
+      r = await call('PUT', '/api/roster/shifts', { token: tok(L.manager), body: { items: [{ agentEmail: A(1).official, day: '2026-12-07', start: '10:00' }] } });
+      check('shifts: an HO caller has no shifts', r.status === 400 && r.json.code === 'NOT_SHIFT_AGENT', msg(r));
+      r = await call('PUT', '/api/roster/shifts', {
+        token: tok(L.tlB),
+        body: { items: [...wk.map((day) => ({ agentEmail: B(1).official, day, start: '10:00' })), { agentEmail: B(2).official, day: '2026-12-08', start: '09:30' }, { agentEmail: B(2).official, day: '2026-12-03', start: '09:30' }] },
+      });
+      check('shifts: a whole week saved; the weekly off and today are skipped and listed',
+        r.status === 200 && r.json.saved === 7 && r.json.skipped.length === 2 && r.json.skipped.some((x: any) => x.day === '2026-12-09' && /Weekly off/.test(x.reason)) && r.json.skipped.some((x: any) => x.day === '2026-12-03' && /no longer/.test(x.reason)), r.text);
+      r = await call('GET', '/api/roster/me', { token: tok(B(1).login) });
+      check('shifts: the agent sees their own six shifts and nobody else\u2019s', r.status === 200 && r.json.shifts.length === 6 && r.json.shifts.every((x: any) => x.start === '10:00') && !r.text.includes(B(2).official), JSON.stringify(r.json?.shifts));
+      r = await call('GET', '/api/roster/me', { token: tok(B(2).login) });
+      check('shifts: the other agent sees only their own one', r.json.shifts.length === 1 && r.json.shifts[0].day === '2026-12-08' && r.json.shifts[0].start === '09:30', JSON.stringify(r.json?.shifts));
+      r = await call('GET', '/api/roster/me', { token: tok(asAgent(1)) });
+      check('shifts: an HO caller gets no shift list', r.status === 200 && r.json.shifts === undefined, JSON.stringify(r.json?.shifts));
+      r = await call('GET', '/api/notifications', { token: tok(B(1).login) });
+      const shiftNotes = (r.json?.items || []).filter((x: any) => x.title === 'Shift times updated');
+      check('shifts: one notice per save, naming the days', shiftNotes.length === 1 && /Mon 7 Dec to Sun 13 Dec/.test(shiftNotes[0].body || ''), JSON.stringify(shiftNotes));
+
+      r = await call('PUT', '/api/roster/shifts', { token: tok(L.tlB), body: { items: [{ agentEmail: B(2).official, day: '2026-12-08', start: null }] } });
+      check('shifts: a shift can be cleared', r.status === 200 && r.json.cleared === 1 && (await call('GET', '/api/roster/me', { token: tok(B(2).login) })).json.shifts.length === 0, r.text);
+      r = await call('PUT', '/api/roster/shifts', { token: tok(L.tlB), body: { items: [{ agentEmail: B(1).official, day: '2026-12-10', start: '11:30' }] } });
+      r = await call('GET', '/api/roster/shifts?from=2026-12-07&to=2026-12-13', { token: tok(L.tlB) });
+      check('shifts: the screen shows the shifts and the day off', r.json.shifts.length === 6 && r.json.shifts.find((x: any) => x.day === '2026-12-10').start === '11:30' && r.json.offs.some((o: any) => o.agentEmail === B(1).official && o.day === '2026-12-09' && o.kind === 'WO'), r.text.slice(0, 400));
+
+      r = await call('GET', '/api/roster/export-grid?from=2026-12-07&to=2026-12-13', { token: tok(B(1).login) });
+      check('grid export: staff only (403)', r.status === 403);
+      r = await call('GET', '/api/roster/export-grid?from=2026-12-07&to=2026-12-13', { token: tok(L.tlB) });
+      const grid = r.text.trim().split(/\r?\n/);
+      check('grid export: Name and one column per date', r.status === 200 && grid[0] === 'Name,Mon 7 Dec 2026,Tue 8 Dec 2026,Wed 9 Dec 2026,Thu 10 Dec 2026,Fri 11 Dec 2026,Sat 12 Dec 2026,Sun 13 Dec 2026', grid[0]);
+      check('grid export: shift times, WO for the weekly off, empty where nothing is set',
+        grid[1] === 'Store 1,10:00 AM,10:00 AM,WO,11:30 AM,10:00 AM,10:00 AM,10:00 AM' && grid[2] === 'Store 2,,,,,,,', JSON.stringify(grid));
+    }
+
+    // ------------------------------------------------------------------
     section('rostering: a new incentive cycle starts (carry-over of the previous cycle for 14 days)');
     const activeId = (await ensureSeedData()).appConfig.activeCycleId;
     await adminDb.collection('cycles').doc('old-cycle').set({ name: 'Old', startDate: '2026-10-01', endDate: '2026-11-30' });

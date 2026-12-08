@@ -21,6 +21,8 @@ import {
   RosterMeResponse,
   RosterNotificationDTO,
   RosterRole,
+  RosterShiftSaveResponse,
+  RosterShiftsResponse,
   RosterStatusResponse,
   RosterSwapDTO,
   RosterTeamResponse,
@@ -28,6 +30,7 @@ import {
   ROSTER_SWAP,
   SwapColleagueDTO,
   SwapOptionsResponse,
+  SHIFT_MAX_DAYS,
   addDays,
   bookingOutcome,
   canChangeDay,
@@ -37,13 +40,16 @@ import {
   effectiveLimit,
   feasibilityWarning,
   firstChangeableDay,
+  hasShifts,
   historyStart,
   isDay,
+  isShiftTime,
   isWeekend,
   istDay,
   istMidnightMs,
   lastBookableDay,
   sameWeek,
+  shiftLabel,
   swapEligible,
   swapExpiryMs,
   teamKeyOf,
@@ -414,6 +420,11 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
         db.query(`SELECT e.day::text AS day FROM roster_entry e WHERE e.agent_email = $1::text AND e.kind = 'WO' AND e.day BETWEEN $2::date AND $3::date AND ${COUNTS_AS_HAD}`, [norm(agent.officialEmail), weekStart(from), weekEnd(woLast)]),
       ]);
       const entries = entryRows.map((r) => toEntry(r, name));
+      // Only the agent's own shifts, never a colleague's
+      const shifts =
+        hasShifts(agent.agentType) && (await shiftsReady(db))
+          ? (await db.query(`SELECT day::text AS day, start_time FROM roster_shift WHERE agent_email = $1::text AND day BETWEEN $2::date AND $3::date ORDER BY day`, [norm(agent.officialEmail), from, plLast])).map((r) => ({ day: r.day, start: r.start_time }))
+          : undefined;
       const weeks: RosterMeResponse['weeks'] = [];
       for (let w = from; w <= woLast; w = addDays(w, 7)) {
         weeks.push({ weekStart: w, woCount: entries.filter((e) => e.kind === 'WO' && (e.status === 'pending' || e.status === 'approved') && e.day >= w && e.day <= weekEnd(w)).length, hadWo: hadRows.some((r) => r.day >= w && r.day <= weekEnd(w)) });
@@ -431,6 +442,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
         days,
         weeks,
         unread,
+        shifts,
       };
       return res.json(body);
     })
@@ -1069,6 +1081,196 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
       const csv = toCsv([
         ['Date', 'Agent', 'Official Email', 'Type', 'Status', 'Source', 'Note', 'Decided By', 'Decision Note'],
         ...rows.map((r) => [r.day, name(r.agent_email), r.agent_email, r.kind === 'PL' ? 'Planned leave' : 'Weekly off', r.status, r.source, r.reason || '', r.decided_by || '', r.decision_note || '']),
+      ]);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      return res.send(csv);
+    })
+  );
+
+  // ------------------------------------------------------------------ shifts (Store and Pre Sales callers)
+
+  /** Shifts work once migration 015 has run (until then the routes say so, and nothing else changes). */
+  async function shiftsReady(db: Queryable): Promise<boolean> {
+    const rows = await db.query(`SELECT to_regclass('roster_shift') IS NOT NULL AS ok`);
+    return Boolean(rows[0]?.ok);
+  }
+  const requireShifts = async (db: Queryable) => {
+    if (!(await shiftsReady(db))) throw new RosterError(503, 'SHIFTS_OFF', 'Shift times are not set up yet (the database update has not run).');
+  };
+
+  /** A staff member's team for a shift screen: a TL's own; a manager picks one (the first by default). */
+  const shiftTeam = (actor: Actor, wanted: unknown): string => {
+    const keys = actor.teamKeys;
+    const w = String(wanted ?? '').trim().toLowerCase();
+    if (w && !keys.includes(w)) throw new RosterError(actor.role === 'tl' ? 403 : 404, actor.role === 'tl' ? 'FORBIDDEN' : 'NOT_FOUND', actor.role === 'tl' ? 'That is not your team.' : 'Team not found.');
+    return w || keys[0] || '';
+  };
+
+  const shiftRange = (q: any, today: string): { from: string; to: string } => {
+    const from = isDay(q.from) ? String(q.from) : weekStart(today);
+    const to = isDay(q.to) ? String(q.to) : weekEnd(from);
+    if (to < from) throw new RosterError(400, 'BAD_REQUEST', 'to must not be before from.');
+    if (addDays(from, SHIFT_MAX_DAYS - 1) < to) throw new RosterError(400, 'BAD_REQUEST', `At most ${SHIFT_MAX_DAYS} days at a time.`);
+    return { from, to };
+  };
+
+  api.get(
+    '/api/roster/shifts',
+    route(async (req, res) => {
+      const actor = await actorOrRefuse(req);
+      if (!isStaff(actor)) throw new RosterError(403, 'FORBIDDEN', 'Staff only.');
+      const db = needDb();
+      await requireShifts(db);
+      const nowMs = clock();
+      const today = istDay(nowMs);
+      const { from, to } = shiftRange(req.query, today);
+      const key = shiftTeam(actor, req.query.team);
+      const agents = actor.members.filter((m) => teamKeyOf(m) === key && hasShifts(m.agentType));
+      const emails = agents.map((a) => norm(a.officialEmail));
+      const [shiftRows, offRows] = emails.length
+        ? await Promise.all([
+            db.query(`SELECT agent_email, day::text AS day, start_time FROM roster_shift WHERE agent_email = ANY($1::text[]) AND day BETWEEN $2::date AND $3::date ORDER BY day, agent_email`, [emails, from, to]),
+            db.query(`SELECT agent_email, day::text AS day, kind, status FROM roster_entry WHERE agent_email = ANY($1::text[]) AND status IN ('pending','approved') AND day BETWEEN $2::date AND $3::date`, [emails, from, to]),
+          ])
+        : [[], []];
+      const body: RosterShiftsResponse = {
+        today,
+        from,
+        to,
+        teamKey: key,
+        teamKeys: actor.teamKeys,
+        agents: agents.map((a) => ({ email: norm(a.officialEmail), name: a.name, agentType: a.agentType })).sort((a, b) => a.name.localeCompare(b.name)),
+        shifts: shiftRows.map((r) => ({ agentEmail: r.agent_email, day: r.day, start: r.start_time })),
+        offs: offRows.map((r) => ({ agentEmail: r.agent_email, day: r.day, kind: r.kind, status: r.status })),
+        firstDay: firstChangeableDay(actor.role, nowMs),
+      };
+      return res.json(body);
+    })
+  );
+
+  /**
+   * Sets or clears shift start times: items [{ agentEmail, day, start }] with start one of SHIFT_TIMES, or null to
+   * clear. Days with a weekly off or planned leave (pending or approved) and days that can no longer be changed are
+   * skipped and listed. Each agent gets one notice per save.
+   */
+  api.put(
+    '/api/roster/shifts',
+    route(async (req, res) => {
+      const actor = await actorOrRefuse(req);
+      if (!isStaff(actor)) throw new RosterError(403, 'FORBIDDEN', 'Only a TL or manager can set shift times.');
+      const db = needDb();
+      await requireShifts(db);
+      const nowMs = clock();
+      const items = Array.isArray(req.body?.items) ? req.body.items : null;
+      if (!items || items.length === 0) throw new RosterError(400, 'BAD_REQUEST', 'Nothing to save.');
+      if (items.length > 1000) throw new RosterError(400, 'BAD_REQUEST', 'At most 1000 days at a time.');
+
+      const byEmail = new Map(actor.members.map((m) => [norm(m.officialEmail), m]));
+      const clean: Array<{ email: string; day: string; start: string | null; agent: AgentRecord }> = [];
+      const seen = new Set<string>();
+      for (const it of items) {
+        const email = norm(it?.agentEmail);
+        const day = String(it?.day ?? '');
+        const start = it?.start === null || it?.start === '' ? null : it?.start;
+        const agent = byEmail.get(email);
+        if (!agent || !inScope(actor, email)) throw new RosterError(404, 'NOT_FOUND', `Agent not found: ${email || '(none)'}.`);
+        if (!hasShifts(agent.agentType)) throw new RosterError(400, 'NOT_SHIFT_AGENT', `${agent.name} is not a Store or Pre Sales caller, so has no shift times.`);
+        if (!isDay(day)) throw new RosterError(400, 'BAD_REQUEST', 'Each item needs a day (YYYY-MM-DD).');
+        if (start !== null && !isShiftTime(start)) throw new RosterError(400, 'BAD_SHIFT', 'A shift starts at 09:30, 10:00, 10:30, 11:00, 11:30 or 12:00.');
+        const k = `${email}|${day}`;
+        if (seen.has(k)) throw new RosterError(400, 'BAD_REQUEST', `${agent.name}, ${dayLabel(day)} is listed twice.`);
+        seen.add(k);
+        clean.push({ email, day, start, agent });
+      }
+
+      const emails = [...new Set(clean.map((c) => c.email))];
+      const days = clean.map((c) => c.day).sort();
+      const offRows = await db.query(
+        `SELECT agent_email, day::text AS day, kind FROM roster_entry WHERE agent_email = ANY($1::text[]) AND status IN ('pending','approved') AND day BETWEEN $2::date AND $3::date`,
+        [emails, days[0], days[days.length - 1]]
+      );
+      const off = new Map(offRows.map((r) => [`${r.agent_email}|${r.day}`, r.kind as string]));
+
+      const skipped: RosterShiftSaveResponse['skipped'] = [];
+      const stmts: Stmt[] = [];
+      const changed = new Map<string, { agent: AgentRecord; days: string[] }>();
+      let saved = 0;
+      let cleared = 0;
+      for (const c of clean) {
+        if (!canChangeDay(c.day, actor.role, nowMs)) {
+          skipped.push({ agentEmail: c.email, day: c.day, reason: 'This day can no longer be changed.' });
+          continue;
+        }
+        const offKind = off.get(`${c.email}|${c.day}`);
+        if (c.start !== null && offKind) {
+          skipped.push({ agentEmail: c.email, day: c.day, reason: offKind === 'PL' ? 'On planned leave.' : 'Weekly off.' });
+          continue;
+        }
+        if (c.start === null) {
+          stmts.push({ text: `DELETE FROM roster_shift WHERE agent_email = $1::text AND day = $2::date`, params: [c.email, c.day] });
+          cleared++;
+        } else {
+          stmts.push({
+            text: `INSERT INTO roster_shift (agent_email, day, start_time, team_key, is_test, set_by) VALUES ($1::text, $2::date, $3::text, $4::text, $5::boolean, $6::text)
+                   ON CONFLICT (agent_email, day) DO UPDATE SET start_time = EXCLUDED.start_time, team_key = EXCLUDED.team_key, set_by = EXCLUDED.set_by, set_at = now()`,
+            params: [c.email, c.day, c.start, teamKeyOf(c.agent), isTestAgent(c.agent), actor.login],
+          });
+          saved++;
+        }
+        const ch = changed.get(c.email) || { agent: c.agent, days: [] };
+        ch.days.push(c.day);
+        changed.set(c.email, ch);
+      }
+      // One notice and one history line per agent
+      for (const [email, ch] of changed) {
+        const ds = ch.days.sort();
+        const span = ds[0] === ds[ds.length - 1] ? dayLabel(ds[0]) : `${dayLabel(ds[0])} to ${dayLabel(ds[ds.length - 1])}`;
+        stmts.push({
+          text: `INSERT INTO app_notification (recipient, kind, title, body) VALUES ($1::text, 'shift', 'Shift times updated', $2::text)`,
+          params: [email, `${actor.name} updated your shift times for ${span}. See your Roster tab.`],
+        });
+        stmts.push({
+          text: `INSERT INTO roster_audit (actor, actor_role, action, agent_email, team_key, day, detail) VALUES ($1::text, $2::text, 'shift_set', $3::text, $4::text, $5::date, $6::jsonb)`,
+          params: [actor.login, actor.role, email, teamKeyOf(ch.agent), ds[0], JSON.stringify({ days: ds.length, from: ds[0], to: ds[ds.length - 1] })],
+        });
+      }
+      if (stmts.length) await db.batch(stmts);
+      const body: RosterShiftSaveResponse = { saved, cleared, skipped };
+      return res.json(body);
+    })
+  );
+
+  /**
+   * The roster as a grid: one row per agent, one column per date; each cell the shift time, WO, PL or empty.
+   * Approved days off only. A TL gets their team; a manager everyone (or one team with ?team=).
+   */
+  api.get(
+    '/api/roster/export-grid',
+    route(async (req, res) => {
+      const actor = await actorOrRefuse(req);
+      if (!isStaff(actor)) throw new RosterError(403, 'FORBIDDEN', 'Staff only.');
+      const db = needDb();
+      const today = istDay(clock());
+      const { from, to } = shiftRange(req.query, today);
+      const wanted = String(req.query.team ?? '').trim().toLowerCase();
+      const keys = wanted ? [shiftTeam(actor, wanted)] : actor.teamKeys;
+      const agents = actor.members.filter((m) => keys.includes(teamKeyOf(m))).sort((a, b) => a.name.localeCompare(b.name));
+      const emails = agents.map((a) => norm(a.officialEmail));
+      const ready = await shiftsReady(db);
+      const [offRows, shiftRows] = emails.length
+        ? await Promise.all([
+            db.query(`SELECT agent_email, day::text AS day, kind FROM roster_entry WHERE agent_email = ANY($1::text[]) AND status = 'approved' AND day BETWEEN $2::date AND $3::date`, [emails, from, to]),
+            ready ? db.query(`SELECT agent_email, day::text AS day, start_time FROM roster_shift WHERE agent_email = ANY($1::text[]) AND day BETWEEN $2::date AND $3::date`, [emails, from, to]) : Promise.resolve([]),
+          ])
+        : [[], []];
+      const cell = new Map<string, string>();
+      for (const r of shiftRows) cell.set(`${r.agent_email}|${r.day}`, shiftLabel(r.start_time));
+      for (const r of offRows) cell.set(`${r.agent_email}|${r.day}`, r.kind); // a day off wins over a shift
+      const dates: string[] = [];
+      for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
+      const csv = toCsv([
+        ['Name', ...dates.map((d) => `${dayLabel(d)} ${d.slice(0, 4)}`)],
+        ...agents.map((a) => [a.name, ...dates.map((d) => cell.get(`${norm(a.officialEmail)}|${d}`) || '')]),
       ]);
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       return res.send(csv);
