@@ -12,7 +12,7 @@ Last updated: **2026-12-05** (evening), at commit `f15c8c7`: cycle admin screen,
 |---|---|
 | **Incentive cycle** | `diwali-2026` (1 Oct to 30 Nov) is **over** and still the active cycle. December rows are filtered out until a new cycle is set up in Admin > Incentive cycles and rules. From December: one fixed **main sheet** (Quality and reports) plus a **monthly sheet** per cycle (agent data, Targets, Projection). Built 6-7 Dec; the main sheet is not yet set in Admin. See 9.1 and 9.4 |
 | Last sync | 1 Dec, ok, data up to 30 Nov |
-| Database | Neon Postgres, migrations **010 to 014 applied**; **015 (`roster_shift`) written 8 Dec, not yet applied** (shift screens say "not set up yet" until it runs) |
+| Database | Neon Postgres, migrations **010 to 014 applied** and **015 (`roster_shift`) applied 8 Dec** (`npm run db:migrate` from the owner PC) |
 | Rostering | **On for all teams** (pilot list empty). Test mode off |
 | Swap codes (TOTP) | Working: agents have set up codes |
 | Web push | Working: devices are subscribed |
@@ -292,7 +292,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
-- **8 Dec** **Shift times** for Store and Pre Sales callers: TLs set 09:30 AM to 12:00 PM start times per day or week, agents see only their own and get a notice, new roster grid export (Name x dates: time / WO / PL). Migration 015 (not yet applied). See section 6. Server checks now 602.
+- **8 Dec** **Shift times** for Store and Pre Sales callers: TLs set 09:30 AM to 12:00 PM start times per day or week, agents see only their own and get a notice, new roster grid export (Name x dates: time / WO / PL). Migration 015 applied. See section 6. Server checks now 602.
 - **7 Dec** Production address recorded: https://tsc-agent-dashboard-one.vercel.app. Apps Script "Address unavailable" on sync: the site was up; most likely a stray space or line break in the `SYNC_URL` property, or a passing Google fetch error.
 - **7 Dec** Sheet layout brought in line with the owner's table: monthly tab names may end in `_<Month><Year>`; Quality comes from the main sheet (stored, used by each monthly sync); Projection_<Month><Year> comes from the monthly sheet and is kept per month; Admin says "Main sheet" / "Monthly sheet" (see 9.4). Server checks now 583.
 - **6 Dec** Projection tabs named `<Month><Year>_Projection` (all synced, one period shown at a time with a picker); file import no longer empties report tabs the file lacks (see 9.4). Server checks now 578.
