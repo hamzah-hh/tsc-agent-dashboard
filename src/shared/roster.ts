@@ -260,6 +260,49 @@ export interface RosterStatusResponse {
   badge?: number;
 }
 
+// ------------------------------------------------------------------ attendance (from staffed duration)
+
+/** Marks start with the pay cycle that began on 25 Nov 2026 (owner, 9 Dec). */
+export const ATTENDANCE_FROM = '2026-11-25';
+/** Staffed seconds: under 4h 30m absent, under 8h 30m half day, else present. */
+export const HALF_DAY_FROM_SEC = 4.5 * 3600;
+export const PRESENT_FROM_SEC = 8.5 * 3600;
+
+/** P present, HD half day, A absent (staffed under 4h 30m), UPL unplanned leave (no staffed time at all on a working day). */
+export type AttendanceMark = 'P' | 'HD' | 'A' | 'UPL';
+
+export function attendanceMark(staffedSec: number): Exclude<AttendanceMark, 'UPL'> {
+  if (staffedSec >= PRESENT_FROM_SEC) return 'P';
+  if (staffedSec >= HALF_DAY_FROM_SEC) return 'HD';
+  return 'A';
+}
+
+export const ATTENDANCE_LABEL: Record<AttendanceMark, string> = { P: 'Present', HD: 'Half day', A: 'Absent', UPL: 'Unplanned leave' };
+
+/** 30600 -> '8h 30m'. */
+export function durationText(sec: number): string {
+  const m = Math.max(0, Math.round(sec / 60));
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+}
+
+export interface RosterAttendanceDay {
+  agentEmail: string;
+  day: string;
+  mark: AttendanceMark;
+  /** staffed seconds that day (0 for UPL) */
+  staffed: number;
+}
+
+/** A weekly off or planned leave the agent worked (staffed 4h 30m or more): the TL is asked to change it. */
+export interface RosterWorkedOff {
+  agentEmail: string;
+  agentName: string;
+  day: string;
+  kind: RosterKind;
+  entryId: string;
+  staffed: number;
+}
+
 // ------------------------------------------------------------------ shifts (Store and Pre Sales callers)
 
 /** Start times a TL can give, 'HH:MM' 24 h. */
@@ -327,6 +370,8 @@ export interface RosterMeResponse {
   unread: number;
   /** the agent's own shift start times (Store and Pre Sales callers), from history start to the last bookable day */
   shifts?: Array<{ day: string; start: string }>;
+  /** the agent's own attendance marks for past days with data (from ATTENDANCE_FROM) */
+  attendance?: RosterAttendanceDay[];
 }
 
 export interface RosterTeamAgent {
@@ -351,6 +396,10 @@ export interface RosterTeamResponse {
   /** a warning when the weekday limits cannot fit everyone's WO */
   feasibility?: string;
   unread: number;
+  /** attendance marks of the team for the days shown that have data */
+  attendance?: RosterAttendanceDay[];
+  /** days off the agent worked anyway, from ATTENDANCE_FROM (the TL is asked to change the WO) */
+  workedOff?: RosterWorkedOff[];
 }
 
 export interface RosterNotificationDTO {

@@ -1,8 +1,8 @@
 import { PushToggle } from './PushToggle';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Download, History, Users } from 'lucide-react';
-import { ROSTER_RULES, RosterDayInfo, RosterEntryDTO, RosterSwapDTO, RosterTeamResponse, RosterView, addDays, dayLabel, defaultWeekdayLimit, isDay, isWeekend, istDay, periodOf } from '../shared/roster';
-import { PeriodBar } from './RosterCalendar';
+import { ATTENDANCE_LABEL, ROSTER_RULES, RosterAttendanceDay, RosterDayInfo, durationText, RosterEntryDTO, RosterSwapDTO, RosterTeamResponse, RosterView, addDays, dayLabel, defaultWeekdayLimit, isDay, isWeekend, istDay, periodOf } from '../shared/roster';
+import { MARK_CLASS, PeriodBar } from './RosterCalendar';
 import { SwapCodeResetCard } from './WoSwapCode';
 import { ShiftPlanner } from './ShiftPlanner';
 import { RosterApiError, newRequestId, rosterApi } from '../utils/rosterApi';
@@ -110,6 +110,12 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
   const byAgentDay = useMemo(() => {
     const m = new Map<string, RosterEntryDTO>();
     for (const e of team?.entries || []) if (e.status === 'pending' || e.status === 'approved') m.set(`${e.agentEmail}|${e.day}`, e);
+    return m;
+  }, [team]);
+
+  const markBy = useMemo(() => {
+    const m = new Map<string, RosterAttendanceDay>();
+    for (const a of team?.attendance || []) m.set(`${a.agentEmail}|${a.day}`, a);
     return m;
   }, [team]);
 
@@ -306,6 +312,25 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
         )}
       </div>
 
+      {(team.workedOff || []).length > 0 && (
+        <div className={`${CARD} border-amber-300 dark:border-amber-500/40`}>
+          <h3 className="text-sm font-bold text-slate-950 dark:text-fg mb-1 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-500" /> Worked on a day off
+            <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">{team.workedOff!.length}</span>
+          </h3>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">These agents were staffed 4h 30m or more on an approved day off. Please change their weekly off: give them another day off, or ask a manager to correct the day.</p>
+          <ul className="divide-y divide-slate-100 dark:divide-line text-xs">
+            {team.workedOff!.map((w) => (
+              <li key={w.entryId} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-bold text-slate-950 dark:text-fg">{w.agentName}</span>
+                <span className="font-mono text-slate-700 dark:text-slate-300">{dayLabel(w.day)}</span>
+                <span className="text-slate-600 dark:text-slate-300">{w.kind === 'PL' ? 'Planned leave' : 'Weekly off'}, staffed {durationText(w.staffed)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {swaps.some((s) => s.status === 'awaiting_tl' || s.status === 'awaiting_partner') && (
         <div className={CARD}>
           <h3 className="text-sm font-bold text-slate-950 dark:text-fg mb-3">
@@ -418,16 +443,18 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                     const e = byAgentDay.get(`${a.email}|${d.day}`);
                     const selected = cell?.email === a.email && cell.day === d.day;
                     const past = d.day < team.today;
+                    const mark = !e ? markBy.get(`${a.email}|${d.day}`) : undefined;
                     return (
                       <td key={d.day} className={`p-px text-center ${d.weekend ? 'bg-slate-50 dark:bg-raised' : ''}`}>
                         <button
                           type="button"
                           disabled={past}
                           onClick={() => { setCell({ email: a.email, day: d.day }); setLimitDay(null); setNote(''); setOverride(false); }}
-                          aria-label={`${a.name}, ${dayLabel(d.day)}${e ? `, ${statusText(e)}` : ''}`}
-                          className={`w-full h-7 rounded text-[10px] font-bold ${selected ? 'ring-1 ring-accent' : ''} ${past ? 'opacity-40' : 'hover:bg-slate-100 dark:hover:bg-hover'}`}
+                          aria-label={`${a.name}, ${dayLabel(d.day)}${e ? `, ${statusText(e)}` : mark ? `, ${ATTENDANCE_LABEL[mark.mark]}` : ''}`}
+                          title={mark ? `${ATTENDANCE_LABEL[mark.mark]}${mark.staffed ? `, staffed ${durationText(mark.staffed)}` : ''}` : undefined}
+                          className={`w-full h-7 rounded text-[10px] font-bold ${selected ? 'ring-1 ring-accent' : ''} ${past ? (mark || e ? 'opacity-80' : 'opacity-40') : 'hover:bg-slate-100 dark:hover:bg-hover'}`}
                         >
-                          {e ? <span className={`inline-block px-0.5 rounded ${chipClass(e)}`}>{e.status === 'pending' || e.cancelRequested ? `${e.kind}?` : e.kind}</span> : ''}
+                          {e ? <span className={`inline-block px-0.5 rounded ${chipClass(e)}`}>{e.status === 'pending' || e.cancelRequested ? `${e.kind}?` : e.kind}</span> : mark ? <span className={`inline-block px-0.5 rounded ${MARK_CLASS[mark.mark]}`}>{mark.mark}</span> : ''}
                         </button>
                       </td>
                     );
@@ -437,7 +464,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400">WO = weekly off, PL = planned leave, ? = waiting for you. Under each date: how many are off, against the limit when there is one.</p>
+        <p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400">WO = weekly off, PL = planned leave, ? = waiting for you. Under each date: how many are off, against the limit when there is one. Past days, from staffed time: P present (8h 30m or more), HD half day (4h 30m to 8h 29m), A absent (under 4h 30m), UPL unplanned leave (no login on a working day).</p>
 
         {cell && selAgent && selInfo && (
           <div className="mt-4 rounded-lg border border-slate-200 dark:border-line p-3 space-y-3">

@@ -1,6 +1,6 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, Lock } from 'lucide-react';
-import { RosterDayInfo, RosterEntryDTO, RosterPeriod, RosterView, addDays, dayLabel, periodOf, weekEnd, weekStart } from '../shared/roster';
+import { ATTENDANCE_LABEL, AttendanceMark, RosterAttendanceDay, RosterDayInfo, RosterEntryDTO, RosterPeriod, RosterView, addDays, dayLabel, durationText, periodOf, weekEnd, weekStart } from '../shared/roster';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const VIEWS: Array<{ id: RosterView; label: string }> = [
@@ -61,6 +61,14 @@ const tint = (e: Pick<RosterEntryDTO, 'status' | 'kind' | 'cancelRequested'>) =>
     ? 'bg-indigo-100 text-indigo-900 dark:bg-indigo-500/20 dark:text-indigo-200'
     : 'bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200';
 
+/** Colours of the attendance marks (shared with the TL grid). */
+export const MARK_CLASS: Record<AttendanceMark, string> = {
+  P: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
+  HD: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+  A: 'bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300',
+  UPL: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-500/15 dark:text-fuchsia-300',
+};
+
 interface MonthGridProps {
   period: RosterPeriod;
   today: string;
@@ -69,10 +77,12 @@ interface MonthGridProps {
   entryOn: (day: string) => RosterEntryDTO | undefined;
   selected: string | null;
   onSelect: (day: string) => void;
+  /** past days: the attendance mark from staffed time */
+  markOn?: (day: string) => RosterAttendanceDay | undefined;
 }
 
 /** The whole period on one screen: full weeks (Monday first), with the days outside the period greyed out. */
-export function MonthGrid({ period, today, days, entryOn, selected, onSelect }: MonthGridProps) {
+export function MonthGrid({ period, today, days, entryOn, selected, onSelect, markOn }: MonthGridProps) {
   const cells: string[] = [];
   for (let d = weekStart(period.from); d <= weekEnd(period.to); d = addDays(d, 1)) cells.push(d);
 
@@ -100,6 +110,7 @@ export function MonthGrid({ period, today, days, entryOn, selected, onSelect }: 
           const entry = entryOn(day);
           const past = day < today;
           const full = !past && info && !info.weekend && info.left === 0;
+          const mark = past && !entry ? markOn?.(day) : undefined;
           return (
             <button
               key={day}
@@ -111,7 +122,7 @@ export function MonthGrid({ period, today, days, entryOn, selected, onSelect }: 
               className={`min-h-[56px] sm:min-h-[68px] min-w-0 rounded-lg border p-1.5 sm:p-2 text-left flex flex-col justify-between gap-1 transition ${
                 selected === day ? 'border-accent ring-2 ring-accent/60' : day === today ? 'border-accent' : entry ? 'border-transparent' : 'border-slate-200 dark:border-line'
               } ${entry ? tint(entry) : full ? 'bg-rose-50 dark:bg-rose-500/10' : info?.weekend ? 'bg-amber-50/60 dark:bg-amber-500/5' : 'bg-white dark:bg-panel'} ${
-                past ? `cursor-default ${entry ? 'opacity-70' : 'opacity-50'}` : 'hover:shadow-sm hover:border-slate-400 dark:hover:border-slate-500'
+                past ? `cursor-default ${entry || mark ? 'opacity-80' : 'opacity-50'}` : 'hover:shadow-sm hover:border-slate-400 dark:hover:border-slate-500'
               }`}
             >
               <span className="flex items-center justify-between gap-1">
@@ -125,6 +136,10 @@ export function MonthGrid({ period, today, days, entryOn, selected, onSelect }: 
                 <span className="text-[11px] font-extrabold leading-tight truncate">
                   {entry.kind}
                   {(entry.status === 'pending' || entry.cancelRequested) && <span aria-hidden>?</span>}
+                </span>
+              ) : mark ? (
+                <span title={`${ATTENDANCE_LABEL[mark.mark]}${mark.staffed ? `, staffed ${durationText(mark.staffed)}` : ''}`} className={`self-start px-1 rounded text-[10px] font-extrabold leading-tight ${MARK_CLASS[mark.mark]}`}>
+                  {mark.mark}
                 </span>
               ) : info && !past ? (
                 <span className={`text-[10px] leading-tight truncate ${info.weekend ? 'text-slate-400 dark:text-slate-500' : full ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-slate-500 dark:text-slate-400'}`}>

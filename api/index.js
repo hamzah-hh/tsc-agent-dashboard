@@ -4189,6 +4189,14 @@ var norm = (s) => String(s ?? "").trim().toLowerCase();
 function teamKeyOf(agent) {
   return norm(agent.tlOfficialEmail) || norm(agent.tlPersonalEmail) || `loc:${norm(agent.location)}`;
 }
+var ATTENDANCE_FROM = "2026-11-25";
+var HALF_DAY_FROM_SEC = 4.5 * 3600;
+var PRESENT_FROM_SEC = 8.5 * 3600;
+function attendanceMark(staffedSec) {
+  if (staffedSec >= PRESENT_FROM_SEC) return "P";
+  if (staffedSec >= HALF_DAY_FROM_SEC) return "HD";
+  return "A";
+}
 var SHIFT_TIMES = ["09:30", "10:00", "10:30", "11:00", "11:30", "12:00"];
 var isShiftTime = (v) => typeof v === "string" && SHIFT_TIMES.includes(v);
 function shiftLabel(t) {
@@ -4626,6 +4634,50 @@ function registerRosterRoutes(api, ctx) {
     const rows = await db.query(`SELECT count(*)::int AS n FROM app_notification WHERE recipient = ANY($1::text[]) AND read_at IS NULL`, [keys]);
     return rows[0]?.n ?? 0;
   }
+  async function attendanceFor(db, agents, from, to) {
+    const empty = { marks: [], workedOff: [] };
+    if (!ctx.loadBreakDays || !agents.length) return empty;
+    const start = from > ATTENDANCE_FROM ? from : ATTENDANCE_FROM;
+    const yesterday = addDays(istDay(clock()), -1);
+    const end = to < yesterday ? to : yesterday;
+    if (start > end) return empty;
+    const { rows, covered } = await ctx.loadBreakDays(ATTENDANCE_FROM, end);
+    const emails = agents.map((a) => norm2(a.officialEmail));
+    const want = new Set(emails);
+    const staffed = /* @__PURE__ */ new Map();
+    const firstSeen = /* @__PURE__ */ new Map();
+    for (const r of rows) {
+      if (!want.has(r.agentEmail)) continue;
+      staffed.set(`${r.agentEmail}|${r.date}`, r.staffed);
+      if (r.staffed > 0 && (!firstSeen.has(r.agentEmail) || r.date < firstSeen.get(r.agentEmail))) firstSeen.set(r.agentEmail, r.date);
+    }
+    const offRows = await db.query(
+      `SELECT e.id::text AS id, e.agent_email, e.day::text AS day, e.kind, e.status FROM roster_entry e WHERE e.agent_email = ANY($1::text[]) AND e.status IN ('pending','approved') AND e.day BETWEEN $2::date AND $3::date`,
+      [emails, start, end]
+    );
+    const off = new Map(offRows.map((r) => [`${r.agent_email}|${r.day}`, r]));
+    const nameBy = new Map(agents.map((a) => [norm2(a.officialEmail), a.name]));
+    const marks = [];
+    const workedOff = [];
+    for (const span of covered) {
+      const f = span.from > start ? span.from : start;
+      const t = span.to < end ? span.to : end;
+      for (let d = f; d <= t; d = addDays(d, 1)) {
+        for (const email of emails) {
+          const first = firstSeen.get(email);
+          if (!first || d < first) continue;
+          const sec = staffed.get(`${email}|${d}`) ?? 0;
+          const o = off.get(`${email}|${d}`);
+          if (o) {
+            if (o.status === "approved" && sec >= HALF_DAY_FROM_SEC) workedOff.push({ agentEmail: email, agentName: nameBy.get(email) || email, day: d, kind: o.kind, entryId: o.id, staffed: sec });
+            continue;
+          }
+          marks.push({ agentEmail: email, day: d, mark: sec > 0 ? attendanceMark(sec) : "UPL", staffed: sec });
+        }
+      }
+    }
+    return { marks, workedOff: workedOff.sort((a, b) => a.day.localeCompare(b.day) || a.agentName.localeCompare(b.agentName)) };
+  }
   const inScope = (actor, agentEmail, teamKey) => {
     if (actor.role === "manager" || actor.role === "superAdmin") return true;
     if (actor.role === "agent") return norm2(actor.agent?.officialEmail) === norm2(agentEmail);
@@ -4689,6 +4741,7 @@ function registerRosterRoutes(api, ctx) {
       ]);
       const entries = entryRows.map((r) => toEntry(r, name));
       const shifts = hasShifts(agent.agentType) && await shiftsReady(db) ? (await db.query(`SELECT day::text AS day, start_time FROM roster_shift WHERE agent_email = $1::text AND day BETWEEN $2::date AND $3::date ORDER BY day`, [norm2(agent.officialEmail), from, plLast])).map((r) => ({ day: r.day, start: r.start_time })) : void 0;
+      const attendance = (await attendanceFor(db, [agent], from, plLast)).marks;
       const weeks = [];
       for (let w = from; w <= woLast; w = addDays(w, 7)) {
         weeks.push({ weekStart: w, woCount: entries.filter((e) => e.kind === "WO" && (e.status === "pending" || e.status === "approved") && e.day >= w && e.day <= weekEnd(w)).length, hadWo: hadRows.some((r) => r.day >= w && r.day <= weekEnd(w)) });
@@ -4706,7 +4759,8 @@ function registerRosterRoutes(api, ctx) {
         days,
         weeks,
         unread,
-        shifts
+        shifts,
+        attendance: attendance.length ? attendance : void 0
       };
       return res.json(body);
     })
@@ -5136,6 +5190,8 @@ function registerRosterRoutes(api, ctx) {
         const limits = days.filter((d) => d.day >= w && d.day <= addDays(w, 4) && d.day >= today).map((d) => d.limit ?? 0);
         if (limits.length === 5) feasibility = feasibilityWarning(size, limits);
       }
+      const att = await attendanceFor(db, agents, from, to);
+      const worked = from > ATTENDANCE_FROM ? (await attendanceFor(db, agents, ATTENDANCE_FROM, to)).workedOff : att.workedOff;
       const body = {
         today,
         teamKeys: keys,
@@ -5147,7 +5203,9 @@ function registerRosterRoutes(api, ctx) {
         pending: pendingRow[0]?.n ?? 0,
         noWo,
         feasibility,
-        unread
+        unread,
+        attendance: att.marks,
+        workedOff: worked
       };
       return res.json({ ...body, teamKey: key });
     })
@@ -5448,6 +5506,7 @@ function registerRosterRoutes(api, ctx) {
       ]) : [[], []];
       const cell2 = /* @__PURE__ */ new Map();
       for (const r of shiftRows) cell2.set(`${r.agent_email}|${r.day}`, shiftLabel(r.start_time));
+      for (const m of (await attendanceFor(db, agents, from, to)).marks) cell2.set(`${m.agentEmail}|${m.day}`, m.mark);
       for (const r of offRows) cell2.set(`${r.agent_email}|${r.day}`, r.kind);
       const dates = [];
       for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
@@ -6749,7 +6808,37 @@ function createApiApp(options = {}) {
       });
     })
   );
-  registerRosterRoutes(api, { authenticate, identify, ensureSeedData, loadAgents, getExcludedEmails, loadCarryOverAgents });
+  let cycleDatesCache = null;
+  async function loadBreakDays(from, to) {
+    if (!cycleDatesCache || Date.now() - cycleDatesCache.at > 6e4) {
+      const snap = await adminDb.collection("cycles").get();
+      const list = [];
+      snap.forEach((d) => {
+        const c = d.data() || {};
+        if (typeof c.startDate === "string" && typeof c.endDate === "string") list.push({ id: d.id, startDate: c.startDate, endDate: c.endDate });
+      });
+      cycleDatesCache = { at: Date.now(), list };
+    }
+    const rows = [];
+    const covered = [];
+    for (const c of cycleDatesCache.list) {
+      if (c.endDate < from || c.startDate > to) continue;
+      const ops = await loadTeamOps(c.id);
+      let last = "";
+      for (const b of ops.breaks) {
+        if (b.date < c.startDate || b.date > c.endDate) continue;
+        if (b.date > last) last = b.date;
+        if (b.date >= from && b.date <= to) rows.push({ date: b.date, agentEmail: normalizeEmail(b.agentEmail), staffed: Number(b.staffed) || 0 });
+      }
+      if (last) {
+        const f = c.startDate > from ? c.startDate : from;
+        const t = last < to ? last : to;
+        if (f <= t) covered.push({ from: f, to: t });
+      }
+    }
+    return { rows, covered };
+  }
+  registerRosterRoutes(api, { authenticate, identify, ensureSeedData, loadAgents, getExcludedEmails, loadCarryOverAgents, loadBreakDays });
   api.get(
     "/api/agent-breaks",
     route(async (req, res) => {

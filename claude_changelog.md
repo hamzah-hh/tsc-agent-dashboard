@@ -139,6 +139,15 @@ Code: `src/shared/roster.ts`, `server-roster.ts`. History and detail: `docs/ROST
 - **Screens**: `ShiftPlanner.tsx` in the staff Roster tab (below the team grid): one week at a time, a time per cell, "Set week..." per agent and "Set all..." for everyone (only open, changeable days), changed cells highlighted, "Save N changes", download "Export roster grid" for the week on screen or the current/next pay cycle. Hidden when the team has no Store/Pre Sales callers. Agent Roster tab (`RosterTab.tsx`): "My shift times" for the next 14 days, and the shift next to the selected day.
 - **Tests**: section "rostering: shift times" in `tests/roster.test.ts` (19 checks).
 
+**Attendance marks (built 9 Dec, owner's rules):** every agent on the roster gets a mark for each past day from **25 Nov 2026** (`ATTENDANCE_FROM`, the pay cycle the owner named) up to the last day the Breaks tab has data. Worked out on the fly from staffed seconds (Breaks tab, `BreakDay.staffed`, one row per agent-day); nothing is stored and no sheet change was needed.
+- Bands (`attendanceMark` in `src/shared/roster.ts`, owner chose no gaps): under 4h 30m **A** (absent), 4h 30m to 8h 29m **HD** (half day), 8h 30m or more **P** (present). A working day with no staffed time at all is **UPL** (unplanned leave). Weekends count as working days; only a WO/PL makes a day off.
+- A pending or approved WO/PL keeps its own mark. If the agent was staffed 4h 30m or more on an **approved** day off, the TL gets a "Worked on a day off" card on the staff Roster tab (`RosterTeamResponse.workedOff`, always from 25 Nov, whatever period is shown), asking them to change the WO. A TL cannot edit a past day (existing cut-off), so the card says to give another day off or ask a manager; managers can still correct a past day with a reason only through the existing rules (past days are closed to everyone in the booking checks).
+- No marks before an agent's first staffed day since 25 Nov (a new joiner is not UPL before joining), and none for today or later.
+- Data: `ctx.loadBreakDays(from, to)` in `server-routes.ts` reads every cycle overlapping the dates (cycle dates cached 1 min) via `loadTeamOps` (its own cache), and returns the rows and the covered ranges (cycle start to that cycle's latest Breaks date). `attendanceFor` in `server-roster.ts` builds the marks. Used by `/api/roster/me` (`attendance`: the agent's own only), `/api/roster/team` (`attendance`, `workedOff`) and `/api/roster/export-grid` (past days show P/HD/A/UPL instead of the shift; WO/PL still win).
+- Screens: agent calendar (`MonthGrid` `markOn`, colour per mark, tooltip with staffed time) with a legend; TL team grid shows the mark in past cells; colours in `MARK_CLASS` (`RosterCalendar.tsx`).
+- The roster still has **no effect on incentives**; the incentive's own half-day logic (Dialer `Day_Type`) is unchanged.
+- Tests: section "rostering: attendance marks" in `tests/roster.test.ts` (11 checks).
+
 **Notifications:** in-app inbox plus web push (needs VAPID keys). On iPhone the app must be added to the Home Screen.
 
 ## 7. Environment variables
@@ -292,6 +301,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **9 Dec** **Attendance marks** on the roster from 25 Nov: P / HD / A by staffed time (8h 30m, 4h 30m), UPL for no login on a working day, WO/PL kept, TL prompted when a day off was worked. Shown to agents (own), TLs (grid) and in the grid export. See section 6. Server checks now 613.
 - **8 Dec** Agent guide updated: new section 10 "Your shift times" with a screenshot, two shift questions in Common questions (now section 11), coaching line removed from page 3 (see `docs/agent-guide-source/README.md`). Agent "My shift times" cells no longer wrap a time onto two lines.
 - **8 Dec** **Shift times** for Store and Pre Sales callers: TLs set 09:30 AM to 12:00 PM start times per day or week, agents see only their own and get a notice, new roster grid export (Name x dates: time / WO / PL). Migration 015 applied. See section 6. Server checks now 602.
 - **7 Dec** Production address recorded: https://tsc-agent-dashboard-one.vercel.app. Apps Script "Address unavailable" on sync: the site was up; most likely a stray space or line break in the `SYNC_URL` property, or a passing Google fetch error.

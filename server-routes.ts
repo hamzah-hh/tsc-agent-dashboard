@@ -547,7 +547,43 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
 
   // ------------------------------------------------------------------ rostering
 
-  registerRosterRoutes(api, { authenticate, identify, ensureSeedData, loadAgents, getExcludedEmails, loadCarryOverAgents });
+  /**
+   * Staffed seconds per agent and day between two dates, from the Breaks tab of every cycle those dates fall in,
+   * and the date ranges the data covers (cycle start to its latest Breaks date). For the roster's attendance marks.
+   * Cycle dates are cached for a minute; the Breaks data uses loadTeamOps' own cache.
+   */
+  let cycleDatesCache: { at: number; list: Array<{ id: string; startDate: string; endDate: string }> } | null = null;
+  async function loadBreakDays(from: string, to: string) {
+    if (!cycleDatesCache || Date.now() - cycleDatesCache.at > 60000) {
+      const snap = await adminDb.collection('cycles').get();
+      const list: Array<{ id: string; startDate: string; endDate: string }> = [];
+      snap.forEach((d: any) => {
+        const c = d.data() || {};
+        if (typeof c.startDate === 'string' && typeof c.endDate === 'string') list.push({ id: d.id, startDate: c.startDate, endDate: c.endDate });
+      });
+      cycleDatesCache = { at: Date.now(), list };
+    }
+    const rows: Array<{ date: string; agentEmail: string; staffed: number }> = [];
+    const covered: Array<{ from: string; to: string }> = [];
+    for (const c of cycleDatesCache.list) {
+      if (c.endDate < from || c.startDate > to) continue;
+      const ops = await loadTeamOps(c.id);
+      let last = '';
+      for (const b of ops.breaks) {
+        if (b.date < c.startDate || b.date > c.endDate) continue;
+        if (b.date > last) last = b.date;
+        if (b.date >= from && b.date <= to) rows.push({ date: b.date, agentEmail: normalizeEmail(b.agentEmail), staffed: Number(b.staffed) || 0 });
+      }
+      if (last) {
+        const f = c.startDate > from ? c.startDate : from;
+        const t = last < to ? last : to;
+        if (f <= t) covered.push({ from: f, to: t });
+      }
+    }
+    return { rows, covered };
+  }
+
+  registerRosterRoutes(api, { authenticate, identify, ensureSeedData, loadAgents, getExcludedEmails, loadCarryOverAgents, loadBreakDays });
 
   /**
    * One agent's Breaks days for staff opening that agent: a TL only for their own team, a Manager or the Super

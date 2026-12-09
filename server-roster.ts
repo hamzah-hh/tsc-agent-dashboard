@@ -25,7 +25,13 @@ import {
   RosterShiftsResponse,
   RosterStatusResponse,
   RosterSwapDTO,
+  RosterAttendanceDay,
   RosterTeamResponse,
+  RosterWorkedOff,
+  ATTENDANCE_FROM,
+  HALF_DAY_FROM_SEC,
+  attendanceMark,
+  durationText,
   RosterTotpResponse,
   ROSTER_SWAP,
   SwapColleagueDTO,
@@ -72,6 +78,8 @@ export interface RosterContext {
   getExcludedEmails(cycleId: string): Promise<Set<string>>;
   /** The previous cycle's agents during the first 14 days of a new cycle (empty otherwise). */
   loadCarryOverAgents?(appConfig: AppConfig, todayIst: string): Promise<AgentRecord[]>;
+  /** Staffed seconds per agent and day (Breaks tab), and the date ranges that data covers. Without it there are no attendance marks. */
+  loadBreakDays?(from: string, to: string): Promise<{ rows: Array<{ date: string; agentEmail: string; staffed: number }>; covered: Array<{ from: string; to: string }> }>;
 }
 
 class RosterError extends Error {
@@ -346,6 +354,58 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
     return rows[0]?.n ?? 0;
   }
 
+  /**
+   * Attendance marks from staffed time (Breaks tab), from ATTENDANCE_FROM up to the last day with data: P, HD or A
+   * by staffed time, UPL for a working day with no staffed time at all. A weekly off or planned leave (pending or
+   * approved) keeps its own mark; when the agent worked it (4h 30m or more) and it is approved, it is listed in
+   * workedOff for the TL. No marks before an agent's first staffed day (a new joiner is not "on leave" before joining).
+   */
+  async function attendanceFor(db: Queryable, agents: AgentRecord[], from: string, to: string): Promise<{ marks: RosterAttendanceDay[]; workedOff: RosterWorkedOff[] }> {
+    const empty = { marks: [], workedOff: [] };
+    if (!ctx.loadBreakDays || !agents.length) return empty;
+    const start = from > ATTENDANCE_FROM ? from : ATTENDANCE_FROM;
+    const yesterday = addDays(istDay(clock()), -1);
+    const end = to < yesterday ? to : yesterday;
+    if (start > end) return empty;
+    // From ATTENDANCE_FROM, so each agent's first staffed day is known even when the range starts later
+    const { rows, covered } = await ctx.loadBreakDays(ATTENDANCE_FROM, end);
+    const emails = agents.map((a) => norm(a.officialEmail));
+    const want = new Set(emails);
+    const staffed = new Map<string, number>();
+    const firstSeen = new Map<string, string>();
+    for (const r of rows) {
+      if (!want.has(r.agentEmail)) continue;
+      staffed.set(`${r.agentEmail}|${r.date}`, r.staffed);
+      if (r.staffed > 0 && (!firstSeen.has(r.agentEmail) || r.date < firstSeen.get(r.agentEmail)!)) firstSeen.set(r.agentEmail, r.date);
+    }
+    const offRows = await db.query(
+      `SELECT e.id::text AS id, e.agent_email, e.day::text AS day, e.kind, e.status FROM roster_entry e WHERE e.agent_email = ANY($1::text[]) AND e.status IN ('pending','approved') AND e.day BETWEEN $2::date AND $3::date`,
+      [emails, start, end]
+    );
+    const off = new Map(offRows.map((r) => [`${r.agent_email}|${r.day}`, r]));
+    const nameBy = new Map(agents.map((a) => [norm(a.officialEmail), a.name]));
+    const marks: RosterAttendanceDay[] = [];
+    const workedOff: RosterWorkedOff[] = [];
+    for (const span of covered) {
+      const f = span.from > start ? span.from : start;
+      const t = span.to < end ? span.to : end;
+      for (let d = f; d <= t; d = addDays(d, 1)) {
+        for (const email of emails) {
+          const first = firstSeen.get(email);
+          if (!first || d < first) continue;
+          const sec = staffed.get(`${email}|${d}`) ?? 0;
+          const o = off.get(`${email}|${d}`);
+          if (o) {
+            if (o.status === 'approved' && sec >= HALF_DAY_FROM_SEC) workedOff.push({ agentEmail: email, agentName: nameBy.get(email) || email, day: d, kind: o.kind, entryId: o.id, staffed: sec });
+            continue;
+          }
+          marks.push({ agentEmail: email, day: d, mark: sec > 0 ? attendanceMark(sec) : 'UPL', staffed: sec });
+        }
+      }
+    }
+    return { marks, workedOff: workedOff.sort((a, b) => a.day.localeCompare(b.day) || a.agentName.localeCompare(b.agentName)) };
+  }
+
   /** Agents whose entries this person may see/act on. */
   const inScope = (actor: Actor, agentEmail: string, teamKey?: string) => {
     if (actor.role === 'manager' || actor.role === 'superAdmin') return true;
@@ -425,6 +485,8 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
         hasShifts(agent.agentType) && (await shiftsReady(db))
           ? (await db.query(`SELECT day::text AS day, start_time FROM roster_shift WHERE agent_email = $1::text AND day BETWEEN $2::date AND $3::date ORDER BY day`, [norm(agent.officialEmail), from, plLast])).map((r) => ({ day: r.day, start: r.start_time }))
           : undefined;
+      // Only the agent's own marks
+      const attendance = (await attendanceFor(db, [agent], from, plLast)).marks;
       const weeks: RosterMeResponse['weeks'] = [];
       for (let w = from; w <= woLast; w = addDays(w, 7)) {
         weeks.push({ weekStart: w, woCount: entries.filter((e) => e.kind === 'WO' && (e.status === 'pending' || e.status === 'approved') && e.day >= w && e.day <= weekEnd(w)).length, hadWo: hadRows.some((r) => r.day >= w && r.day <= weekEnd(w)) });
@@ -443,6 +505,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
         weeks,
         unread,
         shifts,
+        attendance: attendance.length ? attendance : undefined,
       };
       return res.json(body);
     })
@@ -911,6 +974,9 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
         const limits = days.filter((d) => d.day >= w && d.day <= addDays(w, 4) && d.day >= today).map((d) => d.limit ?? 0);
         if (limits.length === 5) feasibility = feasibilityWarning(size, limits);
       }
+      const att = await attendanceFor(db, agents, from, to);
+      // The prompt covers the whole time since marks began, so a worked day off is not missed when paging
+      const worked = from > ATTENDANCE_FROM ? (await attendanceFor(db, agents, ATTENDANCE_FROM, to)).workedOff : att.workedOff;
       const body: RosterTeamResponse = {
         today,
         teamKeys: keys,
@@ -923,6 +989,8 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
         noWo,
         feasibility,
         unread,
+        attendance: att.marks,
+        workedOff: worked,
       };
       return res.json({ ...body, teamKey: key });
     })
@@ -1265,6 +1333,8 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
         : [[], []];
       const cell = new Map<string, string>();
       for (const r of shiftRows) cell.set(`${r.agent_email}|${r.day}`, shiftLabel(r.start_time));
+      // Past days with data: P / HD / A / UPL instead of the planned shift
+      for (const m of (await attendanceFor(db, agents, from, to)).marks) cell.set(`${m.agentEmail}|${m.day}`, m.mark);
       for (const r of offRows) cell.set(`${r.agent_email}|${r.day}`, r.kind); // a day off wins over a shift
       const dates: string[] = [];
       for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);

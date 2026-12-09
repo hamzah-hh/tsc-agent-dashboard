@@ -86,6 +86,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
   const dayInfo = useMemo(() => new Map((data?.days || []).map((d) => [d.day, d])), [data]);
   const active = useMemo(() => (data?.entries || []).filter((e) => e.status === 'pending' || e.status === 'approved'), [data]);
   const entryOn = (day: string) => active.find((e) => e.day === day);
+  const markOn = (day: string) => data?.attendance?.find((m) => m.day === day);
   // weekly offs that are part of a swap request still waiting: they cannot be cancelled until it is settled
   const openSwapEntries = useMemo(() => {
     const ids = new Set<string>();
@@ -231,7 +232,12 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
           ))}
           <li className="px-2.5 py-1 rounded-full font-bold bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">Full = team limit reached</li>
         </ul>
-        <MonthGrid period={shown} today={data.today} days={dayInfo} entryOn={entryOn} selected={selected} onSelect={setSelected} />
+        <MonthGrid period={shown} today={data.today} days={dayInfo} entryOn={entryOn} selected={selected} onSelect={setSelected} markOn={markOn} />
+        {data.attendance && (
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Past days, from staffed time: <strong>P</strong> present (8h 30m or more), <strong>HD</strong> half day (4h 30m to 8h 29m), <strong>A</strong> absent (under 4h 30m), <strong>UPL</strong> unplanned leave (no login on a working day).
+          </p>
+        )}
         {weeksWithoutWo.length > 0 && (
           <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
             No weekly off yet for the week{weeksWithoutWo.length > 1 ? 's' : ''} of {weeksWithoutWo.map((w) => dayLabel(w)).join(', ')}.

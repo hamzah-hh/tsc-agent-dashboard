@@ -9,6 +9,8 @@ import { setRosterClockForTests } from '../server-roster';
 import { setPushSenderForTests } from '../server-push';
 import { matchTotp, totpCode, totpStep } from '../server-totp';
 import { check, section } from './harness';
+import { saveTeamOps } from '../server-team-ops';
+import { attendanceMark } from '../src/shared/roster';
 import { createTestRosterDb } from './pglite';
 
 // A token is just "test:<email>:<name>". The fake verifier stands in for Firebase Admin.
@@ -847,6 +849,55 @@ export async function runRosterTests() {
       check('grid export: Name and one column per date', r.status === 200 && grid[0] === 'Name,Mon 7 Dec 2026,Tue 8 Dec 2026,Wed 9 Dec 2026,Thu 10 Dec 2026,Fri 11 Dec 2026,Sat 12 Dec 2026,Sun 13 Dec 2026', grid[0]);
       check('grid export: shift times, WO for the weekly off, empty where nothing is set',
         grid[1] === 'Store 1,10:00 AM,10:00 AM,WO,11:30 AM,10:00 AM,10:00 AM,10:00 AM' && grid[2] === 'Store 2,,,,,,,', JSON.stringify(grid));
+    }
+
+    // ------------------------------------------------------------------
+    section('rostering: attendance marks from staffed time (from the 25 Nov pay cycle)');
+    {
+      check('bands: under 4h 30m A, 4h 30m HD, 8h 29m 59s HD, 8h 30m P',
+        attendanceMark(0) === 'A' && attendanceMark(16199) === 'A' && attendanceMark(16200) === 'HD' && attendanceMark(30599) === 'HD' && attendanceMark(30600) === 'P');
+      now = ist('2026-12-03', 10, 0);
+      const cycleId = (await ensureSeedData()).appConfig.activeCycleId;
+      await adminDb.collection('cycles').doc(cycleId).set({ startDate: '2026-10-01', endDate: '2026-11-30' }, { merge: true });
+      const bd = (date: string, agentEmail: string, staffed: number) => ({ date, agentEmail, dayType: 1, bio: 0, first: 0, lunch: 0, last: 0, total: 0, acw: 0, idle: 0, staffed, idleAcw: 0 });
+      await saveTeamOps(cycleId, [
+        bd('2026-11-24', B(1).official, 32400), // before the 25 Nov start: no mark
+        bd('2026-11-25', B(1).official, 32400), // 9h: P
+        bd('2026-11-26', B(1).official, 18000), // 5h: HD
+        bd('2026-11-27', B(1).official, 3600), // 1h: A
+        // 28 Nov: no row: UPL
+        bd('2026-11-29', B(1).official, 32400), // worked the weekly off
+        bd('2026-11-30', B(1).official, 30599), // 8h 29m 59s: HD
+        bd('2026-11-28', B(2).official, 30600), // b2 joins on 28 Nov: 8h 30m P, nothing before
+      ], null);
+      now = ist('2026-11-25', 10, 0); // the TL sets the Sunday off ahead of time
+      r = await call('POST', '/api/roster/entries', { token: tok(L.tlB), body: { agentEmail: B(1).official, day: '2026-11-29', kind: 'WO', requestId: rid() } });
+      now = ist('2026-12-03', 10, 0);
+      check('attendance: the TL gave b1 Sunday 29 Nov off', r.status === 200 && r.json.entry.status === 'approved', msg(r));
+
+      r = await call('GET', '/api/roster/me', { token: tok(B(1).login) });
+      const mine = Object.fromEntries((r.json?.attendance || []).map((m: any) => [m.day, m.mark]));
+      check('attendance: the agent sees P, HD, A, UPL by staffed time; the weekly off keeps WO; nothing before 25 Nov',
+        mine['2026-11-25'] === 'P' && mine['2026-11-26'] === 'HD' && mine['2026-11-27'] === 'A' && mine['2026-11-28'] === 'UPL' && mine['2026-11-29'] === undefined && mine['2026-11-30'] === 'HD' && mine['2026-11-24'] === undefined, JSON.stringify(mine));
+      check('attendance: only the marks of the agent', (r.json?.attendance || []).every((m: any) => m.agentEmail === B(1).official));
+      check('attendance: no marks after the last day with data (1 Dec onwards)', !(r.json?.attendance || []).some((m: any) => m.day >= '2026-12-01'));
+      r = await call('GET', '/api/roster/me', { token: tok(B(2).login) });
+      const theirs = Object.fromEntries((r.json?.attendance || []).map((m: any) => [m.day, m.mark]));
+      check('attendance: a new joiner has no UPL before their first staffed day', theirs['2026-11-28'] === 'P' && theirs['2026-11-27'] === undefined && theirs['2026-11-29'] === 'UPL', JSON.stringify(theirs));
+
+      r = await call('GET', '/api/roster/team?from=2026-11-25&to=2026-12-24', { token: tok(L.tlB) });
+      check('attendance: the TL grid has the marks of the team', r.status === 200 && r.json.attendance.some((m: any) => m.agentEmail === B(1).official && m.day === '2026-11-27' && m.mark === 'A'), r.text.slice(0, 300));
+      check('attendance: the TL is prompted about the weekly off b1 worked',
+        r.json.workedOff.length === 1 && r.json.workedOff[0].agentEmail === B(1).official && r.json.workedOff[0].day === '2026-11-29' && r.json.workedOff[0].kind === 'WO' && r.json.workedOff[0].staffed === 32400, JSON.stringify(r.json.workedOff));
+      r = await call('GET', '/api/roster/team?from=2026-12-07&to=2026-12-13', { token: tok(L.tlB) });
+      check('attendance: the prompt stays when the TL looks at a later period', r.json.workedOff.length === 1, JSON.stringify(r.json.workedOff));
+      r = await call('GET', '/api/roster/team?from=2026-11-25&to=2026-12-24', { token: tok(L.tlA) });
+      check('attendance: another team sees none of it', r.json.workedOff.length === 0 && !r.json.attendance.some((m: any) => m.agentEmail === B(1).official));
+
+      r = await call('GET', '/api/roster/export-grid?from=2026-11-24&to=2026-11-30', { token: tok(L.tlB) });
+      const g = r.text.trim().split(/\r?\n/);
+      check('attendance: the grid export shows the marks, WO for the day off, nothing before 25 Nov or before the first day of a joiner',
+        g[1] === 'Store 1,,P,HD,A,UPL,WO,HD' && g[2] === 'Store 2,,,,,P,UPL,UPL', JSON.stringify(g));
     }
 
     // ------------------------------------------------------------------
