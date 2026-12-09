@@ -318,7 +318,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
             <AlertTriangle className="w-4 h-4 text-amber-500" /> Worked on a day off
             <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">{team.workedOff!.length}</span>
           </h3>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">These agents were staffed 4h 30m or more on an approved day off. Please change their weekly off: give them another day off, or ask a manager to correct the day.</p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">These agents were staffed 4h 30m or more on an approved day off. Please change their weekly off: give them another day off in place of the one they worked. Past days cannot be edited.</p>
           <ul className="divide-y divide-slate-100 dark:divide-line text-xs">
             {team.workedOff!.map((w) => (
               <li key={w.entryId} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
