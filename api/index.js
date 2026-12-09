@@ -3266,6 +3266,18 @@ async function processImport(source, mainRows, qualityRows = [], options = {}) {
     for (const email of existingAgentData.keys()) {
       if (excludedEmails.has(normalizeEmail(email))) emailsToDelete.add(email);
     }
+    const removedFromSheet = [];
+    if (options.agentsInSheet && options.agentsInSheet.size > 0) {
+      for (const [email, data] of existingAgentData.entries()) {
+        if (options.agentsInSheet.has(normalizeEmail(email))) continue;
+        if (data?.isTest || isTestAgentIdentifier(email, data?.name) || isTestAgentIdentifier(data?.officialEmail, data?.name)) continue;
+        if (!emailsToDelete.has(email)) removedFromSheet.push(data?.name || email);
+        emailsToDelete.add(email);
+      }
+    }
+    if (removedFromSheet.length) {
+      warnings.push(`${removedFromSheet.length} agent(s) no longer in the Agents tab were removed: ${removedFromSheet.slice(0, 20).join(", ")}${removedFromSheet.length > 20 ? ", ..." : ""}`);
+    }
     for (const [officialEmail, agentRows] of groupedByAgent.entries()) {
       if (excludedEmails.has(officialEmail)) {
         emailsToDelete.add(officialEmail);
@@ -3596,7 +3608,17 @@ async function processCleanSheetImport(source, tabs) {
     rawVisitRows: built.rawVisitRows,
     rawRevenueTabRows: built.rawRevenueTabRows,
     rawFromPayloadOnly: true,
-    extraWarnings: [...built.warnings, ...early]
+    extraWarnings: [...built.warnings, ...early],
+    agentsInSheet: new Set(built.leaderMappingRows.map((r) => normalizeEmail(r.Agent_Email_Official)).concat(built.excludedAgentsRows.map((r) => normalizeEmail(r.Agent_Email_Official))).filter(Boolean))
+  }).then(async (done) => {
+    if (done.result === "ok" && source !== "test") {
+      try {
+        await adminDb.collection("cycles").doc(activeCycleId).set({ agentsTabSyncedAt: (/* @__PURE__ */ new Date()).toISOString() }, { merge: true });
+      } catch (err) {
+        console.error("[sync] could not mark the Agents tab as synced:", err?.message || err);
+      }
+    }
+    return done;
   });
 }
 async function logSync(source, result, rows, agents, lastDataDate, warnings, error) {
@@ -6521,6 +6543,7 @@ async function loadCarryOverAgents(appConfig, todayIst) {
     });
     const start = active?.startDate ? String(active.startDate).slice(0, 10) : "";
     if (!start || todayIst < start) return [];
+    if (active?.agentsTabSyncedAt) return [];
     const days = (Date.parse(todayIst) - Date.parse(start)) / 864e5;
     if (days > 14) return [];
     const prev = others.filter((o) => o.endDate < start).sort((a, b) => a.endDate < b.endDate ? 1 : -1)[0];

@@ -206,7 +206,7 @@ Admin > **Incentive cycles and rules** (`CycleSettings.tsx`; routes `GET/POST /a
 
 Suggested tidy column names for the December cycle sheet. The server already accepts every one of them, so no code change is needed: Orders `Agent_Email`, `Order_ID`, `Order_Value`; Dialer, PreSales and Breaks `Agent_Email` instead of `Agent_ID` (`Agent_Location` there is not read); Visits `Visit Source`; Targets `Manager_Email`, `Total_Sales`, `Total_Target` (`Total Achievement` is not read). `TL_AM_Ref` in the Diwali sheet is never synced.
 
-The roster borrows the previous cycle's agents only for the first 14 days counted from the **new cycle's start date**. A cycle starting 1 Dec that is set up late has little or none of that cover, so sync the new cycle's sheet straight away.
+The roster borrows the previous cycle's agents only for the first 14 days counted from the **new cycle's start date**, and (since 9 Dec) **only until the new cycle's own Agents tab has synced** (`cycles/<id>.agentsTabSyncedAt`, written after every successful clean sync; `loadCarryOverAgents` in `server-routes.ts` returns nothing once it is set). A cycle starting 1 Dec that is set up late has little or none of that cover, so sync the new cycle's sheet straight away.
 
 ### 9.3 Cycle and rule admin: how it works (built 5 Dec)
 **Data model** (all in the `cycles/<id>` doc in `doc_store`; types in `src/shared/types.ts`)
@@ -302,6 +302,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **9 Dec** **Agents deleted from the Agents tab now leave the dashboard** (owner: Saloni Shinde and Shahrukh Pathan were removed from the sheet but still showed on the roster). Root cause: a clean sync only removed stored agents whose Status was changed to not Active; a row deleted from the Agents tab left the stored record (`cycles/<id>/agents/<email>`) untouched, so the person stayed on the roster, leaderboards and team views. Second path: during the first 14 days of a new cycle the roster borrowed every agent of the previous cycle, even after the new sheet had synced. Fix: `processImport` option `agentsInSheet` (everyone in the Agents tab, any Status) removes any other stored agent of the cycle at a clean sync, with a warning naming them (test-mode demo agents are kept); the carry-over stops once `agentsTabSyncedAt` is set. Takes effect at the next Sync Now of the active cycle's sheet. Their roster rows (WO/PL entries) stay in the database but no longer show.
 - **9 Dec** Past-day correction panel: opens in view (it sits under the grid), says the reason comes first, and shows the result inside the panel. Owner could not find how to change a backdated UPL.
 - **9 Dec** **Past-day corrections** for TLs, managers and admins (from 25 Nov, with a reason): set or withdraw WO/PL, change A/HD/P/UPL marks (migration 016, applied). **Weekly offs bookable 30 days ahead** on a rolling window. See section 6. Server checks now 632. The agent guide (page 6) still describes the old WO window.
 - **9 Dec** **Attendance marks** on the roster from 25 Nov: P / HD / A by staffed time (8h 30m, 4h 30m), UPL for no login on a working day, WO/PL kept, TL prompted when a day off was worked. Shown to agents (own), TLs (grid) and in the grid export. See section 6. Server checks now 613.

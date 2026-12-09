@@ -112,6 +112,9 @@ async function loadCarryOverAgents(appConfig: AppConfig, todayIst: string): Prom
     });
     const start = active?.startDate ? String(active.startDate).slice(0, 10) : '';
     if (!start || todayIst < start) return [];
+    // Once this cycle's own Agents tab has synced, everyone in it has a record: borrowing would bring back people
+    // who were taken off the sheet
+    if (active?.agentsTabSyncedAt) return [];
     const days = (Date.parse(todayIst) - Date.parse(start)) / 86400000;
     if (days > 14) return [];
     const prev = others.filter((o) => o.endDate < start).sort((a, b) => (a.endDate < b.endDate ? 1 : -1))[0];

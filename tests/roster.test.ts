@@ -969,6 +969,10 @@ export async function runRosterTests() {
     now = ist('2026-12-03', 10, 0);
     r = await call('GET', '/api/roster/me', { token: tok('z1.login@gmail.com') });
     check('two days into the new cycle, an agent who has no data there yet still has a roster (carry-over)', r.status === 200, msg(r));
+    await adminDb.collection('cycles').doc(activeId).set({ agentsTabSyncedAt: '2026-12-02T08:00:00Z' }, { merge: true });
+    r = await call('GET', '/api/roster/me', { token: tok('z1.login@gmail.com') });
+    check('once the new cycle’s Agents tab has synced, the previous cycle is no longer borrowed (someone taken off the sheet is gone)', r.status === 403, msg(r));
+    await adminDb.collection('cycles').doc(activeId).set({ agentsTabSyncedAt: null }, { merge: true });
     now = ist('2026-12-20', 10, 0);
     r = await call('GET', '/api/roster/me', { token: tok('z1.login@gmail.com') });
     check('after 14 days the carry-over ends (the agent record is not found)', r.status === 403, msg(r));

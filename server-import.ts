@@ -700,6 +700,11 @@ export interface ProcessImportOptions {
   extraWarnings?: string[];
   /** When the request started (Date.now()), so the AI step fits in what is left of the time limit. */
   startedAt?: number;
+  /**
+   * Clean sheet: everyone listed in the Agents tab (any Status). A stored agent of the cycle who is not listed was
+   * deleted from the sheet and is removed too (before 9 Dec only a changed Status removed someone).
+   */
+  agentsInSheet?: Set<string>;
 }
 
 export async function processImport(
@@ -957,6 +962,19 @@ export async function processImport(
     // A stored record of someone who is excluded now goes too, even when this sync has no rows for them
     for (const email of existingAgentData.keys()) {
       if (excludedEmails.has(normalizeEmail(email))) emailsToDelete.add(email);
+    }
+    // Clean sheet: someone deleted from the Agents tab goes as well (demo agents of test mode are not in the sheet; they stay)
+    const removedFromSheet: string[] = [];
+    if (options.agentsInSheet && options.agentsInSheet.size > 0) {
+      for (const [email, data] of existingAgentData.entries()) {
+        if (options.agentsInSheet.has(normalizeEmail(email))) continue;
+        if (data?.isTest || isTestAgentIdentifier(email, data?.name) || isTestAgentIdentifier(data?.officialEmail, data?.name)) continue;
+        if (!emailsToDelete.has(email)) removedFromSheet.push(data?.name || email);
+        emailsToDelete.add(email);
+      }
+    }
+    if (removedFromSheet.length) {
+      warnings.push(`${removedFromSheet.length} agent(s) no longer in the Agents tab were removed: ${removedFromSheet.slice(0, 20).join(', ')}${removedFromSheet.length > 20 ? ', ...' : ''}`);
     }
 
     // 3, 4, 5. Process each agent
@@ -1379,6 +1397,17 @@ export async function processCleanSheetImport(
     rawRevenueTabRows: built.rawRevenueTabRows,
     rawFromPayloadOnly: true,
     extraWarnings: [...built.warnings, ...early],
+    agentsInSheet: new Set(built.leaderMappingRows.map((r: any) => normalizeEmail(r.Agent_Email_Official)).concat(built.excludedAgentsRows.map((r: any) => normalizeEmail(r.Agent_Email_Official))).filter(Boolean)),
+  }).then(async (done) => {
+    // The roster stops borrowing the previous cycle's agents once this cycle's own Agents tab has synced
+    if (done.result === 'ok' && source !== 'test') {
+      try {
+        await adminDb.collection('cycles').doc(activeCycleId).set({ agentsTabSyncedAt: new Date().toISOString() }, { merge: true });
+      } catch (err: any) {
+        console.error('[sync] could not mark the Agents tab as synced:', err?.message || err);
+      }
+    }
+    return done;
   });
 }
 

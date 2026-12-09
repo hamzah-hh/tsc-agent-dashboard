@@ -1007,6 +1007,10 @@ export async function runApiTests() {
         ],
       },
     });
+    const removedWarn = (r.json?.warnings || []).find((w: string) => /no longer in the Agents tab were removed/.test(w)) || '';
+    const stillThere = async (e: string) => (await adminDb.collection('cycles').doc(CYCLE).collection('agents').doc(e).get()).exists;
+    check('clean sync: agents deleted from the Agents tab are removed from the dashboard (not only a changed Status), and named in a warning',
+      (await stillThere('cia@co.in')) && !(await stillThere('cal@co.in')) && !(await stillThere('cnew@co.in')) && /Clean Cal/.test(removedWarn), removedWarn);
     const cohortWarn = (r.json?.warnings || []).find((w: string) => w.startsWith('Anirban_Ref'));
     check('sync saves it; a bad row is a count-only warning (no numbers from the report)', r.json?.result === 'ok' && cohortWarn === 'Anirban_Ref: 1 row(s) could not be read and were left out.', JSON.stringify(r.json?.warnings));
     for (const [who, label] of [[L.manager, 'a Manager'], [L.tlDighe, 'a TL'], [L.ho, 'an agent'], [L.stranger, 'anyone else']] as const) {
@@ -1409,6 +1413,7 @@ export async function runApiTests() {
 
     // A sync uses the location's own structure: Sam (Store, Andheri, ₹16 lakh) against a ₹5 lakh target reaches Class D
     const easyAndheri = { ...structuredClone(diwaliCycle.plans.STORE), target: 500000 };
+    await call('POST', '/api/sync', { headers: syncHeaders, body: { mainRows: realRows(), qualityRows: realQuality } });
     const samBefore = (await adminDb.collection('cycles').doc(CYCLE).collection('agents').doc('sam@co.in').get()).data();
     await adminDb.collection('cycles').doc(CYCLE).set({ locationPlans: { andheri: { STORE: easyAndheri } } }, { merge: true });
     invalidateReadCache();
