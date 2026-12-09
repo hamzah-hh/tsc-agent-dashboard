@@ -302,6 +302,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **9 Dec** Past-day correction panel: opens in view (it sits under the grid), says the reason comes first, and shows the result inside the panel. Owner could not find how to change a backdated UPL.
 - **9 Dec** **Past-day corrections** for TLs, managers and admins (from 25 Nov, with a reason): set or withdraw WO/PL, change A/HD/P/UPL marks (migration 016, applied). **Weekly offs bookable 30 days ahead** on a rolling window. See section 6. Server checks now 632. The agent guide (page 6) still describes the old WO window.
 - **9 Dec** **Attendance marks** on the roster from 25 Nov: P / HD / A by staffed time (8h 30m, 4h 30m), UPL for no login on a working day, WO/PL kept, TL prompted when a day off was worked. Shown to agents (own), TLs (grid) and in the grid export. See section 6. Server checks now 613.
 - **8 Dec** Agent guide updated: new section 10 "Your shift times" with a screenshot, two shift questions in Common questions (now section 11), coaching line removed from page 3 (see `docs/agent-guide-source/README.md`). Agent "My shift times" cells no longer wrap a time onto two lines.

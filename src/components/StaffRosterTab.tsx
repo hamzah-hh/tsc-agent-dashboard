@@ -1,5 +1,5 @@
 import { PushToggle } from './PushToggle';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Download, History, Users } from 'lucide-react';
 import { ATTENDANCE_FROM, ATTENDANCE_LABEL, AttendanceMark, isStaffCorrectionDay, ROSTER_RULES, RosterAttendanceDay, RosterDayInfo, durationText, RosterEntryDTO, RosterSwapDTO, RosterTeamResponse, RosterView, addDays, dayLabel, defaultWeekdayLimit, isDay, isWeekend, istDay, periodOf } from '../shared/roster';
 import { MARK_CLASS, PeriodBar } from './RosterCalendar';
@@ -71,6 +71,11 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
   const [note, setNote] = useState('');
   const [override, setOverride] = useState(false);
   const [markChoice, setMarkChoice] = useState<string>('');
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  // The day panel opens under the grid, often below the screen: bring it into view when a day is picked
+  useEffect(() => {
+    if (cell) panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [cell]);
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -455,7 +460,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                         <button
                           type="button"
                           disabled={past && d.day < ATTENDANCE_FROM}
-                          onClick={() => { setCell({ email: a.email, day: d.day }); setLimitDay(null); setNote(''); setOverride(false); setMarkChoice(''); }}
+                          onClick={() => { setCell({ email: a.email, day: d.day }); setLimitDay(null); setNote(''); setOverride(false); setMarkChoice(''); setMessage(null); }}
                           aria-label={`${a.name}, ${dayLabel(d.day)}${e ? `, ${statusText(e)}` : mark ? `, ${ATTENDANCE_LABEL[mark.mark]}` : ''}`}
                           title={mark ? `${ATTENDANCE_LABEL[mark.mark]}${mark.staffed ? `, staffed ${durationText(mark.staffed)}` : ''}` : undefined}
                           className={`w-full h-7 rounded text-[10px] font-bold ${selected ? 'ring-1 ring-accent' : ''} ${past && d.day < ATTENDANCE_FROM ? 'opacity-40' : past ? 'opacity-90 hover:bg-slate-100 dark:hover:bg-hover' : 'hover:bg-slate-100 dark:hover:bg-hover'}`}
@@ -473,7 +478,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
         <p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400">WO = weekly off, PL = planned leave, ? = waiting for you. Under each date: how many are off, against the limit when there is one. Past days, from staffed time: P present (8h 30m or more), HD half day (4h 30m to 8h 29m), A absent (under 4h 30m), UPL unplanned leave (no login on a working day).</p>
 
         {cell && selAgent && selInfo && (
-          <div className="mt-4 rounded-lg border border-slate-200 dark:border-line p-3 space-y-3">
+          <div ref={panelRef} className="mt-4 rounded-lg border border-slate-200 dark:border-line p-3 space-y-3">
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <span className="font-bold text-slate-950 dark:text-fg">{selAgent.name}</span>
               <span className="font-mono text-slate-700 dark:text-slate-300">{dayLabel(cell.day)}</span>
@@ -517,6 +522,10 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                   <button disabled={busy || !note.trim()} onClick={() => setDayOff(cell.email, cell.day, 'WO')} className={outline}>Set weekly off</button>
                   <button disabled={busy || !note.trim()} onClick={() => setDayOff(cell.email, cell.day, 'PL')} className={outline}>Set planned leave</button>
                 </div>
+                {!note.trim() && <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">Type the reason first: the buttons work once there is one.</p>}
+                {message && (
+                  <p role="status" className={`text-xs font-semibold ${message.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>{message.text}</p>
+                )}
               </div>
             ) : (
               <div className="space-y-2">
