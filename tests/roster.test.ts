@@ -177,10 +177,10 @@ export async function runRosterTests() {
     check('PL can be booked 60 days ahead (17 Jan 2027)', r.status === 200 && r.json.entry.status === 'pending', r.text);
     r = await book(asAgent(5), '2027-01-18', 'PL');
     check('PL beyond 60 days is refused (409 WINDOW)', r.status === 409 && r.json.code === 'WINDOW', msg(r));
-    r = await book(asAgent(6), '2026-12-07');
-    check('a WO after the Sunday two weeks ahead is refused (6 Dec is the last day)', r.status === 409 && r.json.code === 'WINDOW', msg(r));
+    r = await book(asAgent(6), '2026-12-19');
+    check('a WO more than 30 days ahead is refused (18 Dec is the last day)', r.status === 409 && r.json.code === 'WINDOW', msg(r));
     r = await book(asAgent(6), '2026-12-06');
-    check('a WO on that last Sunday is allowed (pending: a weekend)', r.status === 200 && r.json.entry.status === 'pending', r.text);
+    check('a WO on a Sunday inside the window is allowed (pending: a weekend)', r.status === 200 && r.json.entry.status === 'pending', r.text);
     r = await book(asAgent(6), '2026-11-18');
     check('today is closed to agents (the cut-off was 18:00 yesterday)', r.status === 409 && r.json.code === 'WINDOW', msg(r));
     r = await book(asAgent(6), '2026-11-17');
@@ -400,7 +400,7 @@ export async function runRosterTests() {
     r = await call('GET', '/api/notifications', { token: tok(asAgent(5)) });
     check('and the agent was told', r.json.items.some((x: any) => x.kind === 'expired'));
     r = await call('GET', '/api/roster/me', { token: tok(asAgent(5)) });
-    check('the window moved with the clock: WOs now run to Sun 13 Dec', r.json.woLastDay === '2026-12-13' && r.json.today === '2026-11-23', JSON.stringify([r.json.woLastDay, r.json.today]));
+    check('the window moved with the clock: WOs now run to Wed 23 Dec (30 days)', r.json.woLastDay === '2026-12-23' && r.json.today === '2026-11-23', JSON.stringify([r.json.woLastDay, r.json.today]));
 
     // ------------------------------------------------------------------
     section('rostering: swaps (team C: 5 agents, limit 1 a day; c1-c3 HO Dighe, c4 Store Andheri)');
@@ -898,6 +898,62 @@ export async function runRosterTests() {
       const g = r.text.trim().split(/\r?\n/);
       check('attendance: the grid export shows the marks, WO for the day off, nothing before 25 Nov or before the first day of a joiner',
         g[1] === 'Store 1,,P,HD,A,UPL,WO,HD' && g[2] === 'Store 2,,,,,P,UPL,UPL', JSON.stringify(g));
+    }
+
+    // ------------------------------------------------------------------
+    section('rostering: staff correct past days (marks, weekly offs, leave)');
+    {
+      now = ist('2026-12-03', 10, 0);
+      const fix = (login: string, body: any) => call('PUT', '/api/roster/attendance', { token: tok(login), body });
+      const marksOf = async (login: string) => Object.fromEntries(((await call('GET', '/api/roster/me', { token: tok(login) })).json?.attendance || []).map((m: any) => [m.day, m]));
+      r = await fix(B(1).login, { agentEmail: B(1).official, day: '2026-11-28', mark: 'HD', reason: 'x' });
+      check('corrections: an agent cannot correct attendance (403)', r.status === 403, msg(r));
+      r = await fix(L.tlA, { agentEmail: B(1).official, day: '2026-11-28', mark: 'HD', reason: 'x' });
+      check('corrections: another TL cannot (404)', r.status === 404, msg(r));
+      r = await fix(L.tlB, { agentEmail: B(1).official, day: '2026-11-28', mark: 'HD' });
+      check('corrections: a reason is needed', r.status === 400 && r.json.code === 'NOTE_REQUIRED', msg(r));
+      r = await fix(L.tlB, { agentEmail: B(1).official, day: '2026-11-24', mark: 'HD', reason: 'x' });
+      check('corrections: not before 25 Nov', r.status === 409 && r.json.code === 'WINDOW', msg(r));
+      r = await fix(L.tlB, { agentEmail: B(1).official, day: '2026-12-05', mark: 'P', reason: 'x' });
+      check('corrections: not for a day still ahead', r.status === 409 && r.json.code === 'WINDOW', msg(r));
+      r = await fix(L.tlB, { agentEmail: B(1).official, day: '2026-11-28', mark: 'X', reason: 'x' });
+      check('corrections: only P, HD, A or UPL', r.status === 400 && r.json.code === 'BAD_MARK', msg(r));
+      r = await fix(L.tlB, { agentEmail: B(1).official, day: '2026-11-28', mark: 'HD', reason: 'Dialer was down, worked half a day' });
+      let m = await marksOf(B(1).login);
+      check('corrections: the TL turns a UPL into HD; the agent sees HD, with the worked-out mark and the reason kept',
+        r.status === 200 && m['2026-11-28']?.mark === 'HD' && m['2026-11-28']?.corrected?.computed === 'UPL' && /Dialer/.test(m['2026-11-28']?.corrected?.reason || ''), JSON.stringify(m['2026-11-28']));
+      r = await call('GET', '/api/notifications', { token: tok(B(1).login) });
+      check('corrections: the agent is told', (r.json?.items || []).some((x: any) => x.title === 'Attendance corrected' && /28 Nov as HD/.test(x.body || '')), JSON.stringify((r.json?.items || []).slice(0, 2)));
+      r = await fix(L.tlB, { agentEmail: B(1).official, day: '2026-11-29', mark: 'P', reason: 'x' });
+      check('corrections: a day with a weekly off is changed through the day off', r.status === 409 && r.json.code === 'DAY_OFF', msg(r));
+
+      const team = await call('GET', '/api/roster/team?from=2026-11-25&to=2026-12-24', { token: tok(L.tlB) });
+      const wo29 = team.json.entries.find((e: any) => e.agentEmail === B(1).official && e.day === '2026-11-29' && e.status === 'approved');
+      r = await call('POST', `/api/roster/entries/${wo29.id}/revoke`, { token: tok(L.tlB), body: { note: 'Worked that day; WO moves to 2 Dec' } });
+      check('corrections: the TL withdraws the weekly off b1 worked (past day)', r.status === 200 && r.json.entry.status === 'revoked', msg(r));
+      r = await call('POST', '/api/roster/entries', { token: tok(L.tlB), body: { agentEmail: B(1).official, day: '2026-11-27', kind: 'WO', requestId: rid() } });
+      check('corrections: a past day off needs a reason', r.status === 400 && r.json.code === 'NOTE_REQUIRED', msg(r));
+      r = await call('POST', '/api/roster/entries', { token: tok(L.tlB), body: { agentEmail: B(1).official, day: '2026-11-27', kind: 'WO', requestId: rid(), reason: 'Was on WO, not absent' } });
+      check('corrections: the TL sets a past weekly off (confirmed at once)', r.status === 200 && r.json.entry.status === 'approved', msg(r));
+      r = await call('POST', '/api/roster/entries', { token: tok(L.tlB), body: { agentEmail: B(1).official, day: '2026-11-20', kind: 'WO', requestId: rid(), reason: 'too early' } });
+      check('corrections: not before 25 Nov', r.status === 409 && r.json.code === 'WINDOW', msg(r));
+      r = await call('POST', '/api/roster/entries', { token: tok(B(1).login), body: { day: '2026-11-30', kind: 'WO', requestId: rid(), reason: 'me' } });
+      check('corrections: an agent still cannot book a past day', r.status === 409 && r.json.code === 'WINDOW', msg(r));
+      m = await marksOf(B(1).login);
+      r = await call('GET', '/api/roster/team?from=2026-11-25&to=2026-12-24', { token: tok(L.tlB) });
+      check('corrections: 29 Nov is now P from staffed time, 27 Nov a weekly off, and the worked-day-off prompt is gone',
+        m['2026-11-29']?.mark === 'P' && m['2026-11-27'] === undefined && r.json.workedOff.length === 0, JSON.stringify([m['2026-11-29'], m['2026-11-27'], r.json.workedOff]));
+      r = await fix(L.tlB, { agentEmail: B(1).official, day: '2026-11-28', mark: null, reason: 'Back to the sheet' });
+      m = await marksOf(B(1).login);
+      check('corrections: clearing goes back to the worked-out mark', r.status === 200 && m['2026-11-28']?.mark === 'UPL' && !m['2026-11-28']?.corrected, JSON.stringify(m['2026-11-28']));
+      r = await fix(L.tlB, { agentEmail: B(2).official, day: '2026-12-03', mark: 'UPL', reason: 'Did not come in today' });
+      const t2 = await call('GET', '/api/roster/team?from=2026-11-25&to=2026-12-24', { token: tok(L.tlB) });
+      check('corrections: a TL can mark today (closed to them for bookings) and it shows in the grid',
+        r.status === 200 && t2.json.attendance.some((x: any) => x.agentEmail === B(2).official && x.day === '2026-12-03' && x.mark === 'UPL' && x.corrected), msg(r));
+      r = await call('GET', '/api/roster/export-grid?from=2026-11-25&to=2026-11-30', { token: tok(L.tlB) });
+      check('corrections: the grid export follows', r.text.trim().split(/\r?\n/)[1] === 'Store 1,P,HD,WO,UPL,P,HD', r.text);
+      r = await call('GET', '/api/roster/audit', { token: tok(L.tlB) });
+      check('corrections: they are in the history', (r.json?.items || []).some((x: any) => x.action === 'attendance_set'), r.text.slice(0, 200));
     }
 
     // ------------------------------------------------------------------

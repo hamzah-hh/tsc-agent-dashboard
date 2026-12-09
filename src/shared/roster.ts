@@ -20,8 +20,8 @@ export type RosterSource = 'self' | 'tl' | 'manager' | 'swap';
 export const ROSTER_RULES = {
   /** Agents may change a day until this hour (IST) of the day before. */
   agentCutoffHour: 18,
-  /** WOs: at least the current week plus this many more weeks. */
-  woWeeksAhead: 2,
+  /** WOs: this many days from today, a rolling window (owner, 9 Dec). */
+  woDaysAhead: 30,
   /** A pay cycle runs from this day of one month to the day before it in the next. */
   payCycleStartDay: 25,
   /** PL: this many days from today. */
@@ -116,13 +116,9 @@ export function historyStart(today: string): string {
   return month < cycle ? month : cycle;
 }
 
-/**
- * The last day that may be booked. PL: 60 days out. WO: the end of this month or of this pay cycle, whichever is
- * later, and never less than the Sunday two weeks after this week.
- */
+/** The last day that may be booked: PL 60 days from today, WO 30 days from today. */
 export function lastBookableDay(kind: RosterKind, today: string): string {
-  if (kind === 'PL') return addDays(today, ROSTER_RULES.plDaysAhead);
-  return [addDays(weekEnd(today), ROSTER_RULES.woWeeksAhead * 7), periodOf('month', today).to, periodOf('cycle', today).to].sort()[2];
+  return addDays(today, kind === 'PL' ? ROSTER_RULES.plDaysAhead : ROSTER_RULES.woDaysAhead);
 }
 
 /** The moment after which a role may no longer change the given day (Infinity: never, for managers and the owner). */
@@ -291,6 +287,18 @@ export interface RosterAttendanceDay {
   mark: AttendanceMark;
   /** staffed seconds that day (0 for UPL) */
   staffed: number;
+  /** set when staff corrected the mark: the mark staffed time gave (null: no data for the day), who and why */
+  corrected?: { computed: AttendanceMark | null; by: string; reason: string };
+}
+
+export const isAttendanceMark = (v: unknown): v is AttendanceMark => v === 'P' || v === 'HD' || v === 'A' || v === 'UPL';
+
+/**
+ * Staff may correct a past day (book or withdraw a day off, change the mark) from ATTENDANCE_FROM up to the day
+ * before the first day they can still change the normal way. A reason is always needed.
+ */
+export function isStaffCorrectionDay(day: string, role: RosterRole, nowMs: number): boolean {
+  return role !== 'agent' && isDay(day) && day >= ATTENDANCE_FROM && day < firstChangeableDay(role, nowMs);
 }
 
 /** A weekly off or planned leave the agent worked (staffed 4h 30m or more): the TL is asked to change it. */

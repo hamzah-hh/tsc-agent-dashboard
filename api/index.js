@@ -4081,8 +4081,8 @@ function toCsv(rows) {
 var ROSTER_RULES = {
   /** Agents may change a day until this hour (IST) of the day before. */
   agentCutoffHour: 18,
-  /** WOs: at least the current week plus this many more weeks. */
-  woWeeksAhead: 2,
+  /** WOs: this many days from today, a rolling window (owner, 9 Dec). */
+  woDaysAhead: 30,
   /** A pay cycle runs from this day of one month to the day before it in the next. */
   payCycleStartDay: 25,
   /** PL: this many days from today. */
@@ -4142,8 +4142,7 @@ function historyStart(today) {
   return month < cycle ? month : cycle;
 }
 function lastBookableDay(kind, today) {
-  if (kind === "PL") return addDays(today, ROSTER_RULES.plDaysAhead);
-  return [addDays(weekEnd(today), ROSTER_RULES.woWeeksAhead * 7), periodOf("month", today).to, periodOf("cycle", today).to].sort()[2];
+  return addDays(today, kind === "PL" ? ROSTER_RULES.plDaysAhead : ROSTER_RULES.woDaysAhead);
 }
 function cutoffMs(day, role) {
   if (role === "manager" || role === "superAdmin") return Infinity;
@@ -4196,6 +4195,10 @@ function attendanceMark(staffedSec) {
   if (staffedSec >= PRESENT_FROM_SEC) return "P";
   if (staffedSec >= HALF_DAY_FROM_SEC) return "HD";
   return "A";
+}
+var isAttendanceMark = (v) => v === "P" || v === "HD" || v === "A" || v === "UPL";
+function isStaffCorrectionDay(day, role, nowMs) {
+  return role !== "agent" && isDay(day) && day >= ATTENDANCE_FROM && day < firstChangeableDay(role, nowMs);
 }
 var SHIFT_TIMES = ["09:30", "10:00", "10:30", "11:00", "11:30", "12:00"];
 var isShiftTime = (v) => typeof v === "string" && SHIFT_TIMES.includes(v);
@@ -4638,9 +4641,11 @@ function registerRosterRoutes(api, ctx) {
     const empty = { marks: [], workedOff: [] };
     if (!ctx.loadBreakDays || !agents.length) return empty;
     const start = from > ATTENDANCE_FROM ? from : ATTENDANCE_FROM;
-    const yesterday = addDays(istDay(clock()), -1);
+    const today = istDay(clock());
+    const yesterday = addDays(today, -1);
     const end = to < yesterday ? to : yesterday;
-    if (start > end) return empty;
+    const fixEnd = to < today ? to : today;
+    if (start > fixEnd) return empty;
     const { rows, covered } = await ctx.loadBreakDays(ATTENDANCE_FROM, end);
     const emails = agents.map((a) => norm2(a.officialEmail));
     const want = new Set(emails);
@@ -4653,8 +4658,10 @@ function registerRosterRoutes(api, ctx) {
     }
     const offRows = await db.query(
       `SELECT e.id::text AS id, e.agent_email, e.day::text AS day, e.kind, e.status FROM roster_entry e WHERE e.agent_email = ANY($1::text[]) AND e.status IN ('pending','approved') AND e.day BETWEEN $2::date AND $3::date`,
-      [emails, start, end]
+      [emails, start, fixEnd]
     );
+    const fixRows = await attendanceFixReady(db) ? await db.query(`SELECT agent_email, day::text AS day, mark, reason, set_by FROM roster_attendance_override WHERE agent_email = ANY($1::text[]) AND day BETWEEN $2::date AND $3::date`, [emails, start, fixEnd]) : [];
+    const fixes = new Map(fixRows.map((r) => [`${r.agent_email}|${r.day}`, r]));
     const off = new Map(offRows.map((r) => [`${r.agent_email}|${r.day}`, r]));
     const nameBy = new Map(agents.map((a) => [norm2(a.officialEmail), a.name]));
     const marks = [];
@@ -4672,11 +4679,23 @@ function registerRosterRoutes(api, ctx) {
             if (o.status === "approved" && sec >= HALF_DAY_FROM_SEC) workedOff.push({ agentEmail: email, agentName: nameBy.get(email) || email, day: d, kind: o.kind, entryId: o.id, staffed: sec });
             continue;
           }
-          marks.push({ agentEmail: email, day: d, mark: sec > 0 ? attendanceMark(sec) : "UPL", staffed: sec });
+          const computed = sec > 0 ? attendanceMark(sec) : "UPL";
+          const fix = fixes.get(`${email}|${d}`);
+          fixes.delete(`${email}|${d}`);
+          marks.push(fix ? { agentEmail: email, day: d, mark: fix.mark, staffed: sec, corrected: { computed, by: fix.set_by, reason: fix.reason } } : { agentEmail: email, day: d, mark: computed, staffed: sec });
         }
       }
     }
+    for (const fix of fixes.values()) {
+      if (off.has(`${fix.agent_email}|${fix.day}`)) continue;
+      marks.push({ agentEmail: fix.agent_email, day: fix.day, mark: fix.mark, staffed: staffed.get(`${fix.agent_email}|${fix.day}`) ?? 0, corrected: { computed: null, by: fix.set_by, reason: fix.reason } });
+    }
+    marks.sort((a, b) => a.day.localeCompare(b.day) || a.agentEmail.localeCompare(b.agentEmail));
     return { marks, workedOff: workedOff.sort((a, b) => a.day.localeCompare(b.day) || a.agentName.localeCompare(b.agentName)) };
+  }
+  async function attendanceFixReady(db) {
+    const rows = await db.query(`SELECT to_regclass('roster_attendance_override') IS NOT NULL AS ok`);
+    return Boolean(rows[0]?.ok);
   }
   const inScope = (actor, agentEmail, teamKey) => {
     if (actor.role === "manager" || actor.role === "superAdmin") return true;
@@ -4787,7 +4806,9 @@ function registerRosterRoutes(api, ctx) {
         if ((actor.role === "manager" || actor.role === "superAdmin") && !reason) throw new RosterError(400, "NOTE_REQUIRED", "Say why you are changing this on the agent's behalf.");
       }
       if (!target) throw new RosterError(403, "FORBIDDEN", "No agent record.");
-      const problem = dayProblem(kind, day, actor.role, nowMs);
+      const correction = isStaff(actor) && isStaffCorrectionDay(day, actor.role, nowMs);
+      if (correction && !reason) throw new RosterError(400, "NOTE_REQUIRED", "Say why you are correcting a past day.");
+      const problem = correction ? null : dayProblem(kind, day, actor.role, nowMs);
       if (problem) throw new RosterError(409, "WINDOW", problem);
       const email = norm2(target.officialEmail);
       const key = teamKeyOf(target);
@@ -4796,7 +4817,7 @@ function registerRosterRoutes(api, ctx) {
       const override2 = isStaff(actor) && body.override === true;
       if (override2 && !reason) throw new RosterError(400, "NOTE_REQUIRED", "Give a reason for going over the limit.");
       const forceApproved = isStaff(actor);
-      const enforce = forceApproved ? !override2 : !weekend;
+      const enforce = correction ? false : forceApproved ? !override2 : !weekend;
       const defaultCap = weekend ? null : defaultWeekdayLimit(teamSizeOf(actor, key, test));
       const source = actor.role === "agent" ? "self" : actor.role === "tl" ? "tl" : "manager";
       const stmts = [
@@ -5135,7 +5156,9 @@ function registerRosterRoutes(api, ctx) {
       const entry = await getEntry(db, String(req.params.id));
       if (!entry || !inScope(actor, entry.agent_email, entry.team_key)) throw new RosterError(404, "NOT_FOUND", "Entry not found.");
       if (entry.status !== "approved") throw new RosterError(409, "STATE", "Only an approved entry can be revoked.");
-      if (!canChangeDay(entry.day, actor.role, nowMs)) throw new RosterError(409, "CUTOFF", `${dayLabel(entry.day)} has started, so this can no longer be changed.`);
+      if (!canChangeDay(entry.day, actor.role, nowMs) && !isStaffCorrectionDay(entry.day, actor.role, nowMs)) {
+        throw new RosterError(409, "CUTOFF", `${dayLabel(entry.day)} has started, so this can no longer be changed.`);
+      }
       const note = clean2(req.body?.note, 300, "The note");
       if (!note) throw new RosterError(400, "NOTE_REQUIRED", "Say why you are revoking this.");
       const label = entry.kind === "PL" ? "planned leave" : "weekly off";
@@ -5147,6 +5170,43 @@ function registerRosterRoutes(api, ctx) {
       });
       if (!changed) throw new RosterError(409, "STATE", "This entry changed. Reload and try again.");
       return res.json({ entry: toEntry(await getEntry(db, entry.id), nameOf(actor)) });
+    })
+  );
+  api.put(
+    "/api/roster/attendance",
+    route(async (req, res) => {
+      const actor = await actorOrRefuse(req);
+      if (!isStaff(actor)) throw new RosterError(403, "FORBIDDEN", "Only a TL or manager can correct attendance.");
+      const db = needDb();
+      if (!await attendanceFixReady(db)) throw new RosterError(503, "ATTENDANCE_FIX_OFF", "Attendance corrections are not set up yet (the database update has not run).");
+      const nowMs = clock();
+      const email = norm2(req.body?.agentEmail);
+      const day = String(req.body?.day ?? "");
+      const mark = req.body?.mark ?? null;
+      const agent = actor.members.find((m) => norm2(m.officialEmail) === email);
+      if (!agent || !inScope(actor, email)) throw new RosterError(404, "NOT_FOUND", "Agent not found.");
+      if (!isDay(day)) throw new RosterError(400, "BAD_REQUEST", "Pick a valid date.");
+      if (!isStaffCorrectionDay(day, actor.role, nowMs)) throw new RosterError(409, "WINDOW", `Attendance can be corrected for past days from ${dayLabel(ATTENDANCE_FROM)} only.`);
+      if (mark !== null && !isAttendanceMark(mark)) throw new RosterError(400, "BAD_MARK", "The mark is P, HD, A or UPL.");
+      const reason = clean2(req.body?.reason, 300, "The reason");
+      if (!reason) throw new RosterError(400, "NOTE_REQUIRED", "Say why you are correcting this day.");
+      const off = await db.query(`SELECT kind FROM roster_entry WHERE agent_email = $1::text AND day = $2::date AND status IN ('pending','approved')`, [email, day]);
+      if (off.length) throw new RosterError(409, "DAY_OFF", `${agent.name} has ${off[0].kind === "PL" ? "planned leave" : "a weekly off"} that day. Withdraw it first to give the day a mark.`);
+      const text2 = mark ? `${actor.name} marked ${dayLabel(day)} as ${mark} on your attendance: ${reason}` : `${actor.name} set ${dayLabel(day)} back to the mark from your staffed time: ${reason}`;
+      await db.batch([
+        mark ? {
+          text: `INSERT INTO roster_attendance_override (agent_email, day, mark, reason, team_key, set_by) VALUES ($1::text, $2::date, $3::text, $4::text, $5::text, $6::text)
+                     ON CONFLICT (agent_email, day) DO UPDATE SET mark = EXCLUDED.mark, reason = EXCLUDED.reason, team_key = EXCLUDED.team_key, set_by = EXCLUDED.set_by, set_at = now()`,
+          params: [email, day, mark, reason, teamKeyOf(agent), actor.login]
+        } : { text: `DELETE FROM roster_attendance_override WHERE agent_email = $1::text AND day = $2::date`, params: [email, day] },
+        {
+          text: `INSERT INTO roster_audit (actor, actor_role, action, agent_email, team_key, day, detail, note) VALUES ($1::text, $2::text, 'attendance_set', $3::text, $4::text, $5::date, $6::jsonb, $7::text)`,
+          params: [actor.login, actor.role, email, teamKeyOf(agent), day, JSON.stringify({ mark }), reason]
+        },
+        { text: `INSERT INTO app_notification (recipient, kind, title, body) VALUES ($1::text, 'attendance', 'Attendance corrected', $2::text)`, params: [email, text2] }
+      ]);
+      const marks = (await attendanceFor(db, [agent], day, day)).marks;
+      return res.json({ day, mark: marks.find((m) => m.day === day) ?? null });
     })
   );
   api.get(

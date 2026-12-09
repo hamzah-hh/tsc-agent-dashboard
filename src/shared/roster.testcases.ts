@@ -42,8 +42,8 @@ export const rosterTestCases: TestCaseDefinition[] = [
   },
   {
     id: 121,
-    description: 'WOs can be set for the whole month and pay cycle: to 31 Dec on 3 Dec, to 24 Jan on 25 Dec, never less than two weeks ahead',
-    run: () => same(['2026-12-03', '2026-12-25', '2026-11-26', '2027-02-24'].map((d) => lastBookableDay('WO', d)).join(' '), '2026-12-31 2027-01-24 2026-12-24 2027-03-14'),
+    description: 'WOs can be set 30 days ahead from any day (owner, 9 Dec): 3 Dec -> 2 Jan, 25 Dec -> 24 Jan, 26 Nov -> 26 Dec, 24 Feb -> 26 Mar',
+    run: () => same(['2026-12-03', '2026-12-25', '2026-11-26', '2027-02-24'].map((d) => lastBookableDay('WO', d)).join(' '), '2027-01-02 2027-01-24 2026-12-26 2027-03-26'),
   },
   {
     id: 101,
@@ -56,8 +56,8 @@ export const rosterTestCases: TestCaseDefinition[] = [
   },
   {
     id: 102,
-    description: 'Booking window: WOs up to the Sunday two weeks after this week (Wed 18 Nov -> Sun 6 Dec); PL 60 days from today',
-    run: () => same(`${lastBookableDay('WO', '2026-11-18')} ${lastBookableDay('PL', '2026-11-18')} ${lastBookableDay('WO', '2026-11-22')}`, '2026-12-06 2027-01-17 2026-12-06'),
+    description: 'Booking window: WOs 30 days from today (Wed 18 Nov -> Fri 18 Dec); PL 60 days from today',
+    run: () => same(`${lastBookableDay('WO', '2026-11-18')} ${lastBookableDay('PL', '2026-11-18')} ${lastBookableDay('WO', '2026-11-22')}`, '2026-12-18 2027-01-17 2026-12-22'),
   },
   {
     id: 103,
@@ -86,7 +86,7 @@ export const rosterTestCases: TestCaseDefinition[] = [
       const now = ist('2026-11-18', 10, 0);
       const out = [
         dayProblem('WO', '2026-11-17', 'agent', now),
-        dayProblem('WO', '2026-12-07', 'agent', now),
+        dayProblem('WO', '2026-12-19', 'agent', now),
         dayProblem('PL', '2026-12-07', 'agent', now),
         dayProblem('WO', '2026-11-18', 'agent', now),
         dayProblem('WO', '2026-11-19', 'agent', now),

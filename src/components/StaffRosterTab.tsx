@@ -1,7 +1,7 @@
 import { PushToggle } from './PushToggle';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Download, History, Users } from 'lucide-react';
-import { ATTENDANCE_LABEL, ROSTER_RULES, RosterAttendanceDay, RosterDayInfo, durationText, RosterEntryDTO, RosterSwapDTO, RosterTeamResponse, RosterView, addDays, dayLabel, defaultWeekdayLimit, isDay, isWeekend, istDay, periodOf } from '../shared/roster';
+import { ATTENDANCE_FROM, ATTENDANCE_LABEL, AttendanceMark, isStaffCorrectionDay, ROSTER_RULES, RosterAttendanceDay, RosterDayInfo, durationText, RosterEntryDTO, RosterSwapDTO, RosterTeamResponse, RosterView, addDays, dayLabel, defaultWeekdayLimit, isDay, isWeekend, istDay, periodOf } from '../shared/roster';
 import { MARK_CLASS, PeriodBar } from './RosterCalendar';
 import { SwapCodeResetCard } from './WoSwapCode';
 import { ShiftPlanner } from './ShiftPlanner';
@@ -70,6 +70,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
   const [allDaysValue, setAllDaysValue] = useState('');
   const [note, setNote] = useState('');
   const [override, setOverride] = useState(false);
+  const [markChoice, setMarkChoice] = useState<string>('');
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -146,6 +147,8 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
   const revoke = (e: RosterEntryDTO) => run(() => rosterApi(getIdToken, 'POST', `/api/roster/entries/${e.id}/revoke`, { note: note.trim() }), 'Revoked.');
   const setDayOff = (email: string, day: string, kind: 'WO' | 'PL') =>
     run(() => rosterApi(getIdToken, 'POST', '/api/roster/entries', { agentEmail: email, day, kind, requestId: newRequestId(), reason: note.trim() || undefined, override: override || undefined }), 'Saved.');
+  const saveMark = (email: string, day: string, mark: AttendanceMark | null) =>
+    run(() => rosterApi(getIdToken, 'PUT', '/api/roster/attendance', { agentEmail: email, day, mark, reason: note.trim() }), mark ? `Marked ${mark}.` : 'Back to the mark from staffed time.');
   const saveLimit = (day: string | null, value: string) =>
     run(() => rosterApi(getIdToken, 'PUT', '/api/roster/limits', { team: team?.teamKey, day, maxInactive: Number(value), note: note.trim() || undefined }), 'Limit saved.');
   const clearLimit = (day: string | null) =>
@@ -190,6 +193,9 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
   const selEntry = cell ? byAgentDay.get(`${cell.email}|${cell.day}`) : undefined;
   const selInfo = cell ? dayMap.get(cell.day) : undefined;
   const selAgent = cell ? team.agents.find((a) => a.email === cell.email) : undefined;
+  const selMark = cell ? markBy.get(`${cell.email}|${cell.day}`) : undefined;
+  // A past day (from 25 Nov) the viewer can only change as a correction, with a reason
+  const correcting = Boolean(cell && isStaffCorrectionDay(cell.day, userRole, Date.now()));
   const limitInfo: RosterDayInfo | undefined = limitDay ? dayMap.get(limitDay) : undefined;
   const isManager = userRole !== 'tl';
 
@@ -318,7 +324,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
             <AlertTriangle className="w-4 h-4 text-amber-500" /> Worked on a day off
             <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">{team.workedOff!.length}</span>
           </h3>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">These agents were staffed 4h 30m or more on an approved day off. Please change their weekly off: give them another day off in place of the one they worked. Past days cannot be edited.</p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">These agents were staffed 4h 30m or more on an approved day off. Click the day in the grid below to withdraw that weekly off (with a reason), then give them another day off.</p>
           <ul className="divide-y divide-slate-100 dark:divide-line text-xs">
             {team.workedOff!.map((w) => (
               <li key={w.entryId} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -448,11 +454,11 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                       <td key={d.day} className={`p-px text-center ${d.weekend ? 'bg-slate-50 dark:bg-raised' : ''}`}>
                         <button
                           type="button"
-                          disabled={past}
-                          onClick={() => { setCell({ email: a.email, day: d.day }); setLimitDay(null); setNote(''); setOverride(false); }}
+                          disabled={past && d.day < ATTENDANCE_FROM}
+                          onClick={() => { setCell({ email: a.email, day: d.day }); setLimitDay(null); setNote(''); setOverride(false); setMarkChoice(''); }}
                           aria-label={`${a.name}, ${dayLabel(d.day)}${e ? `, ${statusText(e)}` : mark ? `, ${ATTENDANCE_LABEL[mark.mark]}` : ''}`}
                           title={mark ? `${ATTENDANCE_LABEL[mark.mark]}${mark.staffed ? `, staffed ${durationText(mark.staffed)}` : ''}` : undefined}
-                          className={`w-full h-7 rounded text-[10px] font-bold ${selected ? 'ring-1 ring-accent' : ''} ${past ? (mark || e ? 'opacity-80' : 'opacity-40') : 'hover:bg-slate-100 dark:hover:bg-hover'}`}
+                          className={`w-full h-7 rounded text-[10px] font-bold ${selected ? 'ring-1 ring-accent' : ''} ${past && d.day < ATTENDANCE_FROM ? 'opacity-40' : past ? 'opacity-90 hover:bg-slate-100 dark:hover:bg-hover' : 'hover:bg-slate-100 dark:hover:bg-hover'}`}
                         >
                           {e ? <span className={`inline-block px-0.5 rounded ${chipClass(e)}`}>{e.status === 'pending' || e.cancelRequested ? `${e.kind}?` : e.kind}</span> : mark ? <span className={`inline-block px-0.5 rounded ${MARK_CLASS[mark.mark]}`}>{mark.mark}</span> : ''}
                         </button>
@@ -489,6 +495,29 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                   <button disabled={busy || !note.trim()} onClick={() => revoke(selEntry)} className={danger}>Revoke</button>
                 </div>
               )
+            ) : correcting ? (
+              <div className="space-y-3">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Past day: correct it with a reason (the agent is told and it is kept in History).{' '}
+                  {selMark
+                    ? selMark.corrected
+                      ? `Now ${selMark.mark} (corrected by ${selMark.corrected.by}; from staffed time it would be ${selMark.corrected.computed ?? 'no mark'}).`
+                      : `Now ${selMark.mark} from staffed time${selMark.staffed ? ` (${durationText(selMark.staffed)})` : ''}.`
+                    : 'No mark yet (no staffed data for this day).'}
+                </p>
+                <input value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="Why? (needed for a past day)" maxLength={300} className={`${input} w-full`} aria-label="Reason" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <select value={markChoice} onChange={(e) => setMarkChoice(e.target.value)} className={input} aria-label="Attendance mark">
+                    <option value="">Change the mark to...</option>
+                    {(['P', 'HD', 'A', 'UPL'] as AttendanceMark[]).map((k) => <option key={k} value={k}>{k}: {ATTENDANCE_LABEL[k]}</option>)}
+                    {selMark?.corrected && <option value="auto">From staffed time again</option>}
+                  </select>
+                  <button disabled={busy || !note.trim() || !markChoice} onClick={() => saveMark(cell.email, cell.day, markChoice === 'auto' ? null : (markChoice as AttendanceMark))} className={primary}>Save mark</button>
+                  <span className="text-[11px] text-slate-400">or</span>
+                  <button disabled={busy || !note.trim()} onClick={() => setDayOff(cell.email, cell.day, 'WO')} className={outline}>Set weekly off</button>
+                  <button disabled={busy || !note.trim()} onClick={() => setDayOff(cell.email, cell.day, 'PL')} className={outline}>Set planned leave</button>
+                </div>
+              </div>
             ) : (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -538,7 +567,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                     <tr key={a.id} className="border-t border-slate-100 dark:border-line">
                       <td className="py-1 pr-3 font-mono whitespace-nowrap">{a.at.replace('T', ' ').slice(0, 16)}</td>
                       <td className="py-1 pr-3">{a.actor} <span className="text-slate-400">({a.actorRole})</span></td>
-                      <td className="py-1 pr-3 font-semibold">{a.action.replace('_', ' ')}{a.detail?.maxInactive !== undefined ? ` ${a.detail.maxInactive}` : ''}</td>
+                      <td className="py-1 pr-3 font-semibold">{a.action.replace('_', ' ')}{a.detail?.maxInactive !== undefined ? ` ${a.detail.maxInactive}` : ''}{a.action === 'attendance_set' ? ` ${a.detail?.mark ?? 'auto'}` : ''}</td>
                       <td className="py-1 pr-3">{a.agentName || ''}</td>
                       <td className="py-1 pr-3 font-mono">{a.day ? dayLabel(a.day) : ''}</td>
                       <td className="py-1">{a.note || ''}</td>
