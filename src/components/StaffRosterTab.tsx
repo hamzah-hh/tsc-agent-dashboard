@@ -486,6 +486,20 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
               <button onClick={() => setCell(null)} className="ml-auto text-slate-500 hover:underline">Close</button>
             </div>
             {selEntry?.reason && <p className="text-xs text-slate-500 dark:text-slate-400">Note: {selEntry.reason}</p>}
+            {(() => {
+              const list = (team.allowances?.[cell.email] || []).filter((a) => cell.day >= a.from && cell.day <= a.to);
+              if (!list.length) return null;
+              return (
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  {list.map((a) => `${a.kind === 'PL' ? 'Planned leave' : 'Weekly offs'} ${a.label}: ${a.used} of ${a.limit} used`).join(' · ')}
+                  {list.some((a) => a.used >= a.limit) && (
+                    <span className="font-semibold text-amber-700 dark:text-amber-300">
+                      {' '}· {list.filter((a) => a.used >= a.limit).map((a) => (a.kind === 'PL' ? 'Planned leave' : 'Weekly offs')).join(' and ')} used up: the agent cannot book more, but you can add one.
+                    </span>
+                  )}
+                </p>
+              );
+            })()}
             {selEntry ? (
               selEntry.status === 'pending' ? (
                 <div className="flex flex-wrap gap-2">

@@ -23,6 +23,7 @@ What is already there when it starts:
 - A pay cycle from 25 Nov, staffed time from 25 Nov to yesterday (so P / HD / A / UPL marks show), and one past weekly off a week for everyone.
 - Next week: Aman, Neha and Karan have Mon, Tue and Wed off (the Store team's limit is 1 a day, so Riya sees those days Full); Ravi and Sara have Thu and Fri; Pooja has asked for leave the week after.
 - Shift times for the Store and Pre Sales callers for the next two weeks.
+- Allowances: Karan has used all 13 weekly offs of 25 Nov – 24 Feb and Pooja all 4 planned leave days of 25 Nov – 24 Jan, so both see a booking refused; their TL Tara can still add days for them.
 - Swap codes: everyone except Riya and Ravi has set up Google Authenticator. Riya and Ravi can try the setup themselves.
 
 ## The purple sandbox bar (bottom left)

@@ -109,6 +109,61 @@ export function periodOf(view: RosterView, day: string, offset = 0): RosterPerio
   return { from, to, label: `${part(from)}${fromYear} – ${part(to)} ${to.slice(0, 4)}` };
 }
 
+// ------------------------------------------------------------------ allowances (owner, 11 Dec)
+
+/**
+ * How many days off an agent may book themselves: 13 weekly offs in each block of 3 pay cycles, 4 planned leave
+ * days in each block of 2 pay cycles. Blocks are fixed, counted from the pay cycle that began on 25 Nov 2026
+ * (WO: 25 Nov to 24 Feb, 25 Feb to 24 May, ...; PL: 25 Nov to 24 Jan, 25 Jan to 24 Mar, ...). Pending and approved
+ * days count, including days the TL added; only the TL (or a manager) may go over the limit.
+ */
+export const ALLOWANCE_FROM = '2026-11-25';
+export const ALLOWANCE: Record<RosterKind, { limit: number; cycles: number }> = {
+  WO: { limit: 13, cycles: 3 },
+  PL: { limit: 4, cycles: 2 },
+};
+
+export interface AllowanceBlock {
+  kind: RosterKind;
+  from: string;
+  to: string;
+  limit: number;
+  /** "25 Nov – 24 Feb 2027" */
+  label: string;
+}
+
+export interface AllowanceDTO extends AllowanceBlock {
+  /** pending and approved days of that kind in the block */
+  used: number;
+}
+
+const monthIndex = (day: string) => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1;
+
+/** The allowance block a day falls in (null before 25 Nov 2026, when there was no allowance). */
+export function allowanceBlock(kind: RosterKind, day: string): AllowanceBlock | null {
+  if (!isDay(day) || day < ALLOWANCE_FROM) return null;
+  const { cycles, limit } = ALLOWANCE[kind];
+  const sinceStart = monthIndex(periodOf('cycle', day).from) - monthIndex(ALLOWANCE_FROM);
+  const first = Math.floor(sinceStart / cycles) * cycles;
+  const from = periodOf('cycle', ALLOWANCE_FROM, first).from;
+  const to = periodOf('cycle', ALLOWANCE_FROM, first + cycles - 1).to;
+  const part = (d: string) => `${Number(d.slice(8))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`;
+  return { kind, from, to, limit, label: `${part(from)}${from.slice(0, 4) === to.slice(0, 4) ? '' : ` ${from.slice(0, 4)}`} – ${part(to)} ${to.slice(0, 4)}` };
+}
+
+/** Every block of a kind that overlaps the dates from..to, in order. */
+export function allowanceBlocks(kind: RosterKind, from: string, to: string): AllowanceBlock[] {
+  const out: AllowanceBlock[] = [];
+  let d = from < ALLOWANCE_FROM ? ALLOWANCE_FROM : from;
+  while (d <= to) {
+    const b = allowanceBlock(kind, d);
+    if (!b) break;
+    out.push(b);
+    d = addDays(b.to, 1);
+  }
+  return out;
+}
+
 /** The earliest day the screens show: the start of the previous month or pay cycle, whichever is earlier. */
 export function historyStart(today: string): string {
   const month = periodOf('month', today, -1).from;
@@ -380,6 +435,8 @@ export interface RosterMeResponse {
   shifts?: Array<{ day: string; start: string }>;
   /** the agent's own attendance marks for past days with data (from ATTENDANCE_FROM) */
   attendance?: RosterAttendanceDay[];
+  /** weekly off and planned leave allowances for the blocks the booking window reaches */
+  allowances?: AllowanceDTO[];
 }
 
 export interface RosterTeamAgent {
@@ -408,6 +465,8 @@ export interface RosterTeamResponse {
   attendance?: RosterAttendanceDay[];
   /** days off the agent worked anyway, from ATTENDANCE_FROM (the TL is asked to change the WO) */
   workedOff?: RosterWorkedOff[];
+  /** per agent email: allowances for the blocks the period shown and the booking window reach */
+  allowances?: Record<string, AllowanceDTO[]>;
 }
 
 export interface RosterNotificationDTO {

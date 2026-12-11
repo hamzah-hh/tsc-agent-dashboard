@@ -957,6 +957,52 @@ export async function runRosterTests() {
     }
 
     // ------------------------------------------------------------------
+    section('rostering: allowances (13 WOs per 3 pay cycles, 4 PL days per 2, from 25 Nov)');
+    {
+      now = ist('2026-12-03', 10, 0);
+      const seed = async (email: string, kind: 'WO' | 'PL', days: string[]) => {
+        for (const d of days) {
+          await rosterDb.query(
+            `INSERT INTO roster_entry (agent_email, day, kind, status, needs_approval, team_key, agent_type, location, source, created_by, request_id)
+             VALUES ($1, $2::date, $3, 'approved', false, $4, 'HO', 'Dighe', 'tl', 'test', $5)`,
+            [email, d, kind, TEAM_A, `seed-${email}-${kind}-${d}`]
+          );
+        }
+      };
+      const jan = (from: number, n: number) => Array.from({ length: n }, (_, i) => `2027-01-${String(from + i).padStart(2, '0')}`);
+      await seed(A(4).official, 'WO', jan(11, 12)); // 12 of 13 already in 25 Nov - 24 Feb
+      r = await call('GET', '/api/roster/me', { token: tok(A(4).login) });
+      const woNow = (r.json?.allowances || []).find((x: any) => x.kind === 'WO');
+      check('allowances: the agent sees WOs used and left for 25 Nov - 24 Feb', woNow?.used === 12 && woNow?.limit === 13 && woNow?.from === '2026-11-25' && woNow?.to === '2027-02-24', JSON.stringify(r.json?.allowances));
+      r = await book(A(4).login, '2026-12-27');
+      check('allowances: the 13th weekly off can be booked', r.status === 200, msg(r));
+      r = await book(A(4).login, '2026-12-26');
+      check('allowances: the 14th is refused, naming the block', r.status === 409 && r.json.code === 'ALLOWANCE' && /all 13 weekly offs for 25 Nov 2026/.test(r.json.error), msg(r));
+      r = await call('POST', '/api/roster/entries', { token: tok(L.tlA), body: { agentEmail: A(4).official, day: '2026-12-26', kind: 'WO', requestId: rid() } });
+      check('allowances: the reporting TL can add one beyond the limit', r.status === 200 && r.json.entry.status === 'approved', msg(r));
+      r = await call('GET', '/api/roster/team', { token: tok(L.tlA) });
+      const teamWo = (r.json?.allowances?.[A(4).official] || []).find((x: any) => x.kind === 'WO');
+      check('allowances: the TL sees the agent over the limit (TL-added days count)', teamWo?.used === 14, JSON.stringify(teamWo));
+
+      // Top Agent 5 up to 3 planned leave days in 25 Nov - 24 Jan (an earlier section already asked for one)
+      const plHad = (await rosterDb.query(`SELECT count(*)::int AS n FROM roster_entry WHERE agent_email = $1 AND kind = 'PL' AND status IN ('pending','approved') AND day BETWEEN '2026-11-25' AND '2027-01-24'`, [A(5).official]))[0].n;
+      await seed(A(5).official, 'PL', ['2027-01-04', '2027-01-05', '2027-01-06'].slice(0, Math.max(0, 3 - plHad)));
+      r = await book(A(5).login, '2026-12-30', 'PL');
+      check('allowances: the 4th planned leave day can be requested', r.status === 200 && r.json.entry.status === 'pending', msg(r));
+      r = await book(A(5).login, '2026-12-31', 'PL');
+      check('allowances: the 5th is refused (25 Nov - 24 Jan)', r.status === 409 && r.json.code === 'ALLOWANCE' && /all 4 planned leave days for 25 Nov 2026/.test(r.json.error), msg(r));
+      r = await call('POST', '/api/roster/entries', { token: tok(L.tlA), body: { agentEmail: A(5).official, day: '2026-12-31', kind: 'PL', requestId: rid() } });
+      check('allowances: the TL can add planned leave beyond the limit', r.status === 200, msg(r));
+      await seed(A(6).official, 'PL', ['2027-01-25', '2027-01-26', '2027-01-27', '2027-01-28']);
+      r = await call('GET', '/api/roster/me', { token: tok(A(6).login) });
+      const pls = (r.json?.allowances || []).filter((x: any) => x.kind === 'PL').map((x: any) => `${x.from}:${x.used}`);
+      check('allowances: days in the next block count there, not in this one', pls.join() === '2026-11-25:0,2027-01-25:4', pls.join());
+      r = await call('POST', '/api/roster/entries/' + (await rosterDb.query(`SELECT id::text AS id FROM roster_entry WHERE agent_email = $1 AND day = '2026-12-27'`, [A(4).official]))[0].id + '/cancel', { token: tok(A(4).login), body: {} });
+      r = await call('GET', '/api/roster/me', { token: tok(A(4).login) });
+      check('allowances: a withdrawn request frees its place', ((r.json?.allowances || []).find((x: any) => x.kind === 'WO')?.used ?? -1) === 13, JSON.stringify(r.json?.allowances));
+    }
+
+    // ------------------------------------------------------------------
     section('rostering: a new incentive cycle starts (carry-over of the previous cycle for 14 days)');
     const activeId = (await ensureSeedData()).appConfig.activeCycleId;
     await adminDb.collection('cycles').doc('old-cycle').set({ name: 'Old', startDate: '2026-10-01', endDate: '2026-11-30' });

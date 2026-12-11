@@ -214,6 +214,20 @@ async function main() {
   await call('POST', '/api/roster/entries', ho[0].login, { day: addDays(nextMon, 3), kind: 'WO', requestId: rid() });
   await call('POST', '/api/roster/entries', ho[1].login, { day: addDays(nextMon, 4), kind: 'WO', requestId: rid() });
 
+  // Allowances: Karan has used all 13 weekly offs of 25 Nov - 24 Feb, Pooja all 4 planned leave days of 25 Nov -
+  // 24 Jan (their TL added the extra days, which the TL may do beyond the limit)
+  const karan = store[3];
+  const pooja = store[4];
+  const counted = async (email: string, kind: string, from: string, to: string) =>
+    ((await rosterDb.query(`SELECT count(*)::int AS n FROM roster_entry WHERE agent_email = $1 AND kind = $2 AND status IN ('pending','approved') AND day BETWEEN $3::date AND $4::date`, [email, kind, from, to])) as any[])[0].n as number;
+  for (let d = addDays(today, 3); (await counted(karan.official, 'WO', '2026-11-25', '2027-02-24')) < 13 && d <= addDays(today, 29); d = addDays(d, 1)) {
+    // weekends first (no team limit on them), then any day with room
+    if (dayOfWeek(d) >= 5 || (await counted(karan.official, 'WO', '2026-11-25', '2027-02-24')) >= 9) await call('POST', '/api/roster/entries', karan.tl, { agentEmail: karan.official, day: d, kind: 'WO', requestId: rid(), override: true, reason: 'Sandbox: allowance used up' });
+  }
+  for (let d = addDays(today, 20); (await counted(pooja.official, 'PL', '2026-11-25', '2027-01-24')) < 4 && d <= '2027-01-24'; d = addDays(d, 1)) {
+    await call('POST', '/api/roster/entries', pooja.tl, { agentEmail: pooja.official, day: d, kind: 'PL', requestId: rid() });
+  }
+
   // Shift times for Store and Pre Sales, tomorrow for two weeks (the TLs set them)
   const times = ['09:30', '10:00', '10:30', '11:00', '11:30', '12:00'];
   for (const tl of [TLS[0], TLS[2]]) {

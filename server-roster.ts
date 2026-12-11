@@ -35,6 +35,9 @@ import {
   durationText,
   isAttendanceMark,
   isStaffCorrectionDay,
+  AllowanceDTO,
+  allowanceBlock,
+  allowanceBlocks,
   RosterTotpResponse,
   ROSTER_SWAP,
   SwapColleagueDTO,
@@ -425,6 +428,26 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
     return { marks, workedOff: workedOff.sort((a, b) => a.day.localeCompare(b.day) || a.agentName.localeCompare(b.agentName)) };
   }
 
+  /**
+   * Weekly off and planned leave allowances of these agents for every block that overlaps from..to (pending and
+   * approved days count, whoever booked them).
+   */
+  async function allowancesFor(db: Queryable, emails: string[], from: string, to: string): Promise<Map<string, AllowanceDTO[]>> {
+    const blocks = [...allowanceBlocks('WO', from, to), ...allowanceBlocks('PL', from, to)];
+    const out = new Map<string, AllowanceDTO[]>();
+    if (!blocks.length || !emails.length) return out;
+    const lo = blocks.reduce((m, b) => (b.from < m ? b.from : m), blocks[0].from);
+    const hi = blocks.reduce((m, b) => (b.to > m ? b.to : m), blocks[0].to);
+    const rows = await db.query(
+      `SELECT agent_email, kind, day::text AS day FROM roster_entry WHERE agent_email = ANY($1::text[]) AND status IN ('pending','approved') AND day BETWEEN $2::date AND $3::date`,
+      [emails, lo, hi]
+    );
+    for (const e of emails) {
+      out.set(e, blocks.map((b) => ({ ...b, used: rows.filter((r) => r.agent_email === e && r.kind === b.kind && r.day >= b.from && r.day <= b.to).length })));
+    }
+    return out;
+  }
+
   /** Attendance corrections work once migration 016 has run. */
   async function attendanceFixReady(db: Queryable): Promise<boolean> {
     const rows = await db.query(`SELECT to_regclass('roster_attendance_override') IS NOT NULL AS ok`);
@@ -512,6 +535,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
           : undefined;
       // Only the agent's own marks
       const attendance = (await attendanceFor(db, [agent], from, plLast)).marks;
+      const allowances = (await allowancesFor(db, [norm(agent.officialEmail)], today, plLast)).get(norm(agent.officialEmail));
       const weeks: RosterMeResponse['weeks'] = [];
       for (let w = from; w <= woLast; w = addDays(w, 7)) {
         weeks.push({ weekStart: w, woCount: entries.filter((e) => e.kind === 'WO' && (e.status === 'pending' || e.status === 'approved') && e.day >= w && e.day <= weekEnd(w)).length, hadWo: hadRows.some((r) => r.day >= w && r.day <= weekEnd(w)) });
@@ -531,6 +555,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
         unread,
         shifts,
         attendance: attendance.length ? attendance : undefined,
+        allowances,
       };
       return res.json(body);
     })
@@ -580,10 +605,14 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
       const enforce = correction ? false : forceApproved ? !override : !weekend;
       const defaultCap = weekend ? null : defaultWeekdayLimit(teamSizeOf(actor, key, test));
       const source = actor.role === 'agent' ? 'self' : actor.role === 'tl' ? 'tl' : 'manager';
+      // Allowance: an agent's own booking must fit in the block's 13 WOs / 4 PLs; the TL or a manager may go over
+      const block = allowanceBlock(kind, day);
+      const allowLimit = actor.role === 'agent' && block ? block.limit : null;
 
       const stmts: Stmt[] = [
         { text: `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, params: [`roster:agentweek:${email}:${weekStart(day)}`] },
         { text: `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, params: [`roster:teamday:${key}:${day}`] },
+        { text: `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, params: [`roster:allowance:${email}:${kind}`] },
         {
           text: `WITH cap AS (
                    SELECT COALESCE(
@@ -600,6 +629,9 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
                  had AS (
                    SELECT count(*)::int AS n FROM roster_entry e
                    WHERE e.agent_email = $1::text AND e.kind = 'WO' AND e.day BETWEEN $12::date AND $13::date AND ${COUNTS_AS_HAD}),
+                 allow AS (
+                   SELECT count(*)::int AS n FROM roster_entry
+                   WHERE agent_email = $1::text AND kind = $3::text AND status IN ('pending','approved') AND day BETWEEN $19::date AND $20::date),
                  ins AS (
                    INSERT INTO roster_entry (agent_email, day, kind, status, needs_approval, team_key, agent_type, location, source, reason,
                                              over_limit, created_by, request_id, is_test, decided_by, decided_at)
@@ -612,10 +644,11 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
                           CASE WHEN $16::boolean THEN $5::text END, CASE WHEN $16::boolean THEN now() END
                    WHERE (NOT $15::boolean OR (SELECT n FROM cap) IS NULL OR (SELECT n FROM used) < (SELECT n FROM cap))
                      AND ($17::int IS NULL OR $3::text = 'PL' OR (SELECT n FROM week) < $17::int)
+                     AND ($18::int IS NULL OR (SELECT n FROM allow) < $18::int)
                    ON CONFLICT DO NOTHING
                    RETURNING id)
-                 SELECT (SELECT n FROM cap) AS cap, (SELECT n FROM used) AS used, (SELECT n FROM had) AS had_wo, (SELECT count(*)::int FROM ins) AS inserted`,
-          params: [email, day, kind, source, actor.login, key, target.agentType, norm(target.location) ? target.location : '', reason, requestId, test, weekStart(day), weekEnd(day), defaultCap, enforce, forceApproved, null],
+                 SELECT (SELECT n FROM cap) AS cap, (SELECT n FROM used) AS used, (SELECT n FROM had) AS had_wo, (SELECT n FROM allow) AS allow_used, (SELECT count(*)::int FROM ins) AS inserted`,
+          params: [email, day, kind, source, actor.login, key, target.agentType, norm(target.location) ? target.location : '', reason, requestId, test, weekStart(day), weekEnd(day), defaultCap, enforce, forceApproved, null, allowLimit, block?.from ?? null, block?.to ?? null],
         },
         {
           text: `INSERT INTO roster_audit (actor, actor_role, action, entry_id, agent_email, team_key, day, detail, note)
@@ -661,7 +694,7 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
       }
 
       const results = await db.batch(stmts);
-      const info = results[2][0] || {};
+      const info = results[3][0] || {};
       const row = await getEntryByRequest(db, requestId);
       const name = nameOf(actor);
       if (info.inserted === 1 && row) {
@@ -674,6 +707,10 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
       }
       const active = await db.query(`SELECT kind FROM roster_entry WHERE agent_email = $1 AND day = $2::date AND status IN ('pending','approved')`, [email, day]);
       if (active.length) throw new RosterError(409, 'ALREADY_BOOKED', `${isStaff(actor) ? who + ' already has' : 'You already have'} a ${active[0].kind === 'PL' ? 'planned leave' : 'weekly off'} on ${dayLabel(day)}.`);
+      if (allowLimit !== null && block && (info.allow_used ?? 0) >= allowLimit) {
+        const what = kind === 'PL' ? 'planned leave days' : 'weekly offs';
+        throw new RosterError(409, 'ALLOWANCE', `You have used all ${allowLimit} ${what} for ${block.label}. Ask your TL if you need another.`);
+      }
       if (enforce && info.cap !== null && info.cap !== undefined && info.used >= info.cap) {
         throw new RosterError(409, 'LIMIT_REACHED', `The team's limit for ${dayLabel(day)} is ${info.cap} and ${info.used} are already off. Pick another day, or ask your TL.`);
       }
@@ -1066,6 +1103,8 @@ export function registerRosterRoutes(api: Express, ctx: RosterContext): void {
         unread,
         attendance: att.marks,
         workedOff: worked,
+        // The blocks of the days shown and of the booking window
+        allowances: Object.fromEntries(await allowancesFor(db, agents.map((a) => norm(a.officialEmail)), from < today ? from : today, lastBookableDay('PL', today) > to ? lastBookableDay('PL', today) : to)),
       };
       return res.json({ ...body, teamKey: key });
     })

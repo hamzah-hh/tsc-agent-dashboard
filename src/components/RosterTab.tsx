@@ -185,6 +185,12 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
   const upcoming = data.shifts ? Array.from({ length: 14 }, (_, i) => addDays(data.today, i)) : [];
   const dayBlocked = (kind: 'WO' | 'PL') => (selected ? dayProblem(kind, selected, 'agent', nowMs) : null);
   const fullOnWeekday = Boolean(sel && !sel.weekend && sel.left === 0);
+  // Allowances: 13 WOs per 3 pay cycles, 4 PL days per 2, from 25 Nov (the TL can add beyond them)
+  const allowanceOn = (kind: 'WO' | 'PL', day: string) => data.allowances?.find((a) => a.kind === kind && day >= a.from && day <= a.to);
+  const usedUp = (kind: 'WO' | 'PL') => {
+    const a = selected ? allowanceOn(kind, selected) : undefined;
+    return a && a.used >= a.limit ? `You have used all ${a.limit} ${kind === 'PL' ? 'planned leave days' : 'weekly offs'} for ${a.label}. Ask your TL if you need another.` : null;
+  };
 
   return (
     <div className="space-y-6">
@@ -196,6 +202,18 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Tap a day to take a weekly off (up to {dayLabel(data.woLastDay)}) or request planned leave (up to {dayLabel(data.plLastDay)}).
           </p>
+          {data.allowances && data.allowances.length > 0 && (
+            <ul className="mt-2 flex flex-wrap gap-2 text-[11px]" aria-label="Allowances">
+              {data.allowances.map((a) => {
+                const left = Math.max(0, a.limit - a.used);
+                return (
+                  <li key={`${a.kind}${a.from}`} className={`px-2.5 py-1 rounded-full font-semibold ${left === 0 ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' : 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200'}`}>
+                    {a.kind === 'PL' ? 'Planned leave' : 'Weekly offs'} {a.label}: {left} of {a.limit} left
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">
             <li>Your first weekly off of a week (Mon to Fri) is confirmed at once, first come, first served</li>
             <li>Changes, swaps, cancellations, extra or weekend offs and planned leave need your TL</li>
@@ -316,7 +334,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
             <div className="space-y-3">
               <div className="grid sm:grid-cols-2 gap-3">
                 <button
-                  disabled={busy || Boolean(dayBlocked('WO')) || fullOnWeekday || selected > data.woLastDay}
+                  disabled={busy || Boolean(dayBlocked('WO')) || fullOnWeekday || selected > data.woLastDay || Boolean(usedUp('WO'))}
                   onClick={() => book(selected, 'WO')}
                   className="text-left rounded-xl border border-slate-200 dark:border-line p-3 hover:bg-slate-50 dark:hover:bg-hover disabled:opacity-50 disabled:cursor-not-allowed"
                 >
@@ -324,16 +342,16 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
                   <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                     {selected > data.woLastDay
                       ? `Weekly offs open up to ${dayLabel(data.woLastDay)}.`
-                      : dayBlocked('WO') || (fullOnWeekday ? "Team limit reached for this day. Pick another day, or ask your TL." : bookingOutcome('WO', selected, weekWo(selected)).why)}
+                      : dayBlocked('WO') || usedUp('WO') || (fullOnWeekday ? "Team limit reached for this day. Pick another day, or ask your TL." : bookingOutcome('WO', selected, weekWo(selected)).why)}
                   </span>
                 </button>
                 <button
-                  disabled={busy || Boolean(dayBlocked('PL')) || fullOnWeekday}
+                  disabled={busy || Boolean(dayBlocked('PL')) || fullOnWeekday || Boolean(usedUp('PL'))}
                   onClick={() => book(selected, 'PL')}
                   className="text-left rounded-xl border border-slate-200 dark:border-line p-3 hover:bg-slate-50 dark:hover:bg-hover disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <span className="block text-sm font-bold text-slate-900 dark:text-fg">Request planned leave</span>
-                  <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{dayBlocked('PL') || (fullOnWeekday ? 'Team limit reached for this day.' : bookingOutcome('PL', selected, 0).why)}</span>
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{dayBlocked('PL') || usedUp('PL') || (fullOnWeekday ? 'Team limit reached for this day.' : bookingOutcome('PL', selected, 0).why)}</span>
                 </button>
               </div>
               <div>
