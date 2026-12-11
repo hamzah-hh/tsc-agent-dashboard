@@ -6382,6 +6382,14 @@ function registerRosterRoutes(api, ctx) {
 }
 
 // src/shared/trainings.ts
+function inPktAudience(aud, a) {
+  const email = String(a.officialEmail || "").toLowerCase().trim();
+  if ((aud?.agents || []).some((x) => String(x).toLowerCase().trim() === email)) return true;
+  const types = aud?.types || [];
+  const locs = (aud?.locations || []).map((l) => String(l).toLowerCase().trim());
+  return types.includes(String(a.agentType)) && (!locs.length || locs.includes(String(a.location || "").toLowerCase().trim()));
+}
+var PKT_MAX_SELECTED = 500;
 var PKT_LIMITS = { maxQuestions: 200, maxDurationMin: 240, maxTopic: 120, maxQuestion: 1e3, maxOption: 300, maxFileBytes: 1e6 };
 var PKT_COLUMNS = ["Question_Number", "Question", "Question_Type", "MCQ_O1", "MCQ_O2", "MCQ_O3", "MCQ_O4", "MCQ_Ans", "PG_ANS_Keywords", "Passing_Marks"];
 var PKT_TEMPLATE_CSV = [
@@ -6542,7 +6550,9 @@ function checkPktMeta(m, today) {
   const d = Number(m.durationMin);
   if (!Number.isInteger(d) || d < 1 || d > PKT_LIMITS.maxDurationMin) e.push(`The duration is in minutes, from 1 to ${PKT_LIMITS.maxDurationMin}.`);
   const types = m.audience?.types || [];
-  if (!types.length) e.push("Tick at least one group of agents (HO, Store or Pre Sales).");
+  const agents = m.audience?.agents || [];
+  if (!types.length && !agents.length) e.push("Choose who takes it: tick a group of agents (HO, Store or Pre Sales), or select agents.");
+  if (agents.length > PKT_MAX_SELECTED) e.push(`At most ${PKT_MAX_SELECTED} selected agents.`);
   return e;
 }
 function markAnswer(q, given) {
@@ -6611,10 +6621,14 @@ function registerTrainingRoutes(api, ctx) {
     if (role === "tl") return { ...base, members: everyone.filter((a) => isAgentOfTl(a, user.email, identity?.access)) };
     return { ...base, members: everyone };
   }
-  const assigned = (pkt, a) => {
-    const types = pkt.audience?.types || [];
-    const locs = (pkt.audience?.locations || []).map((l) => l.toLowerCase().trim());
-    return types.includes(a.agentType) && (!locs.length || locs.includes(String(a.location || "").toLowerCase().trim()));
+  const assigned = (pkt, a) => inPktAudience(pkt.audience, { officialEmail: norm3(a.officialEmail), agentType: a.agentType, location: a.location });
+  const cleanSelected = (w, raw) => {
+    const known = new Map(w.everyone.map((a) => [norm3(a.officialEmail), a]));
+    const list = [...new Set((Array.isArray(raw) ? raw : []).map((e) => norm3(e)).filter(Boolean))];
+    const unknown = list.filter((e) => !known.has(e));
+    if (unknown.length) throw new TrainingError(400, `Not found among the agents: ${unknown.slice(0, 10).join(", ")}.`);
+    if (list.length > PKT_MAX_SELECTED) throw new TrainingError(400, `At most ${PKT_MAX_SELECTED} selected agents.`);
+    return list;
   };
   const header = (p) => ({
     id: Number(p.id),
@@ -6842,7 +6856,13 @@ function registerTrainingRoutes(api, ctx) {
           inProgress: ats.filter((a) => !a.submitted_at).length
         };
       });
-      return res.json({ items, trainer: w.trainer, locations: [...new Set(w.everyone.map((a) => a.location).filter(Boolean))].sort() });
+      return res.json({
+        items,
+        trainer: w.trainer,
+        locations: [...new Set(w.everyone.map((a) => a.location).filter(Boolean))].sort(),
+        // for the trainer's "selected agents" picker
+        agents: w.trainer ? w.everyone.map((a) => ({ email: norm3(a.officialEmail), name: a.name, agentType: a.agentType, location: a.location })).sort((x, y) => x.name.localeCompare(y.name)) : []
+      });
     })
   );
   api.post(
@@ -6859,7 +6879,8 @@ function registerTrainingRoutes(api, ctx) {
         durationMin: Number(b.durationMin),
         audience: {
           types: [...new Set((Array.isArray(b.audience?.types) ? b.audience.types : []).map(pktAgentType).filter(Boolean))],
-          locations: [...new Set((Array.isArray(b.audience?.locations) ? b.audience.locations : []).map((l) => String(l).trim()).filter(Boolean))]
+          locations: [...new Set((Array.isArray(b.audience?.locations) ? b.audience.locations : []).map((l) => String(l).trim()).filter(Boolean))],
+          agents: cleanSelected(w, b.audience?.agents)
         }
       };
       const metaErrors = checkPktMeta(meta, istDay(clock2()));
@@ -6879,8 +6900,32 @@ function registerTrainingRoutes(api, ctx) {
         }))
       );
       console.log(`[trainings] PKT ${pkt.id} "${meta.topic}" uploaded by ${w.email} (${qs.length} questions)`);
+      const audienceEmails = w.everyone.filter((a) => assigned(pkt, a)).map((a) => norm3(a.officialEmail));
+      if (audienceEmails.length) await db.query(`DELETE FROM training_reminder WHERE agent_email = ANY($1::text[])`, [audienceEmails]);
       lastRun = 0;
       return res.json({ pkt: header(pkt), mcq: qs.filter((q) => q.kind === "MCQ").length, paragraph: qs.filter((q) => q.kind === "PARA").length });
+    })
+  );
+  api.post(
+    "/api/trainings/pkts/:id/agents",
+    route(async (req, res) => {
+      const w = await who(req);
+      if (!w.trainer) throw new TrainingError(403, "Only a trainer can give a PKT to agents.");
+      const db = await needDb();
+      const add = cleanSelected(w, req.body?.agents);
+      if (!add.length) throw new TrainingError(400, "Select at least one agent.");
+      const p = (await db.query(`SELECT ${PKT_COLS} FROM training_pkt WHERE id = $1`, [Number(req.params.id)]))[0];
+      if (!p || p.status !== "active") throw new TrainingError(404, "PKT not found or withdrawn.");
+      if (p.due_date < istDay(clock2())) throw new TrainingError(409, "The due date of this PKT has passed. Upload it again with new dates.");
+      const before = new Set((p.audience?.agents || []).map(norm3));
+      const fresh = add.filter((e) => !before.has(e));
+      const audience = { ...p.audience, agents: [...before, ...fresh] };
+      if (audience.agents.length > PKT_MAX_SELECTED) throw new TrainingError(400, `At most ${PKT_MAX_SELECTED} selected agents on one PKT.`);
+      await db.query(`UPDATE training_pkt SET audience = $2::jsonb WHERE id = $1`, [p.id, JSON.stringify(audience)]);
+      if (fresh.length) await db.query(`DELETE FROM training_reminder WHERE agent_email = ANY($1::text[])`, [fresh]);
+      lastRun = 0;
+      console.log(`[trainings] PKT ${p.id}: ${fresh.length} agent(s) added by ${w.email}`);
+      return res.json({ added: fresh.length, already: add.length - fresh.length });
     })
   );
   api.post(

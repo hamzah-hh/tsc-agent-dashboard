@@ -29,8 +29,27 @@ export interface PktMeta {
   pktDate: string; // YYYY-MM-DD, first day agents can take it
   dueDate: string; // YYYY-MM-DD, last day
   durationMin: number;
-  audience: { types: PktAgentType[]; locations: string[] };
+  /** groups (types, optional locations), and/or selected agents by official email (owner, 11 Dec) */
+  audience: PktAudience;
 }
+
+export interface PktAudience {
+  types: PktAgentType[];
+  locations: string[];
+  /** selected agents (official emails): they get the PKT whatever their group */
+  agents?: string[];
+}
+
+/** Who gets a PKT: anyone in the ticked groups (and locations), plus every selected agent. */
+export function inPktAudience(aud: Partial<PktAudience> | null | undefined, a: { officialEmail?: string; agentType?: string; location?: string }): boolean {
+  const email = String(a.officialEmail || '').toLowerCase().trim();
+  if ((aud?.agents || []).some((x) => String(x).toLowerCase().trim() === email)) return true;
+  const types: string[] = aud?.types || [];
+  const locs = (aud?.locations || []).map((l) => String(l).toLowerCase().trim());
+  return types.includes(String(a.agentType)) && (!locs.length || locs.includes(String(a.location || '').toLowerCase().trim()));
+}
+
+export const PKT_MAX_SELECTED = 500;
 
 export const PKT_LIMITS = { maxQuestions: 200, maxDurationMin: 240, maxTopic: 120, maxQuestion: 1000, maxOption: 300, maxFileBytes: 1_000_000 };
 
@@ -213,7 +232,9 @@ export function checkPktMeta(m: Partial<PktMeta>, today: string): string[] {
   const d = Number(m.durationMin);
   if (!Number.isInteger(d) || d < 1 || d > PKT_LIMITS.maxDurationMin) e.push(`The duration is in minutes, from 1 to ${PKT_LIMITS.maxDurationMin}.`);
   const types = m.audience?.types || [];
-  if (!types.length) e.push('Tick at least one group of agents (HO, Store or Pre Sales).');
+  const agents = m.audience?.agents || [];
+  if (!types.length && !agents.length) e.push('Choose who takes it: tick a group of agents (HO, Store or Pre Sales), or select agents.');
+  if (agents.length > PKT_MAX_SELECTED) e.push(`At most ${PKT_MAX_SELECTED} selected agents.`);
   return e;
 }
 
@@ -264,7 +285,7 @@ export interface PktAttemptDTO {
 
 export interface PktSummaryDTO extends PktHeader {
   status: 'active' | 'withdrawn';
-  audience: { types: PktAgentType[]; locations: string[] };
+  audience: PktAudience;
   createdBy: string;
   createdAt: string;
   assigned: number;

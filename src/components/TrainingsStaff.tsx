@@ -47,15 +47,17 @@ export function TrainingsStaff({ getIdToken, userRole }: TrainingsStaffProps) {
   const [items, setItems] = useState<PktSummaryDTO[] | null>(null);
   const [trainer, setTrainer] = useState(false);
   const [locations, setLocations] = useState<string[]>([]);
+  const [agents, setAgents] = useState<PickAgent[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const out = await rosterApi<{ items: PktSummaryDTO[]; trainer: boolean; locations: string[] }>(getIdToken, 'GET', '/api/trainings/pkts');
+      const out = await rosterApi<{ items: PktSummaryDTO[]; trainer: boolean; locations: string[]; agents: PickAgent[] }>(getIdToken, 'GET', '/api/trainings/pkts');
       setItems(out.items);
       setTrainer(out.trainer);
       setLocations(out.locations || []);
+      setAgents(out.agents || []);
       setError(null);
     } catch (err: any) {
       setError(err instanceof RosterApiError ? err.message : 'Could not load the trainings.');
@@ -77,17 +79,53 @@ export function TrainingsStaff({ getIdToken, userRole }: TrainingsStaffProps) {
         </p>
       </div>
       {error && <div className="rounded-lg px-4 py-2.5 text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">{error}</div>}
-      {trainer && <UploadPkt getIdToken={getIdToken} locations={locations} onUploaded={load} />}
-      {items && <PktList items={items} openId={openId} onOpen={setOpenId} trainer={trainer} getIdToken={getIdToken} onChanged={load} />}
+      {trainer && <UploadPkt getIdToken={getIdToken} locations={locations} agents={agents} onUploaded={load} />}
+      {items && <PktList items={items} openId={openId} onOpen={setOpenId} trainer={trainer} agents={agents} getIdToken={getIdToken} onChanged={load} />}
       {openId !== null && <Drilldown key={openId} pktId={openId} getIdToken={getIdToken} />}
       {userRole === 'superAdmin' && <TrainerList getIdToken={getIdToken} />}
     </div>
   );
 }
 
+// ------------------------------------------------------------------ choosing agents
+
+interface PickAgent {
+  email: string;
+  name: string;
+  agentType: string;
+  location: string;
+}
+
+/** A searchable list of agents with tick boxes (selected agents get the PKT whatever their group). */
+function AgentPicker({ agents, selected, onChange }: { agents: PickAgent[]; selected: string[]; onChange: (s: string[]) => void }) {
+  const [q, setQ] = useState('');
+  const shown = agents.filter((a) => !q.trim() || `${a.name} ${a.email} ${a.location} ${TYPE_NAME[a.agentType] || ''}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const toggle = (e: string, on: boolean) => onChange(on ? [...selected, e] : selected.filter((x) => x !== e));
+  return (
+    <div className="rounded-lg border border-slate-200 dark:border-line">
+      <div className="flex flex-wrap items-center gap-2 p-2 border-b border-slate-200 dark:border-line">
+        <input className={`${input} flex-1 min-w-[12rem]`} placeholder="Search by name, email, location or type" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search agents" />
+        <span className="text-xs font-semibold text-slate-700 dark:text-fg">{selected.length} selected</span>
+        {shown.length > 0 && <button type="button" className="text-[11px] text-accent hover:underline" onClick={() => onChange([...new Set([...selected, ...shown.map((a) => a.email)])])}>Select all shown</button>}
+        {selected.length > 0 && <button type="button" className="text-[11px] text-slate-500 hover:underline" onClick={() => onChange([])}>Clear</button>}
+      </div>
+      <div className="max-h-56 overflow-y-auto p-2 grid sm:grid-cols-2 gap-x-4 gap-y-1">
+        {shown.length === 0 && <p className="text-xs text-slate-500">No agent matches.</p>}
+        {shown.map((a) => (
+          <label key={a.email} className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={selected.includes(a.email)} onChange={(e) => toggle(a.email, e.target.checked)} />
+            <span className="font-semibold text-slate-900 dark:text-fg">{a.name}</span>
+            <span className="text-slate-500">{TYPE_NAME[a.agentType] || a.agentType} · {a.location}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ section 1: upload
 
-function UploadPkt({ getIdToken, locations, onUploaded }: { getIdToken: () => Promise<string>; locations: string[]; onUploaded: () => void }) {
+function UploadPkt({ getIdToken, locations, agents, onUploaded }: { getIdToken: () => Promise<string>; locations: string[]; agents: PickAgent[]; onUploaded: () => void }) {
   const today = todayIst();
   const [topic, setTopic] = useState('');
   const [pktDate, setPktDate] = useState(today);
@@ -95,6 +133,8 @@ function UploadPkt({ getIdToken, locations, onUploaded }: { getIdToken: () => Pr
   const [duration, setDuration] = useState('15');
   const [types, setTypes] = useState<Array<'HO' | 'STORE' | 'PRE_SALES'>>(['HO', 'STORE', 'PRE_SALES']);
   const [locs, setLocs] = useState<string[]>([]);
+  const [mode, setMode] = useState<'groups' | 'agents'>('groups');
+  const [picked, setPicked] = useState<string[]>([]);
   const [fileName, setFileName] = useState('');
   const [csv, setCsv] = useState('');
   const [busy, setBusy] = useState(false);
@@ -103,7 +143,13 @@ function UploadPkt({ getIdToken, locations, onUploaded }: { getIdToken: () => Pr
   const [showGuide, setShowGuide] = useState(true);
 
   const parsed = useMemo(() => (csv ? parsePktCsv(csv) : null), [csv]);
-  const meta = { topic, pktDate, dueDate, durationMin: Number(duration), audience: { types, locations: locs } };
+  const meta = {
+    topic,
+    pktDate,
+    dueDate,
+    durationMin: Number(duration),
+    audience: mode === 'groups' ? { types, locations: locs, agents: [] } : { types: [], locations: [], agents: picked },
+  };
   const metaErrors = checkPktMeta(meta, today);
 
   const pick = async (f: File | undefined) => {
@@ -124,10 +170,11 @@ function UploadPkt({ getIdToken, locations, onUploaded }: { getIdToken: () => Pr
     setServerErrors(null);
     try {
       const out = await rosterApi<{ pkt: { id: number; topic: string; questionCount: number; passingMarks: number }; mcq: number; paragraph: number }>(getIdToken, 'POST', '/api/trainings/pkts', { ...meta, csv });
-      setDone(`PKT ${out.pkt.id} "${out.pkt.topic}" is live: ${out.pkt.questionCount} questions (${out.mcq} MCQ, ${out.paragraph} paragraph), ${out.pkt.passingMarks} needed to pass. The agents are reminded every 6 hours until they complete it.`);
+      setDone(`PKT ${out.pkt.id} "${out.pkt.topic}" is live: ${out.pkt.questionCount} question${out.pkt.questionCount === 1 ? '' : 's'} (${out.mcq} MCQ, ${out.paragraph} paragraph), ${out.pkt.passingMarks} needed to pass. The agents are reminded every 6 hours until they complete it.`);
       setCsv('');
       setFileName('');
       setTopic('');
+      setPicked([]);
       onUploaded();
     } catch (err: any) {
       const body = err?.body || {};
@@ -203,6 +250,14 @@ function UploadPkt({ getIdToken, locations, onUploaded }: { getIdToken: () => Pr
         </div>
         <div className="sm:col-span-2 lg:col-span-3">
           <span className={label}>Who takes it</span>
+          <div className="flex flex-wrap gap-4 text-xs mb-2">
+            <label className="flex items-center gap-1.5 font-semibold"><input type="radio" name="pkt-who" checked={mode === 'groups'} onChange={() => setMode('groups')} /> Groups of agents</label>
+            <label className="flex items-center gap-1.5 font-semibold"><input type="radio" name="pkt-who" checked={mode === 'agents'} onChange={() => setMode('agents')} /> Selected agents only</label>
+          </div>
+          {mode === 'agents' ? (
+            <AgentPicker agents={agents} selected={picked} onChange={setPicked} />
+          ) : (
+          <>
           <div className="flex flex-wrap gap-3 text-xs">
             {TYPES.map((t) => (
               <label key={t.id} className="flex items-center gap-1.5">
@@ -219,6 +274,8 @@ function UploadPkt({ getIdToken, locations, onUploaded }: { getIdToken: () => Pr
                 </label>
               ))}
             </div>
+          )}
+          </>
           )}
         </div>
       </div>
@@ -266,7 +323,23 @@ function UploadPkt({ getIdToken, locations, onUploaded }: { getIdToken: () => Pr
 
 // ------------------------------------------------------------------ the PKTs
 
-function PktList({ items, openId, onOpen, trainer, getIdToken, onChanged }: { items: PktSummaryDTO[]; openId: number | null; onOpen: (id: number) => void; trainer: boolean; getIdToken: () => Promise<string>; onChanged: () => void }) {
+function PktList({ items, openId, onOpen, trainer, agents, getIdToken, onChanged }: { items: PktSummaryDTO[]; openId: number | null; onOpen: (id: number) => void; trainer: boolean; agents: PickAgent[]; getIdToken: () => Promise<string>; onChanged: () => void }) {
+  const [adding, setAdding] = useState<PktSummaryDTO | null>(null);
+  const [addPicked, setAddPicked] = useState<string[]>([]);
+  const [addMsg, setAddMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const today = todayIst();
+  const saveAdd = async () => {
+    if (!adding) return;
+    setAddMsg(null);
+    try {
+      const out = await rosterApi<{ added: number; already: number }>(getIdToken, 'POST', `/api/trainings/pkts/${adding.id}/agents`, { agents: addPicked });
+      setAddMsg({ ok: true, text: `Added ${out.added} agent${out.added === 1 ? '' : 's'}${out.already ? ` (${out.already} already had it)` : ''}. They are reminded straight away.` });
+      setAddPicked([]);
+      onChanged();
+    } catch (err: any) {
+      setAddMsg({ ok: false, text: err?.message || 'Could not add the agents.' });
+    }
+  };
   const withdraw = async (p: PktSummaryDTO) => {
     if (!window.confirm(`Withdraw PKT ${p.id} "${p.topic}"? Agents who have not taken it will no longer see it. Results already in stay.`)) return;
     await rosterApi(getIdToken, 'POST', `/api/trainings/pkts/${p.id}/withdraw`, {}).catch(() => undefined);
@@ -294,17 +367,39 @@ function PktList({ items, openId, onOpen, trainer, getIdToken, onChanged }: { it
               <td className="px-3 py-2 whitespace-nowrap">{p.durationMin} min</td>
               <td className="px-3 py-2">{p.questionCount}</td>
               <td className="px-3 py-2">{p.passingMarks}</td>
-              <td className="px-3 py-2 whitespace-nowrap">{p.audience.types.map((t) => TYPE_NAME[t]).join(', ')}{p.audience.locations.length ? ` · ${p.audience.locations.join(', ')}` : ''}</td>
+              <td className="px-3 py-2 whitespace-nowrap">
+                {[p.audience.types.map((t) => TYPE_NAME[t]).join(', ') + (p.audience.locations.length ? ` · ${p.audience.locations.join(', ')}` : ''), (p.audience.agents || []).length ? `${p.audience.agents!.length} selected agent${p.audience.agents!.length === 1 ? '' : 's'}` : '']
+                  .filter(Boolean)
+                  .join(' + ')}
+              </td>
               <td className="px-3 py-2 whitespace-nowrap">{p.completed} of {p.assigned}</td>
               <td className="px-3 py-2 whitespace-nowrap">{p.passed}{p.completed ? ` (${Math.round((p.passed / p.completed) * 100)}%)` : ''}</td>
               <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
                 <button className={openId === p.id ? primary : outline} onClick={() => onOpen(p.id)}>Agents</button>
+                {trainer && p.status === 'active' && p.dueDate >= today && <button className={outline} onClick={() => { setAdding(p); setAddPicked([]); setAddMsg(null); }}>Add agents</button>}
                 {trainer && p.status === 'active' && <button className={outline} onClick={() => withdraw(p)}>Withdraw</button>}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+      {adding && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Add agents">
+          <div className="bg-white dark:bg-panel rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-3">
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-950 dark:text-fg">Give PKT {adding.id} "{adding.topic}" to more agents</h3>
+              <button className="ml-auto text-xs text-slate-500 hover:underline" onClick={() => setAdding(null)}>Close</button>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">They can take it until the due date ({fmtDate(adding.dueDate)}) and are reminded straight away. Agents who already have it are left as they are.</p>
+            <AgentPicker agents={agents} selected={addPicked} onChange={setAddPicked} />
+            {addMsg && <p className={`text-xs font-semibold ${addMsg.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`} role="status">{addMsg.text}</p>}
+            <div className="flex justify-end gap-2">
+              <button className={outline} onClick={() => setAdding(null)}>Done</button>
+              <button className={primary} disabled={!addPicked.length} onClick={saveAdd}>Add {addPicked.length || ''} agent{addPicked.length === 1 ? '' : 's'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

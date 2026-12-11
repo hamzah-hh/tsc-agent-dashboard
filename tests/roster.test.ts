@@ -1073,7 +1073,7 @@ export async function runRosterTests() {
         r.status === 400 && errs.some((e) => /Row 2 \(question 1\): an MCQ needs all 4 options/.test(e)) && errs.some((e) => /Row 2 \(question 1\): MCQ_Ans is "E"/.test(e)) &&
         errs.some((e) => /Row 3: Question_Number is "x"/.test(e)) && errs.some((e) => /Row 4 \(question 3\): a Paragraph question needs keywords/.test(e)) && errs.some((e) => /Passing_Marks is 9/.test(e)), JSON.stringify(errs));
       r = await call('POST', '/api/trainings/pkts', { token: tok(TRAINER), body: { ...meta, dueDate: '2026-12-01', audience: { types: [], locations: [] }, csv: good } });
-      check('trainings: form problems are listed too', r.status === 400 && (r.json.errors || []).some((e: string) => /due date cannot be before/.test(e)) && (r.json.errors || []).some((e: string) => /Tick at least one group/.test(e)), r.text);
+      check('trainings: form problems are listed too', r.status === 400 && (r.json.errors || []).some((e: string) => /due date cannot be before/.test(e)) && (r.json.errors || []).some((e: string) => /Choose who takes it/.test(e)), r.text);
       r = await call('POST', '/api/trainings/pkts', { token: tok(TRAINER), body: { ...meta, csv: good } });
       check('trainings: a good file is saved (2 MCQ, 1 paragraph, pass mark 2)', r.status === 200 && r.json.mcq === 2 && r.json.paragraph === 1 && r.json.pkt.passingMarks === 2 && r.json.pkt.questionCount === 3, r.text);
       const pktId = r.json.pkt.id;
@@ -1141,6 +1141,33 @@ export async function runRosterTests() {
       check('trainings: again after 6 hours', (r.json?.items || []).filter((x: any) => x.kind === 'pkt_reminder').length === 2);
       r = await call('GET', '/api/notifications', { token: tok(asAgent(1)) });
       check('trainings: an agent who finished is not reminded again', (r.json?.items || []).filter((x: any) => x.kind === 'pkt_reminder').length <= 1);
+
+      // Selected agents: a PKT for a few named agents, whatever their group; more can be added later
+      const oneQ = ['Question_Number,Question,Question_Type,MCQ_O1,MCQ_O2,MCQ_O3,MCQ_O4,MCQ_Ans,PG_ANS_Keywords,Passing_Marks', '1,Pick one,MCQ,a,b,c,d,1,,1'].join('\n');
+      r = await call('POST', '/api/trainings/pkts', { token: tok(TRAINER), body: { ...meta, topic: 'Refresher', audience: { types: [], locations: [], agents: ['nobody@co.in'] }, csv: oneQ } });
+      check('selected agents: an unknown agent is refused', r.status === 400 && /nobody@co.in/.test(r.json.error), r.text);
+      r = await call('POST', '/api/trainings/pkts', { token: tok(TRAINER), body: { ...meta, topic: 'Refresher', audience: { types: [], locations: [] }, csv: oneQ } });
+      check('selected agents: with no group and no agent it is refused', r.status === 400 && (r.json.errors || []).some((e: string) => /Choose who takes it/.test(e)), r.text);
+      r = await call('POST', '/api/trainings/pkts', { token: tok(TRAINER), body: { ...meta, topic: 'Refresher', audience: { types: [], locations: [], agents: [A(5).official, B(1).official.toUpperCase()] }, csv: oneQ } });
+      const refId = r.json?.pkt?.id;
+      check('selected agents: a PKT for two named agents (one HO, one Store) is saved', r.status === 200 && refId, r.text);
+      const sees = async (login: string) => (await call('GET', '/api/trainings/me', { token: tok(login) })).json.items.some((x: any) => x.id === refId);
+      check('selected agents: only they see it', (await sees(asAgent(5))) && (await sees(B(1).login)) && !(await sees(asAgent(6))), '');
+      r = await call('GET', '/api/notifications', { token: tok(B(1).login) });
+      check('selected agents: they are reminded straight away', (r.json?.items || []).some((x: any) => x.kind === 'pkt_reminder' && /Refresher/.test(x.body || '')), JSON.stringify((r.json?.items || []).slice(0, 2)));
+      r = await call('POST', `/api/trainings/pkts/${refId}/agents`, { token: tok(L.manager), body: { agents: [A(6).official] } });
+      check('add agents: only a trainer can', r.status === 403, r.text);
+      r = await call('POST', `/api/trainings/pkts/${refId}/agents`, { token: tok(TRAINER), body: { agents: [A(6).official, A(5).official] } });
+      check('add agents: a new agent is added, one who already had it is counted', r.status === 200 && r.json.added === 1 && r.json.already === 1, r.text);
+      check('add agents: the added agent now sees it', await sees(asAgent(6)), '');
+      r = await call('GET', '/api/notifications', { token: tok(asAgent(6)) });
+      check('add agents: and is reminded straight away', (r.json?.items || []).some((x: any) => x.kind === 'pkt_reminder' && /Refresher/.test(x.body || '')), JSON.stringify((r.json?.items || []).slice(0, 2)));
+      r = await call('POST', `/api/trainings/pkts/${pktId}/agents`, { token: tok(TRAINER), body: { agents: [B(2).official] } });
+      check('add agents: also works on a group PKT (a Store agent added to an HO PKT)', r.status === 200 && r.json.added === 1 && (await sees(B(2).login)) === false, r.text);
+      const b2Sees = (await call('GET', '/api/trainings/me', { token: tok(B(2).login) })).json.items.some((x: any) => x.id === pktId);
+      check('add agents: the Store agent sees the HO PKT', b2Sees, '');
+      r = await call('GET', `/api/trainings/pkts/${refId}/drilldown`, { token: tok(TRAINER) });
+      check('selected agents: the drilldown lists exactly the selected agents', (r.json?.rows || []).map((x: any) => x.agentEmail).sort().join() === [A(5).official, A(6).official, B(1).official].sort().join(), JSON.stringify((r.json?.rows || []).map((x: any) => x.agentEmail)));
 
       now = ist('2026-12-06', 10, 0);
       r = await call('POST', `/api/trainings/${pktId}/start`, { token: tok(asAgent(5)) });

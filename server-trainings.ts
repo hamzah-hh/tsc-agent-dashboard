@@ -27,6 +27,8 @@ import {
   PktSummaryDTO,
   PKT_REMINDER_HOURS,
   checkPktMeta,
+  inPktAudience,
+  PKT_MAX_SELECTED,
   markAnswer,
   parsePktCsv,
   pktAgentType,
@@ -113,10 +115,16 @@ export function registerTrainingRoutes(api: Express, ctx: RosterContext): void {
     return { ...base, members: everyone };
   }
 
-  const assigned = (pkt: any, a: AgentRecord) => {
-    const types: string[] = pkt.audience?.types || [];
-    const locs: string[] = (pkt.audience?.locations || []).map((l: string) => l.toLowerCase().trim());
-    return types.includes(a.agentType) && (!locs.length || locs.includes(String(a.location || '').toLowerCase().trim()));
+  const assigned = (pkt: any, a: AgentRecord) => inPktAudience(pkt.audience, { officialEmail: norm(a.officialEmail), agentType: a.agentType, location: a.location });
+
+  /** Selected agents must be agents the trainer can see (official emails, deduplicated). */
+  const cleanSelected = (w: Who, raw: unknown): string[] => {
+    const known = new Map(w.everyone.map((a) => [norm(a.officialEmail), a]));
+    const list = [...new Set((Array.isArray(raw) ? raw : []).map((e) => norm(e)).filter(Boolean))];
+    const unknown = list.filter((e) => !known.has(e));
+    if (unknown.length) throw new TrainingError(400, `Not found among the agents: ${unknown.slice(0, 10).join(', ')}.`);
+    if (list.length > PKT_MAX_SELECTED) throw new TrainingError(400, `At most ${PKT_MAX_SELECTED} selected agents.`);
+    return list;
   };
 
   const header = (p: any): PktHeader => ({
@@ -373,7 +381,13 @@ export function registerTrainingRoutes(api: Express, ctx: RosterContext): void {
           inProgress: ats.filter((a) => !a.submitted_at).length,
         };
       });
-      return res.json({ items, trainer: w.trainer, locations: [...new Set(w.everyone.map((a) => a.location).filter(Boolean))].sort() });
+      return res.json({
+        items,
+        trainer: w.trainer,
+        locations: [...new Set(w.everyone.map((a) => a.location).filter(Boolean))].sort(),
+        // for the trainer's "selected agents" picker
+        agents: w.trainer ? w.everyone.map((a) => ({ email: norm(a.officialEmail), name: a.name, agentType: a.agentType, location: a.location })).sort((x, y) => x.name.localeCompare(y.name)) : [],
+      });
     })
   );
 
@@ -392,6 +406,7 @@ export function registerTrainingRoutes(api: Express, ctx: RosterContext): void {
         audience: {
           types: [...new Set((Array.isArray(b.audience?.types) ? b.audience.types : []).map(pktAgentType).filter(Boolean))] as any[],
           locations: [...new Set((Array.isArray(b.audience?.locations) ? b.audience.locations : []).map((l: any) => String(l).trim()).filter(Boolean))] as string[],
+          agents: cleanSelected(w, b.audience?.agents),
         },
       };
       const metaErrors = checkPktMeta(meta, istDay(clock()));
@@ -413,9 +428,36 @@ export function registerTrainingRoutes(api: Express, ctx: RosterContext): void {
         }))
       );
       console.log(`[trainings] PKT ${pkt.id} "${meta.topic}" uploaded by ${w.email} (${qs.length} questions)`);
-      // Its audience is reminded at the next check, not up to 10 minutes later
+      // Its audience is reminded at the next check, not up to 10 minutes (or 6 hours, after another PKT's reminder) later
+      const audienceEmails = w.everyone.filter((a) => assigned(pkt, a)).map((a) => norm(a.officialEmail));
+      if (audienceEmails.length) await db.query(`DELETE FROM training_reminder WHERE agent_email = ANY($1::text[])`, [audienceEmails]);
       lastRun = 0;
       return res.json({ pkt: header(pkt), mcq: qs.filter((q) => q.kind === 'MCQ').length, paragraph: qs.filter((q) => q.kind === 'PARA').length });
+    })
+  );
+
+  /** Gives an existing PKT to more agents, as and when needed (for example a new joiner). Each is reminded. */
+  api.post(
+    '/api/trainings/pkts/:id/agents',
+    route(async (req, res) => {
+      const w = await who(req);
+      if (!w.trainer) throw new TrainingError(403, 'Only a trainer can give a PKT to agents.');
+      const db = await needDb();
+      const add = cleanSelected(w, req.body?.agents);
+      if (!add.length) throw new TrainingError(400, 'Select at least one agent.');
+      const p = (await db.query(`SELECT ${PKT_COLS} FROM training_pkt WHERE id = $1`, [Number(req.params.id)]))[0];
+      if (!p || p.status !== 'active') throw new TrainingError(404, 'PKT not found or withdrawn.');
+      if (p.due_date < istDay(clock())) throw new TrainingError(409, 'The due date of this PKT has passed. Upload it again with new dates.');
+      const before = new Set<string>((p.audience?.agents || []).map(norm));
+      const fresh = add.filter((e) => !before.has(e));
+      const audience = { ...p.audience, agents: [...before, ...fresh] };
+      if (audience.agents.length > PKT_MAX_SELECTED) throw new TrainingError(400, `At most ${PKT_MAX_SELECTED} selected agents on one PKT.`);
+      await db.query(`UPDATE training_pkt SET audience = $2::jsonb WHERE id = $1`, [p.id, JSON.stringify(audience)]);
+      // The newly added agents are reminded at the next check, not up to 6 hours later
+      if (fresh.length) await db.query(`DELETE FROM training_reminder WHERE agent_email = ANY($1::text[])`, [fresh]);
+      lastRun = 0;
+      console.log(`[trainings] PKT ${p.id}: ${fresh.length} agent(s) added by ${w.email}`);
+      return res.json({ added: fresh.length, already: add.length - fresh.length });
     })
   );
 
