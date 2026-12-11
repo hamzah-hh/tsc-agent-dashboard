@@ -1,7 +1,7 @@
 import { PushToggle } from './PushToggle';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Download, History, Users } from 'lucide-react';
-import { ATTENDANCE_FROM, ATTENDANCE_LABEL, AttendanceMark, isStaffCorrectionDay, ROSTER_RULES, RosterAttendanceDay, RosterDayInfo, durationText, RosterEntryDTO, RosterSwapDTO, RosterTeamResponse, RosterView, addDays, dayLabel, defaultWeekdayLimit, isDay, isWeekend, istDay, periodOf } from '../shared/roster';
+import { ATTENDANCE_FROM, ATTENDANCE_LABEL, AttendanceMark, isStaffCorrectionDay, KIND_LABEL, RosterKind, ROSTER_RULES, RosterAttendanceDay, RosterDayInfo, durationText, RosterEntryDTO, RosterSwapDTO, RosterTeamResponse, RosterView, addDays, dayLabel, defaultWeekdayLimit, isDay, isWeekend, istDay, periodOf } from '../shared/roster';
 import { MARK_CLASS, PeriodBar } from './RosterCalendar';
 import { SwapCodeResetCard } from './WoSwapCode';
 import { ShiftPlanner } from './ShiftPlanner';
@@ -150,7 +150,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
   const decideCancel = (e: RosterEntryDTO, decision: 'approve' | 'reject') =>
     run(() => rosterApi(getIdToken, 'POST', `/api/roster/entries/${e.id}/cancel-decision`, { decision, note: note.trim() || undefined }), decision === 'approve' ? 'Cancellation approved.' : 'Rejected: the day off stays.');
   const revoke = (e: RosterEntryDTO) => run(() => rosterApi(getIdToken, 'POST', `/api/roster/entries/${e.id}/revoke`, { note: note.trim() }), 'Revoked.');
-  const setDayOff = (email: string, day: string, kind: 'WO' | 'PL') =>
+  const setDayOff = (email: string, day: string, kind: RosterKind) =>
     run(() => rosterApi(getIdToken, 'POST', '/api/roster/entries', { agentEmail: email, day, kind, requestId: newRequestId(), reason: note.trim() || undefined, override: override || undefined }), 'Saved.');
   const saveMark = (email: string, day: string, mark: AttendanceMark | null) =>
     run(() => rosterApi(getIdToken, 'PUT', '/api/roster/attendance', { agentEmail: email, day, mark, reason: note.trim() }), mark ? `Marked ${mark}.` : 'Back to the mark from staffed time.');
@@ -199,6 +199,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
   const selInfo = cell ? dayMap.get(cell.day) : undefined;
   const selAgent = cell ? team.agents.find((a) => a.email === cell.email) : undefined;
   const selMark = cell ? markBy.get(`${cell.email}|${cell.day}`) : undefined;
+  const selHoliday = cell ? team.holidays?.find((h) => h.date === cell.day)?.name : undefined;
   // A past day (from 25 Nov) the viewer can only change as a correction, with a reason
   const correcting = Boolean(cell && isStaffCorrectionDay(cell.day, userRole, Date.now()));
   const limitInfo: RosterDayInfo | undefined = limitDay ? dayMap.get(limitDay) : undefined;
@@ -279,7 +280,8 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
         ) : (
           <ul className="divide-y divide-slate-100 dark:divide-line">
             {pendingList.map((e) => {
-              const load = approvals?.loads[e.id];
+              // An optional holiday does not use the team's daily places
+              const load = e.kind === 'OH' ? undefined : approvals?.loads[e.id];
               // A pending weekday request already holds its slot; a pending weekend request holds none until approved
               const after = load ? (isWeekend(e.day) ? load.used + 1 : load.used) : 0;
               const full = Boolean(load && load.limit !== null && after > load.limit);
@@ -288,7 +290,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="font-bold text-slate-950 dark:text-fg">{e.agentName}</span>
                     <span className="font-mono text-slate-700 dark:text-slate-300">{dayLabel(e.day)}</span>
-                    <span className={`px-2 py-0.5 rounded font-bold ${chipClass(e)}`}>{`${e.cancelRequested ? 'Cancel: ' : ''}${e.kind === 'PL' ? 'Planned leave' : 'Weekly off'}`}</span>
+                    <span className={`px-2 py-0.5 rounded font-bold ${chipClass(e)}`}>{`${e.cancelRequested ? 'Cancel: ' : ''}${KIND_LABEL[e.kind]}`}</span>
                     {e.cancelRequested && e.cancelNote && <span className="text-slate-500 dark:text-slate-400">"{e.cancelNote}"</span>}
                     {load && !e.cancelRequested && <span className={full ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-slate-500 dark:text-slate-400'}>{load.limit === null ? `${after} off that day if approved (no limit set)` : `${after} of ${load.limit} off that day if approved`}</span>}
                     {!e.cancelRequested && e.reason && <span className="text-slate-500 dark:text-slate-400">"{e.reason}"</span>}
@@ -335,7 +337,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
               <li key={w.entryId} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-bold text-slate-950 dark:text-fg">{w.agentName}</span>
                 <span className="font-mono text-slate-700 dark:text-slate-300">{dayLabel(w.day)}</span>
-                <span className="text-slate-600 dark:text-slate-300">{w.kind === 'PL' ? 'Planned leave' : 'Weekly off'}, staffed {durationText(w.staffed)}</span>
+                <span className="text-slate-600 dark:text-slate-300">{KIND_LABEL[w.kind]}, staffed {durationText(w.staffed)}</span>
               </li>
             ))}
           </ul>
@@ -491,10 +493,10 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
               if (!list.length) return null;
               return (
                 <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                  {list.map((a) => `${a.kind === 'PL' ? 'Planned leave' : 'Weekly offs'} ${a.label}: ${a.used} of ${a.limit} used`).join(' · ')}
+                  {list.map((a) => `${a.kind === 'OH' ? 'Optional holidays' : a.kind === 'PL' ? 'Planned leave' : 'Weekly offs'} ${a.label}: ${a.used} of ${a.limit} used`).join(' · ')}
                   {list.some((a) => a.used >= a.limit) && (
                     <span className="font-semibold text-amber-700 dark:text-amber-300">
-                      {' '}· {list.filter((a) => a.used >= a.limit).map((a) => (a.kind === 'PL' ? 'Planned leave' : 'Weekly offs')).join(' and ')} used up: the agent cannot book more, but you can add one.
+                      {' '}· {list.filter((a) => a.used >= a.limit && a.kind !== 'OH').map((a) => (a.kind === 'PL' ? 'Planned leave' : 'Weekly offs')).join(' and ') || 'Optional holidays'} used up{list.some((a) => a.used >= a.limit && a.kind !== 'OH') ? ': the agent cannot book more, but you can add one.' : ' (4 a year for everyone, no more can be added).'}
                     </span>
                   )}
                 </p>
@@ -535,6 +537,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                   <span className="text-[11px] text-slate-400">or</span>
                   <button disabled={busy || !note.trim()} onClick={() => setDayOff(cell.email, cell.day, 'WO')} className={outline}>Set weekly off</button>
                   <button disabled={busy || !note.trim()} onClick={() => setDayOff(cell.email, cell.day, 'PL')} className={outline}>Set planned leave</button>
+                  {selHoliday && <button disabled={busy || !note.trim()} onClick={() => setDayOff(cell.email, cell.day, 'OH')} className={outline}>Set optional holiday</button>}
                 </div>
                 {!note.trim() && <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">Type the reason first: the buttons work once there is one.</p>}
                 {message && (
@@ -552,6 +555,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                 <div className="flex gap-2">
                   <button disabled={busy} onClick={() => setDayOff(cell.email, cell.day, 'WO')} className={primary}>Set weekly off</button>
                   <button disabled={busy} onClick={() => setDayOff(cell.email, cell.day, 'PL')} className={outline}>Set planned leave</button>
+                  {selHoliday && <button disabled={busy} onClick={() => setDayOff(cell.email, cell.day, 'OH')} className={outline}>Set optional holiday ({selHoliday})</button>}
                 </div>
               </div>
             )}

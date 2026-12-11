@@ -24,6 +24,7 @@ What is already there when it starts:
 - Next week: Aman, Neha and Karan have Mon, Tue and Wed off (the Store team's limit is 1 a day, so Riya sees those days Full); Ravi and Sara have Thu and Fri; Pooja has asked for leave the week after.
 - Shift times for the Store and Pre Sales callers for the next two weeks.
 - Allowances: Karan has used all 13 weekly offs of 25 Nov – 24 Feb and Pooja all 4 planned leave days of 25 Nov – 24 Jan, so both see a booking refused; their TL Tara can still add days for them.
+- Optional holidays: five listed days (three in the next month, Makar Sankranti and Holi 2027) that agents can ask for; Ash (Super Admin) can change the list in Admin > Rostering.
 - Swap codes: everyone except Riya and Ravi has set up Google Authenticator. Riya and Ravi can try the setup themselves.
 
 ## The purple sandbox bar (bottom left)

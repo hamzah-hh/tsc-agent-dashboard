@@ -752,7 +752,7 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
     '/api/admin/config',
     route(async (req, res) => {
       const { user, appConfig } = await requireSuperAdmin(req);
-      const { testMode, managers, superAdmins, googleSpreadsheetUrl, loginTracker, roster } = req.body || {};
+      const { testMode, managers, superAdmins, googleSpreadsheetUrl, loginTracker, roster, optionalHolidays } = req.body || {};
       const updates: Partial<AppConfig> = {};
 
       if (typeof googleSpreadsheetUrl === 'string') updates.googleSpreadsheetUrl = googleSpreadsheetUrl.trim();
@@ -778,6 +778,24 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
           enabled: typeof roster.enabled === 'boolean' ? roster.enabled : current.enabled,
           pilotTeams: roster.pilotTeams !== undefined ? cleanEmailList(roster.pilotTeams, 'pilotTeams') : current.pilotTeams,
         };
+      }
+      // Optional holidays: the only days agents may ask for an OH (date + name, at most 60)
+      if (optionalHolidays !== undefined) {
+        if (!Array.isArray(optionalHolidays) || optionalHolidays.length > 60) throw new HttpError(400, 'Optional holidays: a list of at most 60 days.');
+        const seen = new Set<string>();
+        const list: Array<{ date: string; name: string }> = [];
+        for (const h of optionalHolidays) {
+          const date = String(h?.date ?? '').trim();
+          const name = String(h?.name ?? '').replace(/[\u0000-\u001f]/g, ' ').trim();
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date + 'T00:00:00Z')) || new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date) {
+            throw new HttpError(400, `Optional holidays: "${date || '(empty)'}" is not a date.`);
+          }
+          if (!name || name.length > 60) throw new HttpError(400, `Optional holidays: give ${date} a name of up to 60 characters.`);
+          if (seen.has(date)) throw new HttpError(400, `Optional holidays: ${date} is listed twice.`);
+          seen.add(date);
+          list.push({ date, name });
+        }
+        updates.optionalHolidays = list.sort((a, b) => a.date.localeCompare(b.date));
       }
       if (managers !== undefined) updates.managers = cleanEmailList(managers, 'managers');
       if (superAdmins !== undefined) {

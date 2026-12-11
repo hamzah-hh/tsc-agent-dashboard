@@ -157,6 +157,16 @@ async function main() {
   const cycleStart = ATTENDANCE_FROM; // 25 Nov
   const cycleEnd = addDays(today, 40);
   await adminDb.collection('cycles').doc(cycleId).set({ ...seedCycle, id: cycleId, name: 'Sandbox pay cycle', startDate: cycleStart, endDate: cycleEnd, status: 'active', sheetUrl: '' });
+  // Optional holidays listed by the Super Admin (agents may ask for 4 a year, on these days only)
+  await adminDb.collection('config').doc('app').set({
+    optionalHolidays: [
+      { date: addDays(today, 6), name: 'Sandbox Festival' },
+      { date: addDays(today, 14), name: 'Christmas Eve (sandbox)' },
+      { date: addDays(today, 22), name: 'Year End (sandbox)' },
+      { date: '2027-01-14', name: 'Makar Sankranti' },
+      { date: '2027-03-04', name: 'Holi' },
+    ].sort((a, b) => a.date.localeCompare(b.date)),
+  }, { merge: true });
   // The login time limit would sign testers out after 30 minutes: off in the sandbox
   await adminDb.collection('config').doc('app').set({ activeCycleId: cycleId, roster: { enabled: true, pilotTeams: [] }, testMode: false, loginTracker: { enabled: false, amWindowMinutes: 30, pmWindowMinutes: 30, timezone: 'Asia/Kolkata' } }, { merge: true });
 

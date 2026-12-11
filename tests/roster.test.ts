@@ -1003,6 +1003,46 @@ export async function runRosterTests() {
     }
 
     // ------------------------------------------------------------------
+    section('rostering: optional holidays (OH, 4 a calendar year, on listed days)');
+    {
+      now = ist('2026-12-03', 10, 0);
+      r = await call('POST', '/api/admin/config', { token: tok(L.admin), body: { optionalHolidays: [{ date: '2026-02-30', name: 'Bad' }] } });
+      check('OH list: a date that does not exist is refused', r.status === 400 && /not a date/.test(r.json.error), r.text);
+      r = await call('POST', '/api/admin/config', { token: tok(L.admin), body: { optionalHolidays: [{ date: '2026-12-25', name: 'A' }, { date: '2026-12-25', name: 'B' }] } });
+      check('OH list: a day listed twice is refused', r.status === 400 && /twice/.test(r.json.error), r.text);
+      r = await call('POST', '/api/admin/config', { token: tok(L.manager), body: { optionalHolidays: [] } });
+      check('OH list: only the Super Admin sets it', r.status === 403, `${r.status}`);
+      const list = ['2026-12-25', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24'].map((date, i) => ({ date, name: `Holiday ${i + 1}` }));
+      r = await call('POST', '/api/admin/config', { token: tok(L.admin), body: { optionalHolidays: list } });
+      check('OH list: the Super Admin saves it, sorted by date', r.status === 200 && r.json.config.optionalHolidays.map((h: any) => h.date).join() === '2026-12-21,2026-12-22,2026-12-23,2026-12-24,2026-12-25', r.text.slice(0, 300));
+
+      const who = B(2);
+      r = await call('GET', '/api/roster/me', { token: tok(who.login) });
+      const ohAllow = (r.json?.allowances || []).find((x: any) => x.kind === 'OH');
+      check('OH: the agent sees the listed holidays and 0 of 4 used for 2026', r.json.holidays?.length === 5 && ohAllow?.label === '2026' && ohAllow?.used === 0 && ohAllow?.limit === 4, JSON.stringify([r.json.holidays, ohAllow]));
+      r = await book(who.login, '2026-12-28', 'OH' as any);
+      check('OH: only on a listed holiday', r.status === 409 && r.json.code === 'NOT_HOLIDAY', msg(r));
+      await call('PUT', '/api/roster/limits', { token: tok(L.tlB), body: { team: TEAM_B, day: '2026-12-22', maxInactive: 0 } });
+      const usedBefore = (await call('GET', '/api/roster/me', { token: tok(who.login) })).json.days.find((d: any) => d.day === '2026-12-22')?.used;
+      r = await book(who.login, '2026-12-22', 'OH' as any);
+      check('OH: asked for on a listed day, it waits for the TL, even when the team is at its daily limit', r.status === 200 && r.json.entry.status === 'pending' && r.json.entry.kind === 'OH', msg(r));
+      const usedAfter = (await call('GET', '/api/roster/me', { token: tok(who.login) })).json.days.find((d: any) => d.day === '2026-12-22')?.used;
+      check('OH: it does not use one of the team\u2019s daily places', usedBefore === usedAfter, `${usedBefore} -> ${usedAfter}`);
+      r = await call('POST', `/api/roster/entries/${r.json.entry.id}/decision`, { token: tok(L.tlB), body: { decision: 'approve' } });
+      check('OH: the TL approves it with the day at its limit, and it is not marked over the limit', r.status === 200 && r.json.entry.status === 'approved' && r.json.entry.overLimit === false, msg(r));
+      for (const d of ['2026-12-21', '2026-12-23', '2026-12-24']) await book(who.login, d, 'OH' as any);
+      r = await book(who.login, '2026-12-25', 'OH' as any);
+      check('OH: the 5th in a calendar year is refused', r.status === 409 && r.json.code === 'ALLOWANCE' && /all 4 optional holidays for 2026/.test(r.json.error), msg(r));
+      r = await call('POST', '/api/roster/entries', { token: tok(L.tlB), body: { agentEmail: who.official, day: '2026-12-25', kind: 'OH', requestId: rid() } });
+      check('OH: the TL cannot add a 5th either (hard cap)', r.status === 409 && r.json.code === 'ALLOWANCE', msg(r));
+      r = await call('GET', '/api/roster/export?from=2026-12-21&to=2026-12-25', { token: tok(L.tlB) });
+      check('OH: the list export names it', /Optional holiday/.test(r.text), r.text.slice(0, 300));
+      r = await call('GET', '/api/notifications', { token: tok(L.tlB) });
+      check('OH: the TL is asked to approve, naming it', (r.json?.items || []).some((x: any) => /Optional holiday on/.test(x.body || '')), JSON.stringify((r.json?.items || []).slice(0, 3).map((x: any) => x.body)));
+      await call('DELETE', `/api/roster/limits?team=${encodeURIComponent(TEAM_B)}&day=2026-12-22`, { token: tok(L.tlB) });
+    }
+
+    // ------------------------------------------------------------------
     section('rostering: a new incentive cycle starts (carry-over of the previous cycle for 14 days)');
     const activeId = (await ensureSeedData()).appConfig.activeCycleId;
     await adminDb.collection('cycles').doc('old-cycle').set({ name: 'Old', startDate: '2026-10-01', endDate: '2026-11-30' });

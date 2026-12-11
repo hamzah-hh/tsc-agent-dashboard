@@ -12,7 +12,19 @@
  *  - Cut-off: agents until D-1 18:00, TLs until D 00:00, managers and the Super Admin any time (not for past days).
  */
 
-export type RosterKind = 'WO' | 'PL';
+export type RosterKind = 'WO' | 'PL' | 'OH';
+
+/** Names of the kinds of day off. OH = optional holiday, on days the Super Admin lists (owner, 11 Dec). */
+export const KIND_LABEL: Record<RosterKind, string> = { WO: 'Weekly off', PL: 'Planned leave', OH: 'Optional holiday' };
+/** "a weekly off", "planned leave", "an optional holiday" */
+export const kindWithArticle = (k: RosterKind) => (k === 'PL' ? 'planned leave' : k === 'OH' ? 'an optional holiday' : 'a weekly off');
+/** "weekly offs", "planned leave days", "optional holidays" */
+export const kindPlural = (k: RosterKind) => (k === 'PL' ? 'planned leave days' : k === 'OH' ? 'optional holidays' : 'weekly offs');
+export const isRosterKind = (v: unknown): v is RosterKind => v === 'WO' || v === 'PL' || v === 'OH';
+/** Optional holidays: at most this many per calendar year, for everyone (a hard cap, the TL cannot add more). */
+export const OH_PER_YEAR = 4;
+/** How far ahead an optional holiday may be asked for. */
+export const OH_DAYS_AHEAD = 365;
 export type RosterStatus = 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'revoked';
 export type RosterRole = 'agent' | 'tl' | 'manager' | 'superAdmin';
 export type RosterSource = 'self' | 'tl' | 'manager' | 'swap';
@@ -121,6 +133,7 @@ export const ALLOWANCE_FROM = '2026-11-25';
 export const ALLOWANCE: Record<RosterKind, { limit: number; cycles: number }> = {
   WO: { limit: 13, cycles: 3 },
   PL: { limit: 4, cycles: 2 },
+  OH: { limit: OH_PER_YEAR, cycles: 0 }, // per calendar year, see allowanceBlock
 };
 
 export interface AllowanceBlock {
@@ -141,7 +154,13 @@ const monthIndex = (day: string) => Number(day.slice(0, 4)) * 12 + Number(day.sl
 
 /** The allowance block a day falls in (null before 25 Nov 2026, when there was no allowance). */
 export function allowanceBlock(kind: RosterKind, day: string): AllowanceBlock | null {
-  if (!isDay(day) || day < ALLOWANCE_FROM) return null;
+  if (!isDay(day)) return null;
+  // Optional holidays: per calendar year
+  if (kind === 'OH') {
+    const y = day.slice(0, 4);
+    return { kind, from: `${y}-01-01`, to: `${y}-12-31`, limit: OH_PER_YEAR, label: y };
+  }
+  if (day < ALLOWANCE_FROM) return null;
   const { cycles, limit } = ALLOWANCE[kind];
   const sinceStart = monthIndex(periodOf('cycle', day).from) - monthIndex(ALLOWANCE_FROM);
   const first = Math.floor(sinceStart / cycles) * cycles;
@@ -154,7 +173,7 @@ export function allowanceBlock(kind: RosterKind, day: string): AllowanceBlock | 
 /** Every block of a kind that overlaps the dates from..to, in order. */
 export function allowanceBlocks(kind: RosterKind, from: string, to: string): AllowanceBlock[] {
   const out: AllowanceBlock[] = [];
-  let d = from < ALLOWANCE_FROM ? ALLOWANCE_FROM : from;
+  let d = kind !== 'OH' && from < ALLOWANCE_FROM ? ALLOWANCE_FROM : from;
   while (d <= to) {
     const b = allowanceBlock(kind, d);
     if (!b) break;
@@ -173,7 +192,7 @@ export function historyStart(today: string): string {
 
 /** The last day that may be booked: PL 60 days from today, WO 30 days from today. */
 export function lastBookableDay(kind: RosterKind, today: string): string {
-  return addDays(today, kind === 'PL' ? ROSTER_RULES.plDaysAhead : ROSTER_RULES.woDaysAhead);
+  return addDays(today, kind === 'OH' ? OH_DAYS_AHEAD : kind === 'PL' ? ROSTER_RULES.plDaysAhead : ROSTER_RULES.woDaysAhead);
 }
 
 /** The moment after which a role may no longer change the given day (Infinity: never, for managers and the owner). */
@@ -201,6 +220,7 @@ export function dayProblem(kind: RosterKind, day: string, role: RosterRole, nowM
   const today = istDay(nowMs);
   if (day < today) return 'That day has already passed.';
   const last = lastBookableDay(kind, today);
+  if (day > last && kind === 'OH') return `Optional holidays can only be requested up to ${dayLabel(last)}.`;
   if (day > last) return kind === 'PL' ? `Planned leave can only be requested up to ${dayLabel(last)}.` : `Weekly offs can only be set up to ${dayLabel(last)}.`;
   if (!canChangeDay(day, role, nowMs)) {
     return role === 'tl' ? `Changes for ${dayLabel(day)} have closed (${dayLabel(day)} has started).` : `Changes for ${dayLabel(day)} closed at ${ROSTER_RULES.agentCutoffHour}:00 on the day before. Ask your TL.`;
@@ -245,6 +265,7 @@ export interface BookingOutcome {
  */
 export function bookingOutcome(kind: RosterKind, day: string, weekWoCount: number): BookingOutcome {
   const weekend = isWeekend(day);
+  if (kind === 'OH') return { status: 'pending', needsApproval: true, enforceLimit: false, why: 'An optional holiday always needs your TL\'s approval.' };
   if (kind === 'PL') return { status: 'pending', needsApproval: true, enforceLimit: !weekend, why: 'Planned leave always needs your TL\'s approval.' };
   if (weekend) return { status: 'pending', needsApproval: true, enforceLimit: false, why: 'A Saturday or Sunday off needs your TL\'s approval.' };
   if (weekWoCount >= 1) return { status: 'pending', needsApproval: true, enforceLimit: true, why: 'A change, or a second weekly off in the same week, needs your TL\'s approval.' };
@@ -437,6 +458,8 @@ export interface RosterMeResponse {
   attendance?: RosterAttendanceDay[];
   /** weekly off and planned leave allowances for the blocks the booking window reaches */
   allowances?: AllowanceDTO[];
+  /** the optional holidays listed by the Super Admin from the start of this year */
+  holidays?: Array<{ date: string; name: string }>;
 }
 
 export interface RosterTeamAgent {
@@ -467,6 +490,8 @@ export interface RosterTeamResponse {
   workedOff?: RosterWorkedOff[];
   /** per agent email: allowances for the blocks the period shown and the booking window reach */
   allowances?: Record<string, AllowanceDTO[]>;
+  /** the optional holidays listed by the Super Admin from the start of this year */
+  holidays?: Array<{ date: string; name: string }>;
 }
 
 export interface RosterNotificationDTO {

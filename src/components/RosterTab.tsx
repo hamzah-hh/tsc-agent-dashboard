@@ -15,6 +15,8 @@ import {
   dayLabel,
   dayProblem,
   periodOf,
+  RosterKind,
+  kindPlural,
   shiftLabel,
   weekEnd,
   weekStart,
@@ -35,6 +37,7 @@ export const CHIP: Record<string, string> = {
   approved: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-400',
   pending: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
   plApproved: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300',
+  ohApproved: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-500/15 dark:text-cyan-300',
   closed: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
 };
 
@@ -42,7 +45,7 @@ export const statusText = (e: Pick<RosterEntryDTO, 'status' | 'kind' | 'cancelRe
   e.cancelRequested ? `${e.kind} · cancel waiting for TL` : e.status === 'pending' ? `${e.kind} · waiting for TL` : e.status === 'approved' ? e.kind : `${e.kind} · ${e.status}`;
 
 export const chipClass = (e: Pick<RosterEntryDTO, 'status' | 'kind' | 'cancelRequested'>) =>
-  e.status === 'pending' || e.cancelRequested ? CHIP.pending : e.status === 'approved' ? (e.kind === 'PL' ? CHIP.plApproved : CHIP.approved) : CHIP.closed;
+  e.status === 'pending' || e.cancelRequested ? CHIP.pending : e.status === 'approved' ? (e.kind === 'PL' ? CHIP.plApproved : e.kind === 'OH' ? CHIP.ohApproved : CHIP.approved) : CHIP.closed;
 
 /** The agent's roster: a whole pay cycle or month at a time for weekly offs and planned leave, requests and inbox. */
 export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged }: RosterTabProps) {
@@ -110,7 +113,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
     }
   };
 
-  const book = (day: string, kind: 'WO' | 'PL') =>
+  const book = (day: string, kind: RosterKind) =>
     act(() => rosterApi(getIdToken, 'POST', '/api/roster/entries', { day, kind, requestId: newRequestId(), reason: note.trim() || undefined }), 'Saved.');
   const cancel = (e: RosterEntryDTO) => act(() => rosterApi(getIdToken, 'POST', `/api/roster/entries/${e.id}/cancel`, {}), 'Cancelled.');
   const keepDay = (e: RosterEntryDTO) => act(() => rosterApi(getIdToken, 'POST', `/api/roster/entries/${e.id}/cancel-withdraw`, {}), 'Kept: your day off stays.');
@@ -171,6 +174,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
   const totals = [
     { label: 'Weekly off', n: inPeriod.filter((e) => e.kind === 'WO' && e.status === 'approved').length, cls: CHIP.approved },
     { label: 'Planned leave', n: inPeriod.filter((e) => e.kind === 'PL' && e.status === 'approved').length, cls: CHIP.plApproved },
+    ...(inPeriod.some((e) => e.kind === 'OH') ? [{ label: 'Optional holiday', n: inPeriod.filter((e) => e.kind === 'OH' && e.status === 'approved').length, cls: CHIP.ohApproved }] : []),
     { label: 'Waiting for TL (?)', n: inPeriod.filter((e) => e.status === 'pending').length, cls: CHIP.pending },
   ];
   const weekWo = (day: string) => {
@@ -183,14 +187,18 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
   const shiftOn = (day: string) => data.shifts?.find((x) => x.day === day)?.start;
   const selShift = selected && !selEntry ? shiftOn(selected) : undefined;
   const upcoming = data.shifts ? Array.from({ length: 14 }, (_, i) => addDays(data.today, i)) : [];
-  const dayBlocked = (kind: 'WO' | 'PL') => (selected ? dayProblem(kind, selected, 'agent', nowMs) : null);
+  const dayBlocked = (kind: RosterKind) => (selected ? dayProblem(kind, selected, 'agent', nowMs) : null);
   const fullOnWeekday = Boolean(sel && !sel.weekend && sel.left === 0);
   // Allowances: 13 WOs per 3 pay cycles, 4 PL days per 2, from 25 Nov (the TL can add beyond them)
-  const allowanceOn = (kind: 'WO' | 'PL', day: string) => data.allowances?.find((a) => a.kind === kind && day >= a.from && day <= a.to);
-  const usedUp = (kind: 'WO' | 'PL') => {
+  const allowanceOn = (kind: RosterKind, day: string) => data.allowances?.find((a) => a.kind === kind && day >= a.from && day <= a.to);
+  const usedUp = (kind: RosterKind) => {
     const a = selected ? allowanceOn(kind, selected) : undefined;
-    return a && a.used >= a.limit ? `You have used all ${a.limit} ${kind === 'PL' ? 'planned leave days' : 'weekly offs'} for ${a.label}. Ask your TL if you need another.` : null;
+    if (!a || a.used < a.limit) return null;
+    return kind === 'OH' ? `You have used all ${a.limit} optional holidays for ${a.label}.` : `You have used all ${a.limit} ${kindPlural(kind)} for ${a.label}. Ask your TL if you need another.`;
   };
+  // Optional holidays the Super Admin listed (an OH can only be asked for on these days)
+  const holidayOn = (day: string) => data.holidays?.find((h) => h.date === day)?.name;
+  const selHoliday = selected ? holidayOn(selected) : undefined;
 
   return (
     <div className="space-y-6">
@@ -208,7 +216,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
                 const left = Math.max(0, a.limit - a.used);
                 return (
                   <li key={`${a.kind}${a.from}`} className={`px-2.5 py-1 rounded-full font-semibold ${left === 0 ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' : 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200'}`}>
-                    {a.kind === 'PL' ? 'Planned leave' : 'Weekly offs'} {a.label}: {left} of {a.limit} left
+                    {a.kind === 'OH' ? 'Optional holidays' : a.kind === 'PL' ? 'Planned leave' : 'Weekly offs'} {a.label}: {left} of {a.limit} left
                   </li>
                 );
               })}
@@ -250,7 +258,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
           ))}
           <li className="px-2.5 py-1 rounded-full font-bold bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">Full = team limit reached</li>
         </ul>
-        <MonthGrid period={shown} today={data.today} days={dayInfo} entryOn={entryOn} selected={selected} onSelect={setSelected} markOn={markOn} />
+        <MonthGrid period={shown} today={data.today} days={dayInfo} entryOn={entryOn} selected={selected} onSelect={setSelected} markOn={markOn} holidayOn={holidayOn} />
         {data.attendance && (
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
             Past days, from staffed time: <strong>P</strong> present (8h 30m or more), <strong>HD</strong> half day (4h 30m to 8h 29m), <strong>A</strong> absent (under 4h 30m), <strong>UPL</strong> unplanned leave (no login on a working day).
@@ -275,7 +283,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
                 <li key={d} className={`rounded-lg border px-1.5 py-1.5 text-xs ${d === data.today ? 'border-accent' : 'border-slate-200 dark:border-line'}`}>
                   <span className="block text-[10px] text-slate-500 dark:text-slate-400 whitespace-nowrap">{dayLabel(d)}</span>
                   <span className={`block font-bold whitespace-nowrap ${off ? 'text-slate-600 dark:text-slate-300' : t ? 'text-slate-950 dark:text-fg' : 'text-slate-400 dark:text-slate-500'}`}>
-                    {off ? (off.kind === 'PL' ? 'Leave' : 'Weekly off') + (off.status === 'pending' ? '?' : '') : t ? shiftLabel(t) : 'Not set'}
+                    {off ? (off.kind === 'PL' ? 'Leave' : off.kind === 'OH' ? 'Holiday' : 'Weekly off') + (off.status === 'pending' ? '?' : '') : t ? shiftLabel(t) : 'Not set'}
                   </span>
                 </li>
               );
@@ -353,6 +361,16 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
                   <span className="block text-sm font-bold text-slate-900 dark:text-fg">Request planned leave</span>
                   <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{dayBlocked('PL') || usedUp('PL') || (fullOnWeekday ? 'Team limit reached for this day.' : bookingOutcome('PL', selected, 0).why)}</span>
                 </button>
+                {selHoliday && (
+                  <button
+                    disabled={busy || Boolean(dayBlocked('OH')) || Boolean(usedUp('OH'))}
+                    onClick={() => book(selected, 'OH')}
+                    className="text-left rounded-xl border border-cyan-300 dark:border-cyan-500/40 p-3 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 disabled:opacity-50 disabled:cursor-not-allowed sm:col-span-2"
+                  >
+                    <span className="block text-sm font-bold text-slate-900 dark:text-fg">Request optional holiday: {selHoliday}</span>
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{dayBlocked('OH') || usedUp('OH') || bookingOutcome('OH', selected, 0).why}</span>
+                  </button>
+                )}
               </div>
               <div>
                 <label htmlFor="roster-note" className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">

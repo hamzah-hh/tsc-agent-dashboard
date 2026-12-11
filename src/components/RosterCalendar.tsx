@@ -59,6 +59,8 @@ const tint = (e: Pick<RosterEntryDTO, 'status' | 'kind' | 'cancelRequested'>) =>
     ? 'bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200'
     : e.kind === 'PL'
     ? 'bg-indigo-100 text-indigo-900 dark:bg-indigo-500/20 dark:text-indigo-200'
+    : e.kind === 'OH'
+    ? 'bg-cyan-100 text-cyan-900 dark:bg-cyan-500/20 dark:text-cyan-200'
     : 'bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200';
 
 /** Colours of the attendance marks (shared with the TL grid). */
@@ -79,10 +81,12 @@ interface MonthGridProps {
   onSelect: (day: string) => void;
   /** past days: the attendance mark from staffed time */
   markOn?: (day: string) => RosterAttendanceDay | undefined;
+  /** the optional holiday listed on a day, if any */
+  holidayOn?: (day: string) => string | undefined;
 }
 
 /** The whole period on one screen: full weeks (Monday first), with the days outside the period greyed out. */
-export function MonthGrid({ period, today, days, entryOn, selected, onSelect, markOn }: MonthGridProps) {
+export function MonthGrid({ period, today, days, entryOn, selected, onSelect, markOn, holidayOn }: MonthGridProps) {
   const cells: string[] = [];
   for (let d = weekStart(period.from); d <= weekEnd(period.to); d = addDays(d, 1)) cells.push(d);
 
@@ -111,6 +115,7 @@ export function MonthGrid({ period, today, days, entryOn, selected, onSelect, ma
           const past = day < today;
           const full = !past && info && !info.weekend && info.left === 0;
           const mark = past && !entry ? markOn?.(day) : undefined;
+          const holiday = !past && !entry ? holidayOn?.(day) : undefined;
           return (
             <button
               key={day}
@@ -140,6 +145,10 @@ export function MonthGrid({ period, today, days, entryOn, selected, onSelect, ma
               ) : mark ? (
                 <span title={`${ATTENDANCE_LABEL[mark.mark]}${mark.staffed ? `, staffed ${durationText(mark.staffed)}` : ''}`} className={`self-start px-1 rounded text-[10px] font-extrabold leading-tight ${MARK_CLASS[mark.mark]}`}>
                   {mark.mark}
+                </span>
+              ) : holiday ? (
+                <span title={`Optional holiday: ${holiday}`} className="text-[10px] font-bold leading-tight truncate text-cyan-700 dark:text-cyan-300">
+                  OH<span className="hidden sm:inline font-normal"> {holiday}</span>
                 </span>
               ) : info && !past ? (
                 <span className={`text-[10px] leading-tight truncate ${info.weekend ? 'text-slate-400 dark:text-slate-500' : full ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-slate-500 dark:text-slate-400'}`}>

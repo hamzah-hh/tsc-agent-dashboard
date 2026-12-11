@@ -4100,6 +4100,12 @@ function toCsv(rows) {
 }
 
 // src/shared/roster.ts
+var KIND_LABEL = { WO: "Weekly off", PL: "Planned leave", OH: "Optional holiday" };
+var kindWithArticle = (k) => k === "PL" ? "planned leave" : k === "OH" ? "an optional holiday" : "a weekly off";
+var kindPlural = (k) => k === "PL" ? "planned leave days" : k === "OH" ? "optional holidays" : "weekly offs";
+var isRosterKind = (v) => v === "WO" || v === "PL" || v === "OH";
+var OH_PER_YEAR = 4;
+var OH_DAYS_AHEAD = 365;
 var ROSTER_RULES = {
   /** Agents may change a day until this hour (IST) of the day before. */
   agentCutoffHour: 18,
@@ -4161,11 +4167,18 @@ function periodOf(view, day, offset = 0) {
 var ALLOWANCE_FROM = "2026-11-25";
 var ALLOWANCE = {
   WO: { limit: 13, cycles: 3 },
-  PL: { limit: 4, cycles: 2 }
+  PL: { limit: 4, cycles: 2 },
+  OH: { limit: OH_PER_YEAR, cycles: 0 }
+  // per calendar year, see allowanceBlock
 };
 var monthIndex = (day) => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1;
 function allowanceBlock(kind, day) {
-  if (!isDay(day) || day < ALLOWANCE_FROM) return null;
+  if (!isDay(day)) return null;
+  if (kind === "OH") {
+    const y = day.slice(0, 4);
+    return { kind, from: `${y}-01-01`, to: `${y}-12-31`, limit: OH_PER_YEAR, label: y };
+  }
+  if (day < ALLOWANCE_FROM) return null;
   const { cycles, limit } = ALLOWANCE[kind];
   const sinceStart = monthIndex(periodOf("cycle", day).from) - monthIndex(ALLOWANCE_FROM);
   const first = Math.floor(sinceStart / cycles) * cycles;
@@ -4176,7 +4189,7 @@ function allowanceBlock(kind, day) {
 }
 function allowanceBlocks(kind, from, to) {
   const out = [];
-  let d = from < ALLOWANCE_FROM ? ALLOWANCE_FROM : from;
+  let d = kind !== "OH" && from < ALLOWANCE_FROM ? ALLOWANCE_FROM : from;
   while (d <= to) {
     const b = allowanceBlock(kind, d);
     if (!b) break;
@@ -4191,7 +4204,7 @@ function historyStart(today) {
   return month < cycle ? month : cycle;
 }
 function lastBookableDay(kind, today) {
-  return addDays(today, kind === "PL" ? ROSTER_RULES.plDaysAhead : ROSTER_RULES.woDaysAhead);
+  return addDays(today, kind === "OH" ? OH_DAYS_AHEAD : kind === "PL" ? ROSTER_RULES.plDaysAhead : ROSTER_RULES.woDaysAhead);
 }
 function cutoffMs(day, role) {
   if (role === "manager" || role === "superAdmin") return Infinity;
@@ -4211,6 +4224,7 @@ function dayProblem(kind, day, role, nowMs) {
   const today = istDay(nowMs);
   if (day < today) return "That day has already passed.";
   const last = lastBookableDay(kind, today);
+  if (day > last && kind === "OH") return `Optional holidays can only be requested up to ${dayLabel(last)}.`;
   if (day > last) return kind === "PL" ? `Planned leave can only be requested up to ${dayLabel(last)}.` : `Weekly offs can only be set up to ${dayLabel(last)}.`;
   if (!canChangeDay(day, role, nowMs)) {
     return role === "tl" ? `Changes for ${dayLabel(day)} have closed (${dayLabel(day)} has started).` : `Changes for ${dayLabel(day)} closed at ${ROSTER_RULES.agentCutoffHour}:00 on the day before. Ask your TL.`;
@@ -4228,6 +4242,7 @@ function effectiveLimit(day, dateLimit, allDaysLimit, teamSize) {
 }
 function bookingOutcome(kind, day, weekWoCount) {
   const weekend = isWeekend(day);
+  if (kind === "OH") return { status: "pending", needsApproval: true, enforceLimit: false, why: "An optional holiday always needs your TL's approval." };
   if (kind === "PL") return { status: "pending", needsApproval: true, enforceLimit: !weekend, why: "Planned leave always needs your TL's approval." };
   if (weekend) return { status: "pending", needsApproval: true, enforceLimit: false, why: "A Saturday or Sunday off needs your TL's approval." };
   if (weekWoCount >= 1) return { status: "pending", needsApproval: true, enforceLimit: true, why: "A change, or a second weekly off in the same week, needs your TL's approval." };
@@ -4662,7 +4677,7 @@ function registerRosterRoutes(api, ctx) {
       db.query(`SELECT day::text AS day, max_inactive FROM roster_limit WHERE team_key = $1 AND (day IS NULL OR day BETWEEN $2::date AND $3::date)`, [teamKey, from, to]),
       db.query(
         `SELECT day::text AS day,
-                count(*) FILTER (WHERE status = 'approved' OR (status = 'pending' AND extract(isodow FROM day) <= 5))::int AS n,
+                count(*) FILTER (WHERE kind <> 'OH' AND (status = 'approved' OR (status = 'pending' AND extract(isodow FROM day) <= 5)))::int AS n,
                 count(*) FILTER (WHERE status = 'pending')::int AS pending
          FROM roster_entry
          WHERE team_key = $1 AND is_test = $2::boolean AND status IN ('pending','approved') AND day BETWEEN $3::date AND $4::date GROUP BY day`,
@@ -4743,7 +4758,7 @@ function registerRosterRoutes(api, ctx) {
     return { marks, workedOff: workedOff.sort((a, b) => a.day.localeCompare(b.day) || a.agentName.localeCompare(b.agentName)) };
   }
   async function allowancesFor(db, emails, from, to) {
-    const blocks = [...allowanceBlocks("WO", from, to), ...allowanceBlocks("PL", from, to)];
+    const blocks = [...allowanceBlocks("WO", from, to), ...allowanceBlocks("PL", from, to), ...allowanceBlocks("OH", from, to)];
     const out = /* @__PURE__ */ new Map();
     if (!blocks.length || !emails.length) return out;
     const lo = blocks.reduce((m, b) => b.from < m ? b.from : m, blocks[0].from);
@@ -4757,6 +4772,7 @@ function registerRosterRoutes(api, ctx) {
     }
     return out;
   }
+  const holidaysFrom = (appConfig, day) => (appConfig.optionalHolidays || []).filter((h) => h.date >= `${day.slice(0, 4)}-01-01`).sort((a, b) => a.date.localeCompare(b.date));
   async function attendanceFixReady(db) {
     const rows = await db.query(`SELECT to_regclass('roster_attendance_override') IS NOT NULL AS ok`);
     return Boolean(rows[0]?.ok);
@@ -4845,7 +4861,8 @@ function registerRosterRoutes(api, ctx) {
         unread,
         shifts,
         attendance: attendance.length ? attendance : void 0,
-        allowances
+        allowances,
+        holidays: holidaysFrom(actor.appConfig, today)
       };
       return res.json(body);
     })
@@ -4859,7 +4876,7 @@ function registerRosterRoutes(api, ctx) {
       const body = req.body || {};
       const kind = body.kind;
       const day = String(body.day ?? "");
-      if (kind !== "WO" && kind !== "PL") throw new RosterError(400, "BAD_REQUEST", "kind must be WO or PL.");
+      if (!isRosterKind(kind)) throw new RosterError(400, "BAD_REQUEST", "kind must be WO, PL or OH.");
       if (!isDay(day)) throw new RosterError(400, "BAD_REQUEST", "Pick a valid date.");
       const requestId = String(body.requestId ?? "");
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(requestId)) throw new RosterError(400, "BAD_REQUEST", "requestId is required (8 to 64 letters, digits, - or _).");
@@ -4876,6 +4893,9 @@ function registerRosterRoutes(api, ctx) {
       if (correction && !reason) throw new RosterError(400, "NOTE_REQUIRED", "Say why you are correcting a past day.");
       const problem = correction ? null : dayProblem(kind, day, actor.role, nowMs);
       if (problem) throw new RosterError(409, "WINDOW", problem);
+      if (kind === "OH" && !(actor.appConfig.optionalHolidays || []).some((h) => h.date === day)) {
+        throw new RosterError(409, "NOT_HOLIDAY", `${dayLabel(day)} is not one of the optional holidays. Pick a listed holiday.`);
+      }
       const email = norm2(target.officialEmail);
       const key = teamKeyOf(target);
       const test = isTestAgent(target);
@@ -4883,11 +4903,11 @@ function registerRosterRoutes(api, ctx) {
       const override2 = isStaff(actor) && body.override === true;
       if (override2 && !reason) throw new RosterError(400, "NOTE_REQUIRED", "Give a reason for going over the limit.");
       const forceApproved = isStaff(actor);
-      const enforce = correction ? false : forceApproved ? !override2 : !weekend;
+      const enforce = kind === "OH" || correction ? false : forceApproved ? !override2 : !weekend;
       const defaultCap = weekend ? null : defaultWeekdayLimit(teamSizeOf(actor, key, test));
       const source = actor.role === "agent" ? "self" : actor.role === "tl" ? "tl" : "manager";
       const block = allowanceBlock(kind, day);
-      const allowLimit = actor.role === "agent" && block ? block.limit : null;
+      const allowLimit = block && (actor.role === "agent" || kind === "OH") ? block.limit : null;
       const stmts = [
         { text: `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, params: [`roster:agentweek:${email}:${weekStart(day)}`] },
         { text: `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, params: [`roster:teamday:${key}:${day}`] },
@@ -4900,7 +4920,7 @@ function registerRosterRoutes(api, ctx) {
                      $14::int) AS n),
                  used AS (
                    SELECT count(*)::int AS n FROM roster_entry
-                   WHERE team_key = $6::text AND day = $2::date AND is_test = $11::boolean
+                   WHERE team_key = $6::text AND day = $2::date AND is_test = $11::boolean AND kind <> 'OH'
                      AND (status = 'approved' OR (status = 'pending' AND extract(isodow FROM day) <= 5))),
                  week AS (
                    SELECT count(*)::int AS n FROM roster_entry
@@ -4915,14 +4935,14 @@ function registerRosterRoutes(api, ctx) {
                    INSERT INTO roster_entry (agent_email, day, kind, status, needs_approval, team_key, agent_type, location, source, reason,
                                              over_limit, created_by, request_id, is_test, decided_by, decided_at)
                    SELECT $1::text, $2::date, $3::text,
-                          CASE WHEN NOT $16::boolean AND ($3::text = 'PL' OR extract(isodow FROM $2::date) > 5 OR (SELECT n FROM had) >= 1) THEN 'pending' ELSE 'approved' END,
-                          (NOT $16::boolean AND ($3::text = 'PL' OR extract(isodow FROM $2::date) > 5 OR (SELECT n FROM had) >= 1)),
+                          CASE WHEN NOT $16::boolean AND ($3::text IN ('PL','OH') OR extract(isodow FROM $2::date) > 5 OR (SELECT n FROM had) >= 1) THEN 'pending' ELSE 'approved' END,
+                          (NOT $16::boolean AND ($3::text IN ('PL','OH') OR extract(isodow FROM $2::date) > 5 OR (SELECT n FROM had) >= 1)),
                           $6::text, $7::text, $8::text, $4::text, $9::text,
-                          ((SELECT n FROM cap) IS NOT NULL AND (SELECT n FROM used) >= (SELECT n FROM cap)),
+                          ($3::text <> 'OH' AND (SELECT n FROM cap) IS NOT NULL AND (SELECT n FROM used) >= (SELECT n FROM cap)),
                           $5::text, $10::text, $11::boolean,
                           CASE WHEN $16::boolean THEN $5::text END, CASE WHEN $16::boolean THEN now() END
                    WHERE (NOT $15::boolean OR (SELECT n FROM cap) IS NULL OR (SELECT n FROM used) < (SELECT n FROM cap))
-                     AND ($17::int IS NULL OR $3::text = 'PL' OR (SELECT n FROM week) < $17::int)
+                     AND ($17::int IS NULL OR $3::text <> 'WO' OR (SELECT n FROM week) < $17::int)
                      AND ($18::int IS NULL OR (SELECT n FROM allow) < $18::int)
                    ON CONFLICT DO NOTHING
                    RETURNING id)
@@ -4959,13 +4979,13 @@ function registerRosterRoutes(api, ctx) {
                  WHERE o.agent_email = e.agent_email AND o.id <> e.id AND o.kind = 'WO' AND o.status IN ('pending','approved')
                    AND o.day BETWEEN $8::date AND $9::date) other
                WHERE e.request_id = $1::text AND e.created_at = now() AND e.source = 'self'`,
-        params: [requestId, key, `${who} needs your approval`, `${who} booked a day off`, kind === "PL" ? "Planned leave" : "Weekly off", dayLabel(day), weekend, weekStart(day), weekEnd(day)]
+        params: [requestId, key, `${who} needs your approval`, `${who} booked a day off`, KIND_LABEL[kind], dayLabel(day), weekend, weekStart(day), weekEnd(day)]
       });
       if (isStaff(actor)) {
         stmts.push({
           text: `INSERT INTO app_notification (recipient, kind, title, body, entry_id)
                  SELECT agent_email, 'set_by_staff', $2::text, $3::text, id FROM roster_entry WHERE request_id = $1::text AND created_at = now()`,
-          params: [requestId, "Your roster was updated", `${actor.name} set ${kind === "PL" ? "planned leave" : "a weekly off"} for you on ${dayLabel(day)}.`]
+          params: [requestId, "Your roster was updated", `${actor.name} set ${kindWithArticle(kind)} for you on ${dayLabel(day)}.`]
         });
       }
       const results = await db.batch(stmts);
@@ -4980,10 +5000,12 @@ function registerRosterRoutes(api, ctx) {
         throw new RosterError(409, "REQUEST_REUSED", "That request id was already used.");
       }
       const active = await db.query(`SELECT kind FROM roster_entry WHERE agent_email = $1 AND day = $2::date AND status IN ('pending','approved')`, [email, day]);
-      if (active.length) throw new RosterError(409, "ALREADY_BOOKED", `${isStaff(actor) ? who + " already has" : "You already have"} a ${active[0].kind === "PL" ? "planned leave" : "weekly off"} on ${dayLabel(day)}.`);
+      if (active.length) throw new RosterError(409, "ALREADY_BOOKED", `${isStaff(actor) ? who + " already has" : "You already have"} ${kindWithArticle(active[0].kind)} on ${dayLabel(day)}.`);
       if (allowLimit !== null && block && (info.allow_used ?? 0) >= allowLimit) {
-        const what = kind === "PL" ? "planned leave days" : "weekly offs";
-        throw new RosterError(409, "ALLOWANCE", `You have used all ${allowLimit} ${what} for ${block.label}. Ask your TL if you need another.`);
+        if (kind === "OH") {
+          throw new RosterError(409, "ALLOWANCE", `${isStaff(actor) ? `${who} has` : "You have"} already used all ${allowLimit} optional holidays for ${block.label}.`);
+        }
+        throw new RosterError(409, "ALLOWANCE", `You have used all ${allowLimit} ${kindPlural(kind)} for ${block.label}. Ask your TL if you need another.`);
       }
       if (enforce && info.cap !== null && info.cap !== void 0 && info.used >= info.cap) {
         throw new RosterError(409, "LIMIT_REACHED", `The team's limit for ${dayLabel(day)} is ${info.cap} and ${info.used} are already off. Pick another day, or ask your TL.`);
@@ -5035,7 +5057,7 @@ function registerRosterRoutes(api, ctx) {
     return results[1].length === 1;
   }
   async function askToCancel(db, entry, actor, note, who) {
-    const what = entry.kind === "PL" ? "planned leave" : "weekly off";
+    const what = KIND_LABEL[entry.kind].toLowerCase();
     const asked = `status = 'approved' AND cancel_requested_at IS NOT NULL AND updated_at = now()`;
     await db.batch([
       { text: `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, params: [`roster:teamday:${entry.team_key}:${entry.day}`] },
@@ -5087,7 +5109,7 @@ function registerRosterRoutes(api, ctx) {
       if (!canChangeDay(entry.day, actor.role, nowMs)) throw new RosterError(409, "CUTOFF", `${dayLabel(entry.day)} has started, so this can no longer be decided.`);
       const decision = String(req.body?.decision ?? "");
       const note = clean2(req.body?.note, 300, "The note");
-      const label = entry.kind === "PL" ? "planned leave" : "weekly off";
+      const label = KIND_LABEL[entry.kind].toLowerCase();
       if (decision === "approve") {
         const changed = await changeStatus(db, entry, actor, "cancelled", ["approved"], note, {
           recipient: entry.agent_email,
@@ -5142,7 +5164,7 @@ function registerRosterRoutes(api, ctx) {
         if (!fresh.cancel_requested) throw new RosterError(409, "STATE", "This entry changed. Reload and try again.");
         return res.json({ entry: toEntry(fresh, name), message: "Sent to your TL. The day stays off until they approve the cancellation." });
       }
-      const notify = actor.role === "agent" ? null : { recipient: entry.agent_email, kind: "cancelled_by_staff", title: "Your roster was updated", body: `${actor.name} cancelled your ${entry.kind === "PL" ? "planned leave" : "weekly off"} on ${dayLabel(entry.day)}.` };
+      const notify = actor.role === "agent" ? null : { recipient: entry.agent_email, kind: "cancelled_by_staff", title: "Your roster was updated", body: `${actor.name} cancelled your ${KIND_LABEL[entry.kind].toLowerCase()} on ${dayLabel(entry.day)}.` };
       const changed = await changeStatus(db, entry, actor, "cancelled", ["pending", "approved"], note, notify);
       if (!changed) throw new RosterError(409, "STATE", "This entry changed. Reload and try again.");
       return res.json({ entry: toEntry(await getEntry(db, entry.id), name) });
@@ -5162,7 +5184,7 @@ function registerRosterRoutes(api, ctx) {
       const decision = String(req.body?.decision ?? "");
       const note = clean2(req.body?.note, 300, "The note");
       const name = nameOf(actor);
-      const label = entry.kind === "PL" ? "planned leave" : "weekly off";
+      const label = KIND_LABEL[entry.kind].toLowerCase();
       if (decision === "reject") {
         if (!note) throw new RosterError(400, "NOTE_REQUIRED", "Say why you are rejecting this.");
         const changed = await changeStatus(db, entry, actor, "rejected", ["pending"], note, {
@@ -5190,14 +5212,14 @@ function registerRosterRoutes(api, ctx) {
                      $4::int) AS n),
                  used AS (
                    SELECT count(*)::int AS n FROM roster_entry
-                   WHERE team_key = $2::text AND day = $3::date AND is_test = $5::boolean AND id <> $1::uuid
+                   WHERE team_key = $2::text AND day = $3::date AND is_test = $5::boolean AND id <> $1::uuid AND kind <> 'OH'
                      AND (status = 'approved' OR (status = 'pending' AND extract(isodow FROM day) <= 5))),
                  upd AS (
                    UPDATE roster_entry SET status = 'approved', decided_by = $6::text, decided_at = now(), decision_note = $7::text,
-                          over_limit = over_limit OR ($8::boolean AND (SELECT n FROM cap) IS NOT NULL AND (SELECT n FROM used) >= (SELECT n FROM cap)),
+                          over_limit = over_limit OR (kind <> 'OH' AND $8::boolean AND (SELECT n FROM cap) IS NOT NULL AND (SELECT n FROM used) >= (SELECT n FROM cap)),
                           updated_at = now()
                    WHERE id = $1::uuid AND status = 'pending'
-                     AND ($8::boolean OR (SELECT n FROM cap) IS NULL OR (SELECT n FROM used) < (SELECT n FROM cap))
+                     AND ($8::boolean OR kind = 'OH' OR (SELECT n FROM cap) IS NULL OR (SELECT n FROM used) < (SELECT n FROM cap))
                    RETURNING id)
                  SELECT (SELECT n FROM cap) AS cap, (SELECT n FROM used) AS used, (SELECT count(*)::int FROM upd) AS changed`,
           params: [entry.id, entry.team_key, entry.day, defaultCap, Boolean(entry.is_test), actor.login, note, override2]
@@ -5238,7 +5260,7 @@ function registerRosterRoutes(api, ctx) {
       }
       const note = clean2(req.body?.note, 300, "The note");
       if (!note) throw new RosterError(400, "NOTE_REQUIRED", "Say why you are revoking this.");
-      const label = entry.kind === "PL" ? "planned leave" : "weekly off";
+      const label = KIND_LABEL[entry.kind].toLowerCase();
       const changed = await changeStatus(db, entry, actor, "revoked", ["approved"], note, {
         recipient: entry.agent_email,
         kind: "revoked",
@@ -5268,7 +5290,7 @@ function registerRosterRoutes(api, ctx) {
       const reason = clean2(req.body?.reason, 300, "The reason");
       if (!reason) throw new RosterError(400, "NOTE_REQUIRED", "Say why you are correcting this day.");
       const off = await db.query(`SELECT kind FROM roster_entry WHERE agent_email = $1::text AND day = $2::date AND status IN ('pending','approved')`, [email, day]);
-      if (off.length) throw new RosterError(409, "DAY_OFF", `${agent.name} has ${off[0].kind === "PL" ? "planned leave" : "a weekly off"} that day. Withdraw it first to give the day a mark.`);
+      if (off.length) throw new RosterError(409, "DAY_OFF", `${agent.name} has ${kindWithArticle(off[0].kind)} that day. Withdraw it first to give the day a mark.`);
       const text2 = mark ? `${actor.name} marked ${dayLabel(day)} as ${mark} on your attendance: ${reason}` : `${actor.name} set ${dayLabel(day)} back to the mark from your staffed time: ${reason}`;
       await db.batch([
         mark ? {
@@ -5344,7 +5366,8 @@ function registerRosterRoutes(api, ctx) {
         attendance: att.marks,
         workedOff: worked,
         // The blocks of the days shown and of the booking window
-        allowances: Object.fromEntries(await allowancesFor(db, agents.map((a) => norm2(a.officialEmail)), from < today ? from : today, lastBookableDay("PL", today) > to ? lastBookableDay("PL", today) : to))
+        allowances: Object.fromEntries(await allowancesFor(db, agents.map((a) => norm2(a.officialEmail)), from < today ? from : today, lastBookableDay("PL", today) > to ? lastBookableDay("PL", today) : to)),
+        holidays: holidaysFrom(actor.appConfig, from < today ? from : today)
       };
       return res.json({ ...body, teamKey: key });
     })
@@ -5487,7 +5510,7 @@ function registerRosterRoutes(api, ctx) {
       const name = nameOf(actor);
       const csv = toCsv([
         ["Date", "Agent", "Official Email", "Type", "Status", "Source", "Note", "Decided By", "Decision Note"],
-        ...rows.map((r) => [r.day, name(r.agent_email), r.agent_email, r.kind === "PL" ? "Planned leave" : "Weekly off", r.status, r.source, r.reason || "", r.decided_by || "", r.decision_note || ""])
+        ...rows.map((r) => [r.day, name(r.agent_email), r.agent_email, KIND_LABEL[r.kind] || r.kind, r.status, r.source, r.reason || "", r.decided_by || "", r.decision_note || ""])
       ]);
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       return res.send(csv);
@@ -5591,7 +5614,7 @@ function registerRosterRoutes(api, ctx) {
         }
         const offKind = off.get(`${c.email}|${c.day}`);
         if (c.start !== null && offKind) {
-          skipped.push({ agentEmail: c.email, day: c.day, reason: offKind === "PL" ? "On planned leave." : "Weekly off." });
+          skipped.push({ agentEmail: c.email, day: c.day, reason: offKind === "PL" ? "On planned leave." : offKind === "OH" ? "Optional holiday." : "Weekly off." });
           continue;
         }
         if (c.start === null) {
@@ -7118,7 +7141,7 @@ function createApiApp(options = {}) {
     "/api/admin/config",
     route(async (req, res) => {
       const { user, appConfig } = await requireSuperAdmin(req);
-      const { testMode, managers, superAdmins, googleSpreadsheetUrl, loginTracker, roster } = req.body || {};
+      const { testMode, managers, superAdmins, googleSpreadsheetUrl, loginTracker, roster, optionalHolidays } = req.body || {};
       const updates = {};
       if (typeof googleSpreadsheetUrl === "string") updates.googleSpreadsheetUrl = googleSpreadsheetUrl.trim();
       if (typeof testMode === "boolean") updates.testMode = testMode;
@@ -7137,6 +7160,23 @@ function createApiApp(options = {}) {
           enabled: typeof roster.enabled === "boolean" ? roster.enabled : current.enabled,
           pilotTeams: roster.pilotTeams !== void 0 ? cleanEmailList(roster.pilotTeams, "pilotTeams") : current.pilotTeams
         };
+      }
+      if (optionalHolidays !== void 0) {
+        if (!Array.isArray(optionalHolidays) || optionalHolidays.length > 60) throw new HttpError(400, "Optional holidays: a list of at most 60 days.");
+        const seen = /* @__PURE__ */ new Set();
+        const list = [];
+        for (const h of optionalHolidays) {
+          const date = String(h?.date ?? "").trim();
+          const name = String(h?.name ?? "").replace(/[\u0000-\u001f]/g, " ").trim();
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date + "T00:00:00Z")) || (/* @__PURE__ */ new Date(date + "T00:00:00Z")).toISOString().slice(0, 10) !== date) {
+            throw new HttpError(400, `Optional holidays: "${date || "(empty)"}" is not a date.`);
+          }
+          if (!name || name.length > 60) throw new HttpError(400, `Optional holidays: give ${date} a name of up to 60 characters.`);
+          if (seen.has(date)) throw new HttpError(400, `Optional holidays: ${date} is listed twice.`);
+          seen.add(date);
+          list.push({ date, name });
+        }
+        updates.optionalHolidays = list.sort((a, b) => a.date.localeCompare(b.date));
       }
       if (managers !== void 0) updates.managers = cleanEmailList(managers, "managers");
       if (superAdmins !== void 0) {

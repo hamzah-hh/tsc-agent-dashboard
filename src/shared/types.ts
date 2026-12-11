@@ -176,6 +176,8 @@ export interface AppConfig {
   loginTracker?: LoginTrackerConfig;
   /** Rostering switch: off until `enabled`; with `pilotTeams` (TL emails) only those teams see it, empty = everyone. */
   roster?: { enabled: boolean; pilotTeams: string[] };
+  /** Optional holidays the Super Admin lists (owner, 11 Dec): the only days an agent may ask for an OH. */
+  optionalHolidays?: Array<{ date: string; name: string }>;
   /** Changes whenever agent records are rewritten (sync, AI text, clean-up). Servers keep the agent list cached while it stays the same. */
   dataVersion?: number;
 }
