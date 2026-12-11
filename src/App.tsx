@@ -336,6 +336,8 @@ export default function App() {
                       ? `Caller · ${session.location || ''}`
                       : session?.role === 'reportViewer'
                       ? 'Reports'
+                      : session?.role === 'trainer'
+                      ? 'Trainer'
                       : 'Authorized User'}
                   </span>
                 </div>

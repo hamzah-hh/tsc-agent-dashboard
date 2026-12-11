@@ -190,7 +190,11 @@ export function parsePktCsv(text: string): { ok: true; pkt: ParsedPkt } | { ok: 
   });
   if (questions.length > PKT_LIMITS.maxQuestions) errors.push(`The file has ${questions.length} questions; at most ${PKT_LIMITS.maxQuestions} are allowed in one PKT.`);
   if (passing === null) errors.push('Passing_Marks is missing. Write the marks needed to pass (a whole number) in the Passing_Marks column of the first question row.');
-  else if (passing > questions.length) errors.push(`Passing_Marks is ${passing}, but the PKT has only ${questions.length} question(s), 1 mark each. It cannot be more than ${questions.length}.`);
+  else {
+    // Every question row counts, also one with another problem, so the message matches the file
+    const rowsInFile = rows.length - 1;
+    if (passing > rowsInFile) errors.push(`Passing_Marks is ${passing}, but the file has only ${rowsInFile} question(s), 1 mark each. It cannot be more than ${rowsInFile}.`);
+  }
   if (errors.length) return { ok: false, errors };
   return { ok: true, pkt: { questions: questions.sort((a, b) => a.qNo - b.qNo), passingMarks: passing! } };
 }
