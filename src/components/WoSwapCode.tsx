@@ -92,7 +92,7 @@ function SetupKey({ secret }: { secret: string }) {
 }
 
 /** An agent's WO Swap section (the colleague types or reads out their code here) and their own code setup. */
-export function WoSwapCards({ getIdToken, version, onSwapped }: { getIdToken: () => Promise<string>; version: unknown; onSwapped: () => void }) {
+export function WoSwapCards({ getIdToken, version, onSwapped, swapWaiting }: { getIdToken: () => Promise<string>; version: unknown; onSwapped: () => void; swapWaiting?: boolean }) {
   const [options, setOptions] = useState<SwapOptionsResponse | null>(null);
   const [enrolled, setEnrolled] = useState<boolean | null>(null);
   const [give, setGive] = useState('');
@@ -191,11 +191,16 @@ export function WoSwapCards({ getIdToken, version, onSwapped }: { getIdToken: ()
         {options === null ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">Loading...</p>
         ) : mine.length === 0 || colleagues.length === 0 ? (
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {mine.length === 0
-              ? 'Nothing to swap right now. You need a confirmed weekly off that can still be changed.'
-              : 'Nobody to swap with: there is no other agent of your caller type, location and TL.'}
-          </p>
+          // Just after a swap was sent, its own message says what happens next; no contradicting line under it
+          message?.ok ? null : (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {mine.length === 0
+                ? swapWaiting
+                  ? 'Your swap request is waiting for your TL (see Swaps below). Your weekly off stays as it is until they decide.'
+                  : 'Nothing to swap right now. You need a confirmed weekly off that can still be changed.'
+                : 'Nobody to swap with: there is no other agent of your caller type, location and TL.'}
+            </p>
+          )
         ) : (
           <form onSubmit={confirmSwap} className="space-y-3">
             {mine.length > 1 && (

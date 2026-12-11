@@ -959,6 +959,24 @@ export async function runRosterTests() {
     }
 
     // ------------------------------------------------------------------
+    section('rostering: an agent asks the TL to check a past day');
+    {
+      now = ist('2026-12-03', 10, 0);
+      r = await call('POST', '/api/roster/attendance/query', { token: tok(B(1).login), body: { day: '2026-11-26', note: 'I was at a store visit after 2 PM' } });
+      check('query: the agent asks about a past day', r.status === 200 && r.json.ok === true, msg(r));
+      r = await call('GET', '/api/notifications', { token: tok(L.tlB) });
+      check('query: the TL gets it in the inbox, with the mark and the note', (r.json?.items || []).some((x: any) => x.kind === 'attendance_query' && /Thu 26 Nov/.test(x.title) && /HD, staffed 5h 00m/.test(x.body || '') && /store visit/.test(x.body || '')), JSON.stringify((r.json?.items || []).slice(0, 2)));
+      r = await call('POST', '/api/roster/attendance/query', { token: tok(B(1).login), body: { day: '2026-11-26', note: 'again' } });
+      check('query: once per day', r.status === 409 && r.json.code === 'ALREADY_ASKED', msg(r));
+      r = await call('POST', '/api/roster/attendance/query', { token: tok(B(1).login), body: { day: '2026-12-05', note: 'x' } });
+      check('query: not for a day still ahead', r.status === 409 && r.json.code === 'WINDOW', msg(r));
+      r = await call('POST', '/api/roster/attendance/query', { token: tok(B(1).login), body: { day: '2026-11-27' } });
+      check('query: a note is needed', r.status === 400 && r.json.code === 'NOTE_REQUIRED', msg(r));
+      r = await call('POST', '/api/roster/attendance/query', { token: tok(L.tlB), body: { day: '2026-11-27', note: 'x' } });
+      check('query: only agents ask', r.status === 403, msg(r));
+    }
+
+    // ------------------------------------------------------------------
     section('rostering: allowances (13 WOs per 3 pay cycles, 4 PL days per 2, from 25 Nov)');
     {
       now = ist('2026-12-03', 10, 0);

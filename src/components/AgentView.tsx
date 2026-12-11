@@ -393,7 +393,11 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
             <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
             <span>{activeCycle.name}</span>
             <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-            <span>{lastDataDate ? `Data up to ${lastDataDate}` : 'No cycle data recorded'}</span>
+            <span>
+              {lastDataDate
+                ? `Data up to ${/^\d{4}-\d{2}-\d{2}$/.test(lastDataDate) ? new Date(lastDataDate + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : lastDataDate}`
+                : 'No cycle data recorded'}
+            </span>
           </div>
         </div>
 

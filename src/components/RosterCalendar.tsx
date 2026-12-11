@@ -83,10 +83,12 @@ interface MonthGridProps {
   markOn?: (day: string) => RosterAttendanceDay | undefined;
   /** the optional holiday listed on a day, if any */
   holidayOn?: (day: string) => string | undefined;
+  /** past days with a mark or a day off can be opened (to read them and ask the TL to check) */
+  pastClickable?: boolean;
 }
 
 /** The whole period on one screen: full weeks (Monday first), with the days outside the period greyed out. */
-export function MonthGrid({ period, today, days, entryOn, selected, onSelect, markOn, holidayOn }: MonthGridProps) {
+export function MonthGrid({ period, today, days, entryOn, selected, onSelect, markOn, holidayOn, pastClickable }: MonthGridProps) {
   const cells: string[] = [];
   for (let d = weekStart(period.from); d <= weekEnd(period.to); d = addDays(d, 1)) cells.push(d);
 
@@ -120,7 +122,7 @@ export function MonthGrid({ period, today, days, entryOn, selected, onSelect, ma
             <button
               key={day}
               type="button"
-              disabled={past || !info}
+              disabled={past ? !(pastClickable && (entry || mark)) : !info}
               onClick={() => onSelect(day)}
               aria-label={`${dayLabel(day)}${entry ? `, ${entry.kind}${entry.cancelRequested ? ' cancel waiting for TL' : entry.status === 'pending' ? ' waiting for TL' : ''}` : ''}`}
               aria-pressed={selected === day}
@@ -138,7 +140,7 @@ export function MonthGrid({ period, today, days, entryOn, selected, onSelect, ma
                 {info?.locked && !past && <Lock className="w-3 h-3 shrink-0 text-slate-400" aria-hidden />}
               </span>
               {entry ? (
-                <span className="text-[11px] font-extrabold leading-tight truncate">
+                <span className="text-[10px] sm:text-[11px] font-extrabold leading-tight whitespace-nowrap">
                   {entry.kind}
                   {(entry.status === 'pending' || entry.cancelRequested) && <span aria-hidden>?</span>}
                 </span>

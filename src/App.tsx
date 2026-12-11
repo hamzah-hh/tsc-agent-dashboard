@@ -265,9 +265,9 @@ export default function App() {
               <span className="font-bold text-sm tracking-tight text-slate-950 dark:text-fg">
                 Agent Dashboard
               </span>
-              <span className="text-slate-300 text-xs" aria-hidden="true">·</span>
+              <span className="hidden sm:inline text-slate-300 text-xs" aria-hidden="true">·</span>
               {session?.activeCycleName && (
-                <span className="text-xs font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/30 px-2 py-0.5 rounded-full font-mono">
+                <span className="hidden sm:inline text-xs font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/30 px-2 py-0.5 rounded-full font-mono">
                   {session.activeCycleName}
                 </span>
               )}
@@ -343,10 +343,11 @@ export default function App() {
                 </div>
                 <button
                   onClick={handleLogout}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-fg-2 hover:text-slate-900 bg-slate-100 dark:bg-hover hover:bg-slate-200/80 rounded-lg transition"
+                  aria-label="Sign Out"
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-fg-2 hover:text-slate-900 bg-slate-100 dark:bg-hover hover:bg-slate-200/80 rounded-lg transition"
                 >
                   <LogOut className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                  Sign Out
+                  <span className="hidden sm:inline">Sign Out</span>
                 </button>
               </div>
             ) : (
@@ -370,7 +371,7 @@ export default function App() {
             )}
 
             {/* Official The Sleep Company Logo in Top Right */}
-            <div className="flex items-center pl-3 border-l border-slate-200 dark:border-line">
+            <div className="hidden sm:flex items-center pl-3 border-l border-slate-200 dark:border-line">
               <img
                 src="https://thesleepcompany.in/cdn/shop/files/new_logo.webp?v=1706780127&width=600"
                 alt="The Sleep Company"

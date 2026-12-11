@@ -15,6 +15,9 @@ import {
   dayLabel,
   dayProblem,
   periodOf,
+  ATTENDANCE_FROM,
+  ATTENDANCE_LABEL,
+  durationText,
   RosterKind,
   kindPlural,
   shiftLabel,
@@ -165,9 +168,9 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
 
   const nowMs = Date.now();
   const shown = periodOf(period.view, data.today, period.offset);
-  // weeks in view that can still be planned and have no weekly off yet
+  // every week that can still be planned (the whole 30-day window, not only the period on screen) with no weekly off yet
   const weeksWithoutWo: string[] = [];
-  for (let w = weekStart(shown.from); w <= shown.to && w <= data.woLastDay; w = addDays(w, 7)) {
+  for (let w = weekStart(data.today); w <= data.woLastDay; w = addDays(w, 7)) {
     if (weekEnd(w) >= data.today && !data.weeks.some((x) => x.weekStart === w && x.woCount > 0)) weeksWithoutWo.push(w);
   }
   const inPeriod = active.filter((e) => e.day >= shown.from && e.day <= shown.to);
@@ -258,7 +261,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
           ))}
           <li className="px-2.5 py-1 rounded-full font-bold bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">Full = team limit reached</li>
         </ul>
-        <MonthGrid period={shown} today={data.today} days={dayInfo} entryOn={entryOn} selected={selected} onSelect={setSelected} markOn={markOn} holidayOn={holidayOn} />
+        <MonthGrid period={shown} today={data.today} days={dayInfo} entryOn={entryOn} selected={selected} onSelect={(d) => { setSelected(d); setMessage(null); setNote(''); }} markOn={markOn} holidayOn={holidayOn} pastClickable />
         {data.attendance && (
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
             Past days, from staffed time: <strong>P</strong> present (8h 30m or more), <strong>HD</strong> half day (4h 30m to 8h 29m), <strong>A</strong> absent (under 4h 30m), <strong>UPL</strong> unplanned leave (no login on a working day).
@@ -294,7 +297,46 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
 
       </div>
       <div className="lg:col-span-2 space-y-6">
-      {selected ? (
+      {selected && selected < data.today ? (
+        // A past day: what it shows and why, and a way to ask the TL to check it
+        <div className={CARD} aria-live="polite">
+          {(() => {
+            const m = markOn(selected);
+            const e = entryOn(selected);
+            return (
+              <div className="space-y-3">
+                <h3 className="text-sm font-bold text-slate-950 dark:text-fg">{dayLabel(selected)}</h3>
+                {e ? (
+                  <p className="text-xs"><span className={`inline-block px-2 py-1 rounded font-bold ${chipClass(e)}`}>{statusText(e)}</span></p>
+                ) : m ? (
+                  <div className="text-xs text-slate-700 dark:text-slate-300 space-y-1">
+                    <p>
+                      <span className="font-bold text-slate-950 dark:text-fg">{m.mark}: {ATTENDANCE_LABEL[m.mark]}</span>
+                      {m.staffed ? ` · staffed ${durationText(m.staffed)}` : ' · no login that day'}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">P 8h 30m or more · HD 4h 30m to 8h 29m · A under 4h 30m · UPL no login on a working day.</p>
+                    {m.corrected && <p className="text-[11px] text-slate-500 dark:text-slate-400">Corrected by your TL: "{m.corrected.reason}"</p>}
+                  </div>
+                ) : null}
+                {!readOnly && selected >= ATTENDANCE_FROM && (
+                  <div className="space-y-2 border-t border-slate-100 dark:border-line pt-3">
+                    <label htmlFor="roster-query" className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">Think this day is wrong? Tell your TL why</label>
+                    <textarea id="roster-query" value={note} onChange={(ev) => setNote(ev.target.value)} maxLength={300} rows={2} placeholder="For example: I was on a store visit from 2 PM" className="w-full rounded-lg border border-slate-300 dark:border-line bg-white dark:bg-panel text-xs p-2" />
+                    <button
+                      disabled={busy || !note.trim()}
+                      onClick={() => act(() => rosterApi(getIdToken, 'POST', '/api/roster/attendance/query', { day: selected, note: note.trim() }), 'Sent to your TL. They can correct the day if it is wrong.')}
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-line text-slate-700 dark:text-fg-2 hover:bg-slate-50 dark:hover:bg-hover disabled:opacity-50"
+                    >
+                      Ask my TL to check this day
+                    </button>
+                  </div>
+                )}
+                {message && <p role="status" className={`text-xs font-semibold ${message.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>{message.text}</p>}
+              </div>
+            );
+          })()}
+        </div>
+      ) : selected ? (
         <div className={CARD} aria-live="polite">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <h3 className="text-sm font-bold text-slate-950 dark:text-fg">
@@ -392,7 +434,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
         <div className={`${CARD} text-center text-xs text-slate-500 dark:text-slate-400`}>Tap a day in the calendar to plan it.</div>
       )}
 
-      {!readOnly && data.swapByCode && <WoSwapCards getIdToken={getIdToken} version={data} onSwapped={() => { load(); onChanged?.(); }} />}
+      {!readOnly && data.swapByCode && <WoSwapCards getIdToken={getIdToken} version={data} onSwapped={() => { load(); onChanged?.(); }} swapWaiting={openSwapEntries.size > 0} />}
 
       {swapEntry && (
         <div className={CARD}>

@@ -4260,6 +4260,10 @@ function attendanceMark(staffedSec) {
   if (staffedSec >= HALF_DAY_FROM_SEC) return "HD";
   return "A";
 }
+function durationText(sec) {
+  const m = Math.max(0, Math.round(sec / 60));
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
 var isAttendanceMark = (v) => v === "P" || v === "HD" || v === "A" || v === "UPL";
 function isStaffCorrectionDay(day, role, nowMs) {
   return role !== "agent" && isDay(day) && day >= ATTENDANCE_FROM && day < firstChangeableDay(role, nowMs);
@@ -5306,6 +5310,36 @@ function registerRosterRoutes(api, ctx) {
       ]);
       const marks = (await attendanceFor(db, [agent], day, day)).marks;
       return res.json({ day, mark: marks.find((m) => m.day === day) ?? null });
+    })
+  );
+  api.post(
+    "/api/roster/attendance/query",
+    route(async (req, res) => {
+      const actor = await actorOrRefuse(req);
+      if (actor.role !== "agent" || !actor.agent) throw new RosterError(403, "FORBIDDEN", "Only an agent can ask about their own day.");
+      const db = needDb();
+      const day = String(req.body?.day ?? "");
+      const today = istDay(clock());
+      if (!isDay(day) || day < ATTENDANCE_FROM || day >= today) throw new RosterError(409, "WINDOW", `You can ask about past days from ${dayLabel(ATTENDANCE_FROM)}.`);
+      const note = clean2(req.body?.note, 300, "The note");
+      if (!note) throw new RosterError(400, "NOTE_REQUIRED", "Say what is wrong with the day.");
+      const email = norm2(actor.agent.officialEmail);
+      const asked = await db.query(`SELECT 1 FROM roster_audit WHERE action = 'attendance_query' AND agent_email = $1::text AND day = $2::date LIMIT 1`, [email, day]);
+      if (asked.length) throw new RosterError(409, "ALREADY_ASKED", `You have already asked your TL about ${dayLabel(day)}.`);
+      const mark = (await attendanceFor(db, [actor.agent], day, day)).marks.find((m) => m.day === day);
+      const key = teamKeyOf(actor.agent);
+      const now = mark ? `${mark.mark}${mark.staffed ? `, staffed ${durationText(mark.staffed)}` : ""}` : "a day off";
+      await db.batch([
+        {
+          text: `INSERT INTO app_notification (recipient, kind, title, body) VALUES ($1::text, 'attendance_query', $2::text, $3::text)`,
+          params: [key, `${actor.agent.name} asks you to check ${dayLabel(day)}`, `Now ${now}. "${note}" Open the day in the team grid to correct it.`]
+        },
+        {
+          text: `INSERT INTO roster_audit (actor, actor_role, action, agent_email, team_key, day, detail, note) VALUES ($1::text, 'agent', 'attendance_query', $2::text, $3::text, $4::date, $5::jsonb, $6::text)`,
+          params: [actor.login, email, key, day, JSON.stringify({ mark: mark?.mark ?? null }), note]
+        }
+      ]);
+      return res.json({ ok: true, message: "Sent to your TL. They can correct the day if it is wrong." });
     })
   );
   api.get(

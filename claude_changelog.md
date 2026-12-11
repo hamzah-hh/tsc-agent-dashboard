@@ -295,7 +295,7 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 6. Not built: absenteeism data (absent days); retention and purge; relational tables for performance data (Postgres phase B); per-tab sync into them; retiring Firestore.
 7. Unmerged: branch `worktree-agent-a2f4f33e9bf9588fd` (`f8bafac`, Postgres relational foundation, not wired in).
 8. Unconfirmed assumptions: the five Pre Sales ones in `docs/GUIDELINE.md` C2.
-9. Agent roster gaps found in the sandbox (11 Dec), not fixed yet: the WO Swap card says "Nothing to swap right now" next to "Sent to your TL"; past-day marks explain themselves only on hover (no staffed time on phones, past days not tappable); no way for an agent to query a mark; the "No weekly off yet" reminder covers only the period on screen (not the whole 30-day window); the status message at the top goes stale after later actions; at phone width the header crowds the logo and Sign Out, and a pending WO shows as "W..."; the header date reads "2026-12-10"; the agent guide does not describe the 30-day window, attendance marks or corrections.
+9. Agent roster gaps found in the sandbox (11 Dec): all fixed on 11 Dec except the agent guide, which still does not describe the 30-day WO window, attendance marks, corrections, allowances, optional holidays or Trainings.
 
 Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 
@@ -306,6 +306,14 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **11 Dec** **Roster review gaps fixed** (found in the sandbox walkthrough; each re-checked in the sandbox, desktop and phone width):
+  - WO Swap card: no more "Nothing to swap right now" under "Sent to your TL"; with a swap waiting it says "Your swap request is waiting for your TL (see Swaps below)..." (`WoSwapCards` prop `swapWaiting`).
+  - Past days can be opened by the agent (`MonthGrid` `pastClickable`): the mark, the staffed time, the rules, a TL's correction reason, and **"Ask my TL to check this day"** with a note (`POST /api/roster/attendance/query`: agent only, past days from 25 Nov, once per day (audit `attendance_query`), note required; the TL gets an inbox/push notice "<agent> asks you to check <day>" with the mark and the note). Answers show inside the panel.
+  - The status message is cleared when another day is picked.
+  - "No weekly off yet" covers every week of the 30-day booking window, not only the period on screen.
+  - "Data up to 2026-12-10" now reads "Data up to 10 Dec 2026".
+  - Phone width: header on one line (cycle name and logo hidden, Sign Out as an icon); a waiting WO shows "WO?" in full.
+  - Tests: section "rostering: an agent asks the TL to check a past day" (6 checks). Server checks now 703.
 - **11 Dec** PKTs for **selected agents**, and **Add agents** to an existing PKT (see section 6, Trainings). Server checks now 697.
 - **11 Dec** **Trainings (PKTs)** (owner's spec, tested in the sandbox): a "Trainings" tab on the right for agents (own PKTs), TLs (their team's results), managers and the Super Admin (everyone's), and trainers (`AppConfig.trainers`, set by the Super Admin on the Trainings page; a trainer with no other role signs in as role `trainer` and sees only Trainings).
   - **Upload** (`TrainingsStaff.tsx` > `UploadPkt`): 3-step guide, downloadable template (`PKT_TEMPLATE_CSV`), column table; form for topic, PKT date, due date, duration, audience (HO / Store / Pre Sales, optional locations). The file is checked in the browser as soon as it is chosen and again on the server (`parsePktCsv`, `checkPktMeta` in `src/shared/trainings.ts`): every problem is listed in plain words with its row, nothing is saved unless there are none. Accepts header variants, MCQ answers as 1-4 / O1-O4 / A-D / the option's text, types "MCQ"/"MCQ Question"/"Paragraph"/"Paragraph Question"; Passing_Marks once (first row); an .xlsx is explained.
