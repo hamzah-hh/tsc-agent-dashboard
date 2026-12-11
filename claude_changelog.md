@@ -12,7 +12,7 @@ Last updated: **2026-12-05** (evening), at commit `f15c8c7`: cycle admin screen,
 |---|---|
 | **Incentive cycle** | `diwali-2026` (1 Oct to 30 Nov) is **over** and still the active cycle. December rows are filtered out until a new cycle is set up in Admin > Incentive cycles and rules. From December: one fixed **main sheet** (Quality and reports) plus a **monthly sheet** per cycle (agent data, Targets, Projection). Built 6-7 Dec; the main sheet is not yet set in Admin. See 9.1 and 9.4 |
 | Last sync | 1 Dec, ok, data up to 30 Nov |
-| Database | Neon Postgres, migrations **010 to 014 applied** and **015 (`roster_shift`) applied 8 Dec** (`npm run db:migrate` from the owner PC); **016 (`roster_attendance_override`) applied 9 Dec**; **017 (OH kind) written 11 Dec, not yet applied** (OH bookings fail until it runs) |
+| Database | Neon Postgres, migrations **010 to 014 applied** and **015 (`roster_shift`) applied 8 Dec** (`npm run db:migrate` from the owner PC); **016 (`roster_attendance_override`) applied 9 Dec**; **017 (OH kind) applied 11 Dec** |
 | Rostering | **On for all teams** (pilot list empty). Test mode off |
 | Swap codes (TOTP) | Working: agents have set up codes |
 | Web push | Working: devices are subscribed |
