@@ -274,6 +274,7 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 - The old `MainSheet` layout is no longer used; its code can eventually be removed.
 
 **How to work with the owner**
+- **Test every new feature in the roster sandbox before deploying** (owner, 11 Dec; also in `CLAUDE.md`): `npm run sandbox`, walk through it as each affected role, extend the seed in `scripts/sandbox.ts` when needed, and report what was and was not covered. Automated tests alone are not enough.
 - Commit **and push** UI changes without asking (owner confirmed 5 Dec): type-check, commit, `git push origin main`, then report. Data model, sync, config or infrastructure changes always need a check before pushing.
 - Never print connection strings or keys. The owner sets Vercel variables.
 - Do not commit `.claude/`.
@@ -303,6 +304,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **11 Dec** Owner rule: every new feature is tested in the roster sandbox before it goes to production (`CLAUDE.md`, section 10).
 - **11 Dec** **Roster sandbox** (`npm run sandbox`, http://localhost:3100; how-to in `docs/ROSTER_SANDBOX.md`): the whole dashboard locally with a made-up team (Store, HO, Pre Sales, TLs, manager, admin), in-memory data (DB_MODE=local + PGlite roster DB; `DATABASE_URL` blanked before any import, refuses to start otherwise), sign-in picker instead of Google (`src/sandbox/fakeFirebaseAuth.ts` aliased over `firebase/auth` only by `scripts/sandbox.ts`), seeded history, bookings, shifts and swap codes, a toolbar to switch person and read everyone's current swap code, login time limit off. Agent walkthrough findings are listed in the 11 Dec handover message and section 11.
 - **9 Dec** **Agents deleted from the Agents tab now leave the dashboard** (owner: Saloni Shinde and Shahrukh Pathan were removed from the sheet but still showed on the roster). Root cause: a clean sync only removed stored agents whose Status was changed to not Active; a row deleted from the Agents tab left the stored record (`cycles/<id>/agents/<email>`) untouched, so the person stayed on the roster, leaderboards and team views. Second path: during the first 14 days of a new cycle the roster borrowed every agent of the previous cycle, even after the new sheet had synced. Fix: `processImport` option `agentsInSheet` (everyone in the Agents tab, any Status) removes any other stored agent of the cycle at a clean sync, with a warning naming them (test-mode demo agents are kept); the carry-over stops once `agentsTabSyncedAt` is set. Takes effect at the next Sync Now of the active cycle's sheet. Their roster rows (WO/PL entries) stay in the database but no longer show.
 - **9 Dec** Past-day correction panel: opens in view (it sits under the grid), says the reason comes first, and shows the result inside the panel. Owner could not find how to change a backdated UPL.

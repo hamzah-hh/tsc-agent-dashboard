@@ -1,1 +1,3 @@
 After every change, please add the detailed explanation to claude_changelog.md
+
+Every new feature or change to the dashboard must be tested in the roster sandbox (`npm run sandbox`, http://localhost:3100; see docs/ROSTER_SANDBOX.md) before it is pushed to production (`main`, which Vercel deploys). Walk through it as the people it affects (agent, TL, manager) using the sandbox bar's Switch, extend the sandbox seed in scripts/sandbox.ts when the feature needs data it does not have yet, and say in the hand-off what was tested there and what could not be (for example phone notifications or the real clock).
