@@ -9,6 +9,7 @@ const AgentView = lazyView<React.ComponentProps<typeof import('./AgentView')['Ag
 const RawDataView = lazyView<React.ComponentProps<typeof import('./RawDataView')['RawDataView']>>(() => import('./RawDataView'), 'RawDataView');
 const DayOnDayView = lazyView<React.ComponentProps<typeof import('./DayOnDayView')['DayOnDayView']>>(() => import('./DayOnDayView'), 'DayOnDayView');
 const TeamSummaryView = lazyView<React.ComponentProps<typeof import('./TeamSummaryView')['TeamSummaryView']>>(() => import('./TeamSummaryView'), 'TeamSummaryView');
+const TrainingsStaff = lazyView<React.ComponentProps<typeof import('./TrainingsStaff')['TrainingsStaff']>>(() => import('./TrainingsStaff'), 'TrainingsStaff');
 const CohortReportView = lazyView<React.ComponentProps<typeof import('./CohortReportView')['CohortReportView']>>(() => import('./CohortReportView'), 'CohortReportView');
 
 // The Admin console (with the Excel reader) is only for the Super Admin, so it is loaded on demand and
@@ -26,6 +27,7 @@ import {
   CalendarDays,
   Gauge,
   Lock,
+  GraduationCap,
 } from 'lucide-react';
 
 interface StaffPortalProps {
@@ -40,7 +42,7 @@ interface StaffPortalProps {
   getIdToken: () => Promise<string>;
 }
 
-type StaffTab = 'team' | 'roster' | 'summary' | 'cohort' | 'leaderboards' | 'dod' | 'rawData' | 'syncStatus' | 'admin';
+type StaffTab = 'team' | 'roster' | 'summary' | 'cohort' | 'leaderboards' | 'dod' | 'rawData' | 'syncStatus' | 'admin' | 'trainings';
 
 export function StaffPortal({
   userRole,
@@ -227,6 +229,19 @@ export function StaffPortal({
               Admin
             </button>
           )}
+
+          {/* Trainings (PKTs): results for everyone staff can see; trainers also upload */}
+          <button
+            onClick={() => setActiveTab('trainings')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              activeTab === 'trainings'
+                ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-xs font-bold'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <GraduationCap className="w-3.5 h-3.5" />
+            Trainings
+          </button>
         </div>
       </div>
 
@@ -277,6 +292,8 @@ export function StaffPortal({
           getIdToken={getIdToken}
         />
       )}
+
+      {activeTab === 'trainings' && <TrainingsStaff getIdToken={getIdToken} userRole={userRole} />}
 
       {activeTab === 'syncStatus' && userRole === 'superAdmin' && (
         <SyncStatus getIdToken={getIdToken} />

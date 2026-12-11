@@ -4,10 +4,13 @@ import type { RosterStatusResponse } from '../shared/roster';
 export class RosterApiError extends Error {
   status: number;
   code?: string;
-  constructor(status: number, message: string, code?: string) {
+  /** the whole answer (for example a list of problems in `errors`) */
+  body?: any;
+  constructor(status: number, message: string, code?: string, body?: any) {
     super(message);
     this.status = status;
     this.code = code;
+    this.body = body;
   }
 }
 
@@ -19,8 +22,31 @@ export async function rosterApi<T>(getIdToken: () => Promise<string>, method: st
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new RosterApiError(res.status, json?.error || `HTTP ${res.status}`, json?.code);
+  if (!res.ok) throw new RosterApiError(res.status, json?.error || `HTTP ${res.status}`, json?.code, json);
   return json as T;
+}
+
+/**
+ * The Trainings tab: whether this person is a trainer and, for an agent, how many PKTs wait for them (the badge).
+ * Checked every 5 minutes while the page is visible; null until the first answer (or when it fails: no tab).
+ */
+export function useTrainingStatus(getIdToken: () => Promise<string>) {
+  const [status, setStatus] = useState<{ trainer: boolean; role: string; pending: number } | null>(null);
+  const refresh = useCallback(async () => {
+    try {
+      setStatus(await rosterApi<{ trainer: boolean; role: string; pending: number }>(getIdToken, 'GET', '/api/trainings/status'));
+    } catch (_err) {
+      setStatus(null);
+    }
+  }, [getIdToken]);
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') refresh();
+    }, 5 * 60000);
+    return () => clearInterval(timer);
+  }, [refresh]);
+  return { status, refresh };
 }
 
 /** A fresh key for one booking request, so a retry after a dropped connection cannot book twice. */

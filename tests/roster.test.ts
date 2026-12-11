@@ -11,6 +11,7 @@ import { matchTotp, totpCode, totpStep } from '../server-totp';
 import { check, section } from './harness';
 import { saveTeamOps } from '../server-team-ops';
 import { attendanceMark } from '../src/shared/roster';
+import { setTrainingClockForTests } from '../server-trainings';
 import { createTestRosterDb } from './pglite';
 
 // A token is just "test:<email>:<name>". The fake verifier stands in for Firebase Admin.
@@ -82,6 +83,7 @@ export async function runRosterTests() {
   setRosterDbForTests(rosterDb);
   let now = ist('2026-11-18', 10, 0); // Wednesday
   setRosterClockForTests(() => now);
+  setTrainingClockForTests(() => now);
 
   const app = createApiApp({ verifyIdToken: fakeVerify });
   const server: Server = await new Promise((resolve) => {
@@ -1043,6 +1045,116 @@ export async function runRosterTests() {
     }
 
     // ------------------------------------------------------------------
+    section('trainings: PKTs');
+    {
+      now = ist('2026-12-03', 10, 0);
+      const TRAINER = 'trainer.tanvi@gmail.com';
+      await call('POST', '/api/admin/config', { token: tok(L.admin), body: { trainers: [TRAINER] } });
+      r = await call('GET', '/api/auth/session', { token: tok(TRAINER) });
+      check('trainings: a listed trainer signs in as a trainer', r.status === 200 && r.json.role === 'trainer' && r.json.trainer === true, r.text);
+      const meta = { topic: 'SmartGRID basics', pktDate: '2026-12-03', dueDate: '2026-12-05', durationMin: 10, audience: { types: ['HO'], locations: [] } };
+      const good = [
+        'Question_Number,Question,Question_Type,MCQ_O1,MCQ_O2,MCQ_O3,MCQ_O4,MCQ_Ans,PG_ANS_Keywords,Passing_Marks',
+        '1,"Which layer, of these, adapts?",MCQ,Memory foam,Spring,Coir,Latex,1,,2',
+        '2,Trial period?,MCQ Question,30 nights,60 nights,100 nights,365 nights,100 nights,,',
+        '3,Explain SmartGRID.,Paragraph Question,,,,,,"Grid, pressure ,SUPPORT",',
+      ].join('\n');
+      r = await call('POST', '/api/trainings/pkts', { token: tok(L.manager), body: { ...meta, csv: good } });
+      check('trainings: a manager (not a trainer) cannot upload', r.status === 403, r.text);
+      const bad = [
+        'Question_Number,Question,Question_Type,MCQ_O1,MCQ_O2,MCQ_O3,MCQ_O4,MCQ_Ans,PG_ANS_Keywords,Passing_Marks',
+        '1,Q one,MCQ,a,b,c,,E,,9',
+        'x,Q two,Essay,,,,,,,',
+        '3,Q three,Paragraph,,,,,,,',
+      ].join('\n');
+      r = await call('POST', '/api/trainings/pkts', { token: tok(TRAINER), body: { ...meta, csv: bad } });
+      const errs: string[] = r.json?.errors || [];
+      check('trainings: a bad file is refused with every problem named by row',
+        r.status === 400 && errs.some((e) => /Row 2 \(question 1\): an MCQ needs all 4 options/.test(e)) && errs.some((e) => /Row 2 \(question 1\): MCQ_Ans is "E"/.test(e)) &&
+        errs.some((e) => /Row 3: Question_Number is "x"/.test(e)) && errs.some((e) => /Row 4 \(question 3\): a Paragraph question needs keywords/.test(e)) && errs.some((e) => /Passing_Marks is 9/.test(e)), JSON.stringify(errs));
+      r = await call('POST', '/api/trainings/pkts', { token: tok(TRAINER), body: { ...meta, dueDate: '2026-12-01', audience: { types: [], locations: [] }, csv: good } });
+      check('trainings: form problems are listed too', r.status === 400 && (r.json.errors || []).some((e: string) => /due date cannot be before/.test(e)) && (r.json.errors || []).some((e: string) => /Tick at least one group/.test(e)), r.text);
+      r = await call('POST', '/api/trainings/pkts', { token: tok(TRAINER), body: { ...meta, csv: good } });
+      check('trainings: a good file is saved (2 MCQ, 1 paragraph, pass mark 2)', r.status === 200 && r.json.mcq === 2 && r.json.paragraph === 1 && r.json.pkt.passingMarks === 2 && r.json.pkt.questionCount === 3, r.text);
+      const pktId = r.json.pkt.id;
+
+      r = await call('GET', '/api/trainings/me', { token: tok(asAgent(1)) });
+      check('trainings: an HO agent sees the PKT with its header, not started', r.status === 200 && r.json.items.some((x: any) => x.id === pktId && x.status === 'open' && x.topic === 'SmartGRID basics' && x.durationMin === 10 && x.questionCount === 3 && x.passingMarks === 2), r.text.slice(0, 300));
+      r = await call('GET', '/api/trainings/me', { token: tok(B(1).login) });
+      check('trainings: a Store agent outside the audience does not', r.status === 200 && !r.json.items.some((x: any) => x.id === pktId), r.text.slice(0, 200));
+      r = await call('GET', '/api/trainings/status', { token: tok(asAgent(1)) });
+      check('trainings: the tab badge counts it', r.json.pending === 1, r.text);
+
+      r = await call('POST', `/api/trainings/${pktId}/start`, { token: tok(asAgent(1)) });
+      check('trainings: starting gives the questions and the end time, never the answers or keywords',
+        r.status === 200 && r.json.questions.length === 3 && !/"answer"|keywords|pressure/.test(r.text) && r.json.endsAt === new Date(now + 10 * 60000).toISOString(), r.text.slice(0, 300));
+      r = await call('POST', `/api/trainings/${pktId}/start`, { token: tok(asAgent(1)) });
+      check('trainings: it cannot be started twice', r.status === 409 && /already taken/.test(r.json.error), r.text);
+      r = await call('PUT', `/api/trainings/${pktId}/answers`, { token: tok(asAgent(1)), body: { answers: { 1: '1', 2: '2' } } });
+      check('trainings: answers are saved as the agent goes', r.status === 200, r.text);
+      now += 4 * 60000;
+      r = await call('POST', `/api/trainings/${pktId}/submit`, { token: tok(asAgent(1)), body: { answers: { 2: '3', 3: 'The grid spreads PRESSURE and gives support' }, reason: 'submitted' } });
+      check('trainings: submitted: MCQ by option, paragraph with every keyword (case ignored): 3 of 3, passed', r.status === 200 && r.json.score === 3 && r.json.passed === true && r.json.reason === 'submitted', r.text);
+      r = await call('POST', `/api/trainings/${pktId}/submit`, { token: tok(asAgent(1)), body: { answers: { 1: '4' } } });
+      check('trainings: a second submit changes nothing', r.json.score === 3, r.text);
+      r = await call('GET', '/api/trainings/me', { token: tok(asAgent(1)) });
+      check('trainings: the agent sees it completed with the marks', r.json.items.find((x: any) => x.id === pktId)?.status === 'completed' && r.json.items.find((x: any) => x.id === pktId)?.score === 3, r.text.slice(0, 300));
+
+      // Agent 2 leaves the page: the next time the list opens, the attempt is finished as "left the PKT"
+      await call('POST', `/api/trainings/${pktId}/start`, { token: tok(asAgent(2)) });
+      await call('PUT', `/api/trainings/${pktId}/answers`, { token: tok(asAgent(2)), body: { answers: { 1: '1', 3: 'grid only' } } });
+      r = await call('GET', '/api/trainings/me', { token: tok(asAgent(2)) });
+      const a2 = r.json.items.find((x: any) => x.id === pktId);
+      check('trainings: an attempt left open is finished as "left the PKT", with the saved answers marked (paragraph missing keywords = 0)', a2?.status === 'completed' && a2?.submitReason === 'left_page' && a2?.score === 1 && a2?.passed === false, JSON.stringify(a2));
+      // Agent 3 runs out of time
+      await call('POST', `/api/trainings/${pktId}/start`, { token: tok(asAgent(3)) });
+      await call('PUT', `/api/trainings/${pktId}/answers`, { token: tok(asAgent(3)), body: { answers: { 1: '1', 2: '3' } } });
+      now += 11 * 60000;
+      r = await call('PUT', `/api/trainings/${pktId}/answers`, { token: tok(asAgent(3)), body: { answers: { 3: 'grid pressure support' } } });
+      check('trainings: answers after the time are refused', r.status === 409, r.text);
+
+      r = await call('GET', `/api/trainings/pkts/${pktId}/drilldown`, { token: tok(TRAINER) });
+      const rowOf = (e: string) => (r.json?.rows || []).find((x: any) => x.agentEmail === e);
+      check('trainings: drilldown for the trainer: marks, % and pass for each agent; time-up finished',
+        r.status === 200 && rowOf(A(1).official)?.score === 3 && rowOf(A(1).official)?.pct === 100 && rowOf(A(2).official)?.pct === 33.3 && rowOf(A(3).official)?.submitReason === 'time_up' && rowOf(A(3).official)?.score === 2 && rowOf(A(4).official)?.status === 'open' && !rowOf(B(1).official), JSON.stringify((r.json?.rows || []).slice(0, 4)));
+      r = await call('GET', `/api/trainings/pkts/${pktId}/drilldown`, { token: tok(L.tlB) });
+      check('trainings: a TL sees only their own team (none of team B is in this PKT)', r.status === 200 && r.json.rows.length === 0, r.text.slice(0, 200));
+      r = await call('GET', `/api/trainings/pkts/${pktId}/drilldown`, { token: tok(asAgent(1)) });
+      check('trainings: agents cannot open the drilldown', r.status === 403);
+      r = await call('GET', `/api/trainings/pkts/${pktId}/answers?agent=${encodeURIComponent(A(2).official)}`, { token: tok(TRAINER) });
+      check('trainings: the trainer can read an agent\u2019s answers with marks', r.status === 200 && r.json.items[2].given === 'grid only' && r.json.items[2].mark === 0 && r.json.items[0].mark === 1, r.text.slice(0, 300));
+      r = await call('GET', '/api/trainings/pkts', { token: tok(L.tlA) });
+      const sumA = (r.json?.items || []).find((x: any) => x.id === pktId);
+      check('trainings: the PKT list counts for the TL\u2019s team', sumA?.assigned === 6 && sumA?.completed === 3 && sumA?.passed === 2, JSON.stringify(sumA));
+
+      // Reminders: at most every 6 hours, only while a PKT is still to do
+      r = await call('GET', '/api/notifications', { token: tok(asAgent(4)) });
+      const first = (r.json?.items || []).filter((x: any) => x.kind === 'pkt_reminder').length;
+      check('trainings: agents with the PKT to do were reminded', first === 1, JSON.stringify((r.json?.items || []).slice(0, 2)));
+      now += 60 * 60000;
+      await call('GET', '/api/trainings/status', { token: tok(asAgent(4)) });
+      r = await call('GET', '/api/notifications', { token: tok(asAgent(4)) });
+      check('trainings: not again within 6 hours', (r.json?.items || []).filter((x: any) => x.kind === 'pkt_reminder').length === 1);
+      now += 6 * 3600000;
+      await call('GET', '/api/trainings/status', { token: tok(asAgent(4)) });
+      r = await call('GET', '/api/notifications', { token: tok(asAgent(4)) });
+      check('trainings: again after 6 hours', (r.json?.items || []).filter((x: any) => x.kind === 'pkt_reminder').length === 2);
+      r = await call('GET', '/api/notifications', { token: tok(asAgent(1)) });
+      check('trainings: an agent who finished is not reminded again', (r.json?.items || []).filter((x: any) => x.kind === 'pkt_reminder').length <= 1);
+
+      now = ist('2026-12-06', 10, 0);
+      r = await call('POST', `/api/trainings/${pktId}/start`, { token: tok(asAgent(5)) });
+      check('trainings: after the due date it cannot be started', r.status === 409 && /due date/.test(r.json.error), r.text);
+      r = await call('GET', '/api/trainings/me', { token: tok(asAgent(5)) });
+      check('trainings: and shows as missed', r.json.items.find((x: any) => x.id === pktId)?.status === 'missed');
+      r = await call('POST', `/api/trainings/pkts/${pktId}/withdraw`, { token: tok(TRAINER) });
+      r = await call('GET', '/api/trainings/me', { token: tok(asAgent(5)) });
+      const r1 = await call('GET', '/api/trainings/me', { token: tok(asAgent(1)) });
+      check('trainings: a withdrawn PKT disappears for those who did not take it, and stays for those who did', !r.json.items.some((x: any) => x.id === pktId) && r1.json.items.some((x: any) => x.id === pktId), r.text.slice(0, 200));
+      now = ist('2026-12-03', 10, 0);
+    }
+
+    // ------------------------------------------------------------------
     section('rostering: a new incentive cycle starts (carry-over of the previous cycle for 14 days)');
     const activeId = (await ensureSeedData()).appConfig.activeCycleId;
     await adminDb.collection('cycles').doc('old-cycle').set({ name: 'Old', startDate: '2026-10-01', endDate: '2026-11-30' });
@@ -1065,6 +1177,7 @@ export async function runRosterTests() {
   } finally {
     server.close();
     setRosterClockForTests(null);
+    setTrainingClockForTests(null);
     setRosterDbForTests(null);
     setRawSheetFetchForTests(null as any);
     if (savedManagerEmails !== undefined) process.env.MANAGER_EMAILS = savedManagerEmails;

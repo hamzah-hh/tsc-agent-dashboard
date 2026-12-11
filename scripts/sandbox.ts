@@ -15,6 +15,7 @@ process.env.DATABASE_URL_UNPOOLED = '';
 process.env.SYNC_KEY = 'roster-sandbox-sync-key-0123456789';
 process.env.TOTP_ENC_KEY = 'roster-sandbox-totp-key-0123456789abcdef';
 process.env.SUPER_ADMIN_EMAILS = 'admin@sandbox.local';
+const TRAINER = 'trainer@sandbox.local';
 process.env.MANAGER_EMAILS = 'manager@sandbox.local';
 process.env.VAPID_PUBLIC_KEY = '';
 process.env.VAPID_PRIVATE_KEY = '';
@@ -96,6 +97,7 @@ async function main() {
     ...TLS.map((t) => ({ email: t.login, name: t.name, role: 'TL', team: 'Team leaders' })),
     { email: `manager@${DOMAIN}`, name: 'Maya (Manager)', role: 'Manager', team: 'Managers and admin' },
     { email: `admin@${DOMAIN}`, name: 'Ash (Super Admin)', role: 'Super Admin', team: 'Managers and admin' },
+    { email: TRAINER, name: 'Tanvi (Trainer)', role: 'Trainer', team: 'Trainers' },
   ];
   app.get('/sandbox/people', (_req, res) => res.json(everyone));
   // Every set-up agent's current 6-digit swap code (stands in for their phone)
@@ -157,6 +159,7 @@ async function main() {
   const cycleStart = ATTENDANCE_FROM; // 25 Nov
   const cycleEnd = addDays(today, 40);
   await adminDb.collection('cycles').doc(cycleId).set({ ...seedCycle, id: cycleId, name: 'Sandbox pay cycle', startDate: cycleStart, endDate: cycleEnd, status: 'active', sheetUrl: '' });
+  await adminDb.collection('config').doc('app').set({ trainers: [TRAINER] }, { merge: true });
   // Optional holidays listed by the Super Admin (agents may ask for 4 a year, on these days only)
   await adminDb.collection('config').doc('app').set({
     optionalHolidays: [
@@ -253,6 +256,35 @@ async function main() {
   for (const a of AGENTS.filter((x) => x.login !== store[0].login && x.login !== ho[0].login)) {
     const setup = await call('POST', '/api/roster/totp/setup', a.login, {});
     if (setup?.secret) await call('POST', '/api/roster/totp/confirm', a.login, { code: totpCode(setup.secret, totpStep(Date.now())) });
+  }
+
+  // Trainings: three PKTs from Tanvi (trainer). "Mattress basics" is open for HO and Store, with a few results in;
+  // "Pillow range" is for Pre Sales only; "Recliners" opens in 3 days. Riya has not taken any yet.
+  const header = 'Question_Number,Question,Question_Type,MCQ_O1,MCQ_O2,MCQ_O3,MCQ_O4,MCQ_Ans,PG_ANS_Keywords,Passing_Marks';
+  const mattress = [
+    header,
+    '1,Which layer of a SmartGRID mattress adapts to the body?,MCQ,SmartGRID layer,Coir,Spring coil,Foam sheet,1,,4',
+    '2,How many nights is the trial period?,MCQ,30,60,100,365,3,,',
+    '3,Which mattress is best for a customer with back pain?,MCQ,Smart Ortho,Smart Lite,Smart Luxe,Kids mattress,Smart Ortho,,',
+    '4,What is the warranty on the Smart Ortho mattress?,MCQ,1 year,5 years,10 years,Lifetime,3,,',
+    '5,"Explain SmartGRID to a customer, in two or three lines.",Paragraph,,,,,,"grid, pressure, support",',
+    '6,"A customer says their mattress is too soft. What do you offer, and why?",Paragraph,,,,,,"trial, exchange",',
+  ].join('\n');
+  const pillow = [header, '1,Which pillow suits side sleepers?,MCQ,Smart Pillow,Cloud Pillow,Kids Pillow,Neck Pillow,1,,1', '2,Can the pillow height be adjusted?,MCQ,Yes,No,Only in size L,Only for kids,1,,'].join('\n');
+  const recliner = [header, '1,How many reclining positions does the Smart Recliner have?,MCQ,2,3,Unlimited,1,3,,1', '2,Name two features of the Smart Recliner.,Paragraph,,,,,,"recline, motor",'].join('\n');
+  const up = async (topic: string, csv: string, types: string[], from: string, to: string, durationMin: number) =>
+    (await call('POST', '/api/trainings/pkts', TRAINER, { topic, pktDate: from, dueDate: to, durationMin, audience: { types, locations: [] }, csv }))?.pkt?.id;
+  const mattressId = await up('Mattress basics', mattress, ['HO', 'STORE'], today, addDays(today, 5), 10);
+  await up('Pillow range', pillow, ['PRE_SALES'], today, addDays(today, 3), 5);
+  await up('Recliners', recliner, ['HO', 'STORE'], addDays(today, 3), addDays(today, 10), 5);
+  if (mattressId) {
+    const take = async (who: Person, answers: Record<string, string>, reason: string) => {
+      await call('POST', `/api/trainings/${mattressId}/start`, who.login, {});
+      await call('POST', `/api/trainings/${mattressId}/submit`, who.login, { answers, reason });
+    };
+    await take(store[1], { 1: '1', 2: '3', 3: '1', 4: '3', 5: 'The grid spreads pressure and gives support', 6: 'Offer the 100 night trial or an exchange' }, 'submitted'); // Aman 6/6
+    await take(store[2], { 1: '2', 2: '3', 3: '1', 4: '1', 5: 'It is soft' }, 'submitted'); // Neha 2/6
+    await take(ho[0], { 1: '1', 2: '3' }, 'left_page'); // Ravi left the page
   }
 
   console.log(`\n  Roster sandbox ready: http://localhost:${PORT}\n  Sign in with the picker (start with "Riya (Store)"). Ctrl+C stops it and forgets everything.\n`);

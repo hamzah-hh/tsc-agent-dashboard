@@ -17,7 +17,7 @@ Open http://localhost:3100. Sign in with the picker (no Google needed). Ctrl+C s
 | Store, Andheri (TL Tara) | Riya, Aman, Neha, Karan, Pooja |
 | HO, Dighe (TL Hari) | Ravi, Sara, Imran, Meera |
 | Pre Sales, Dighe (TL Prem) | Tina, Vikram |
-| Others | Maya (Manager), Ash (Super Admin) |
+| Others | Maya (Manager), Ash (Super Admin), Tanvi (Trainer) |
 
 What is already there when it starts:
 - A pay cycle from 25 Nov, staffed time from 25 Nov to yesterday (so P / HD / A / UPL marks show), and one past weekly off a week for everyone.
@@ -25,6 +25,7 @@ What is already there when it starts:
 - Shift times for the Store and Pre Sales callers for the next two weeks.
 - Allowances: Karan has used all 13 weekly offs of 25 Nov – 24 Feb and Pooja all 4 planned leave days of 25 Nov – 24 Jan, so both see a booking refused; their TL Tara can still add days for them.
 - Optional holidays: five listed days (three in the next month, Makar Sankranti and Holi 2027) that agents can ask for; Ash (Super Admin) can change the list in Admin > Rostering.
+- Trainings: Tanvi (trainer) has uploaded three PKTs: "Mattress basics" (HO and Store, open, 10 minutes; Aman passed, Neha did not, Ravi left the page), "Pillow range" (Pre Sales only) and "Recliners" (opens in 3 days). Riya has a PKT to take.
 - Swap codes: everyone except Riya and Ravi has set up Google Authenticator. Riya and Ravi can try the setup themselves.
 
 ## The purple sandbox bar (bottom left)

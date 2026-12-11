@@ -22,9 +22,10 @@ const DayOnDayView = lazyView<React.ComponentProps<typeof import('./DayOnDayView
 const CallMetricsTab = lazyView<React.ComponentProps<typeof import('./CallMetricsTab')['CallMetricsTab']>>(() => import('./CallMetricsTab'), 'CallMetricsTab');
 const RosterTab = lazyView<React.ComponentProps<typeof import('./RosterTab')['RosterTab']>>(() => import('./RosterTab'), 'RosterTab');
 const HomeTab = lazyView<React.ComponentProps<typeof import('./HomeTab')['HomeTab']>>(() => import('./HomeTab'), 'HomeTab');
+const TrainingsTab = lazyView<React.ComponentProps<typeof import('./TrainingsTab')['TrainingsTab']>>(() => import('./TrainingsTab'), 'TrainingsTab');
 const BreaksAdherenceTab = lazyView<React.ComponentProps<typeof import('./BreaksAdherenceTab')['BreaksAdherenceTab']>>(() => import('./BreaksAdherenceTab'), 'BreaksAdherenceTab');
 import { StaleBanner } from './StaleBanner';
-import { useRosterStatus } from '../utils/rosterApi';
+import { useRosterStatus, useTrainingStatus } from '../utils/rosterApi';
 import { StackedSection, StackedSections } from './StackedSections';
 import { calculateProjection, calculateRemainingWorkingDays } from '../shared/planning';
 import {
@@ -39,8 +40,7 @@ import {
   TrendingUp,
   FileSpreadsheet,
   PhoneCall,
-  Timer,
-} from 'lucide-react';
+  Timer, GraduationCap } from 'lucide-react';
 import { soundFx } from '../utils/audio';
 
 interface AgentViewProps {
@@ -50,9 +50,10 @@ interface AgentViewProps {
 }
 
 export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps) {
-  const [activeTab, setActiveTab] = useState<'home' | 'revenue' | 'calls' | 'breaks' | 'roster' | 'rawData'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'revenue' | 'calls' | 'breaks' | 'roster' | 'rawData' | 'trainings'>('home');
   // The Roster tab appears only when rostering is switched on for this person (and the agent's team is in the pilot)
   const { status: rosterStatus, refresh: refreshRoster } = useRosterStatus(getIdToken);
+  const { status: trainingStatus, refresh: refreshTrainings } = useTrainingStatus(getIdToken);
   // Scrolls the Revenue page to a section from a button inside another section
   const [jumpTo, setJumpTo] = useState<{ id: string; n: number } | null>(null);
   const jump = (id: string) => {
@@ -491,6 +492,24 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
               <span className="sm:hidden">Raw</span>
               <span className="hidden sm:inline">Raw Data</span>
             </button>
+            {/* Trainings (PKTs): the agent's own, so not when staff open an agent */}
+            {!onBack && trainingStatus && (
+              <button
+                onClick={() => {
+                  soundFx.playPop();
+                  setActiveTab('trainings');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition shrink-0 ${
+                  activeTab === 'trainings'
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-bold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <GraduationCap className="w-3.5 h-3.5" />
+                <span>Trainings</span>
+                {trainingStatus.pending ? <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-none">{trainingStatus.pending}</span> : null}
+              </button>
+            )}
           </div>
 
           {/* Refresh button */}
@@ -523,6 +542,8 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
           readOnly={Boolean(onBack)}
           onChanged={refreshRoster}
         />
+      ) : activeTab === 'trainings' && !onBack ? (
+        <TrainingsTab getIdToken={getIdToken} onChanged={refreshTrainings} />
       ) : activeTab === 'rawData' ? (
         <RawDataView
           userRole="agent"

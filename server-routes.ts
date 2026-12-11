@@ -22,6 +22,7 @@ import { normalizeEmail } from './src/shared/incentive';
 import { AGENT_TAB_KEYS, REPORT_TAB_KEYS, checkCycle, overlappingCycles, sheetIdOf } from './src/shared/cycleRules';
 import { isAgentOfTl } from './server-scope';
 import { registerRosterRoutes } from './server-roster';
+import { pktReminderTick, registerTrainingRoutes } from './server-trainings';
 import { getRosterDb } from './server-roster-db';
 import { broadcastPush } from './server-push';
 import { buildTeamRevenue } from './src/shared/revenue';
@@ -587,6 +588,7 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
   }
 
   registerRosterRoutes(api, { authenticate, identify, ensureSeedData, loadAgents, getExcludedEmails, loadCarryOverAgents, loadBreakDays });
+  registerTrainingRoutes(api, { authenticate, identify, ensureSeedData, loadAgents, getExcludedEmails });
 
   /**
    * One agent's Breaks days for staff opening that agent: a TL only for their own team, a Manager or the Super
@@ -752,7 +754,7 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
     '/api/admin/config',
     route(async (req, res) => {
       const { user, appConfig } = await requireSuperAdmin(req);
-      const { testMode, managers, superAdmins, googleSpreadsheetUrl, loginTracker, roster, optionalHolidays } = req.body || {};
+      const { testMode, managers, superAdmins, googleSpreadsheetUrl, loginTracker, roster, optionalHolidays, trainers } = req.body || {};
       const updates: Partial<AppConfig> = {};
 
       if (typeof googleSpreadsheetUrl === 'string') updates.googleSpreadsheetUrl = googleSpreadsheetUrl.trim();
@@ -798,6 +800,7 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
         updates.optionalHolidays = list.sort((a, b) => a.date.localeCompare(b.date));
       }
       if (managers !== undefined) updates.managers = cleanEmailList(managers, 'managers');
+      if (trainers !== undefined) updates.trainers = cleanEmailList(trainers, 'trainers');
       if (superAdmins !== undefined) {
         const list = cleanEmailList(superAdmins, 'superAdmins');
         // Never lock the app: at least one Super Admin, and the one who is saving stays in
@@ -975,6 +978,12 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
       const { appConfig, cycle } = await ensureSeedData();
       const identity = await identify(user.email, appConfig);
       const cohortReport = canSeeCohortReport(user.email);
+      // Trainers (listed in Admin) upload PKTs; the Super Admin always may. Due PKT reminders go out on sign-in.
+      const trainer = includesEmail(appConfig.trainers, user.email) || identity?.role === 'superAdmin';
+      await pktReminderTick(appConfig);
+      if (!identity && trainer) {
+        return res.json({ email: user.email, role: 'trainer', name: user.name, trainer: true, activeCycleId: appConfig.activeCycleId, activeCycleName: cycle.name });
+      }
       if (!identity) {
         // Someone who may only see the private cohort report gets that and nothing else. This is not a
         // role in identify(), so every other route still refuses them.
@@ -991,6 +1000,7 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
         activeCycleId: appConfig.activeCycleId,
         activeCycleName: cycle.name,
         testMode: Boolean(appConfig.testMode),
+        trainer,
       };
       if (identity.role === 'superAdmin' || identity.role === 'manager') {
         return res.json({ ...common, officialEmail: user.email, name: user.name });

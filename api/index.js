@@ -1323,11 +1323,11 @@ function cleanNum(val) {
   return isNaN(parsed) ? 0 : parsed;
 }
 function normalizeCategoryName(raw) {
-  const norm3 = String(raw || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (norm3.includes("shopify")) return "shopify";
-  if (norm3.includes("bfan")) return "bfan";
-  if (norm3.includes("bfmp")) return "bfmp";
-  if (norm3.includes("posoc") || norm3.includes("pos")) return "posoc";
+  const norm4 = String(raw || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (norm4.includes("shopify")) return "shopify";
+  if (norm4.includes("bfan")) return "bfan";
+  if (norm4.includes("bfmp")) return "bfmp";
+  if (norm4.includes("posoc") || norm4.includes("pos")) return "posoc";
   return null;
 }
 function buildTeamRevenue(location, cycleId, mainRows, rawRevenueRows) {
@@ -5706,7 +5706,7 @@ function registerRosterRoutes(api, ctx) {
     return rows[0] ?? null;
   }
   const isOpenSwap = (status) => status === "awaiting_partner" || status === "awaiting_tl";
-  const iso = (ms) => new Date(ms).toISOString();
+  const iso2 = (ms) => new Date(ms).toISOString();
   const myEmail = (actor) => norm2(actor.agent?.officialEmail);
   const lockDays = (team, a, b) => [a, b].sort().map((d) => ({ text: `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, params: [`roster:teamday:${team}:${d}`] }));
   const swapInScope = (actor, s) => actor.role === "agent" ? myEmail(actor) === s.requester_email || myEmail(actor) === s.partner_email : inScope(actor, s.requester_email, s.team_key);
@@ -5735,7 +5735,7 @@ function registerRosterRoutes(api, ctx) {
       `UPDATE roster_totp SET failed_count = CASE WHEN failed_count + 1 >= $2::int THEN 0 ELSE failed_count + 1 END,
               locked_until = CASE WHEN failed_count + 1 >= $2::int THEN $3::timestamptz ELSE NULL END, updated_at = now()
        WHERE agent_email = $1::text AND (locked_until IS NULL OR locked_until <= $4::timestamptz) RETURNING agent_email`,
-      [email, TOTP_MAX_FAILURES, iso(nowMs + TOTP_LOCK_MINUTES * 6e4), iso(nowMs)]
+      [email, TOTP_MAX_FAILURES, iso2(nowMs + TOTP_LOCK_MINUTES * 6e4), iso2(nowMs)]
     );
     if (!attempt.length) throw new RosterError(429, "CODE_LOCKED", `Too many wrong codes. Try again in ${TOTP_LOCK_MINUTES} minutes.`);
     const step = matchTotp(secret, code, nowMs);
@@ -5898,7 +5898,7 @@ function registerRosterRoutes(api, ctx) {
     const ws = istMidnightMs(weekStart(istDay(nowMs)));
     const [open, recent] = await Promise.all([
       db.query(`SELECT count(*)::int AS n FROM roster_swap WHERE requester_email = $1::text AND status IN ('awaiting_partner','awaiting_tl')`, [myEmail(actor)]),
-      db.query(`SELECT count(*)::int AS n FROM roster_audit WHERE actor = $1::text AND action = $3::text AND at >= $2::timestamptz`, [actor.login, iso(ws), counted])
+      db.query(`SELECT count(*)::int AS n FROM roster_audit WHERE actor = $1::text AND action = $3::text AND at >= $2::timestamptz`, [actor.login, iso2(ws), counted])
     ]);
     if ((open[0]?.n ?? 0) >= 1) throw new RosterError(409, "SWAP_OPEN", "You already have a swap request waiting. Cancel it or wait for the answer.");
     if ((recent[0]?.n ?? 0) >= ROSTER_SWAP.maxRequestsPerWeek) {
@@ -5988,7 +5988,7 @@ function registerRosterRoutes(api, ctx) {
                    AND NOT EXISTS (SELECT 1 FROM roster_entry WHERE agent_email = $2::text AND day = $5::date AND status IN ('pending','approved') AND id <> $4::uuid)
                  ON CONFLICT DO NOTHING
                  RETURNING id::text AS id`,
-          params: [myEmail(actor), theirs.agent_email, mine.id, theirs.id, mine.day, theirs.day, mine.team_key, partner.agentType, partner.location, Boolean(mine.is_test), note, iso(expires), actor.login, requestId]
+          params: [myEmail(actor), theirs.agent_email, mine.id, theirs.id, mine.day, theirs.day, mine.team_key, partner.agentType, partner.location, Boolean(mine.is_test), note, iso2(expires), actor.login, requestId]
         },
         {
           text: `INSERT INTO roster_audit (actor, actor_role, action, entry_id, agent_email, team_key, day, detail, note)
@@ -6100,7 +6100,7 @@ function registerRosterRoutes(api, ctx) {
                    AND NOT EXISTS (SELECT 1 FROM roster_entry WHERE agent_email = $2::text AND day = $5::date AND status IN ('pending','approved') AND id <> $4::uuid)
                  ON CONFLICT DO NOTHING
                  RETURNING id::text AS id`,
-          params: [myEmail(actor), theirs.agent_email, mine.id, theirs.id, mine.day, theirs.day, mine.team_key, partner.agentType, partner.location, Boolean(mine.is_test), iso(swapExpiryMs(mine.day, theirs.day, nowMs)), actor.login, requestId, swapId]
+          params: [myEmail(actor), theirs.agent_email, mine.id, theirs.id, mine.day, theirs.day, mine.team_key, partner.agentType, partner.location, Boolean(mine.is_test), iso2(swapExpiryMs(mine.day, theirs.day, nowMs)), actor.login, requestId, swapId]
         },
         ...waiting
       ]);
@@ -6128,7 +6128,7 @@ function registerRosterRoutes(api, ctx) {
         {
           text: `UPDATE roster_swap SET status = 'awaiting_tl', partner_confirmed_at = now(), updated_at = now()
                  WHERE id = $1::uuid AND status = 'awaiting_partner' AND partner_email = $2::text AND expires_at > $3::timestamptz RETURNING id::text AS id`,
-          params: [s.id, myEmail(actor), iso(nowMs)]
+          params: [s.id, myEmail(actor), iso2(nowMs)]
         },
         {
           text: `INSERT INTO roster_audit (actor, actor_role, action, entry_id, agent_email, team_key, day, detail)
@@ -6245,7 +6245,7 @@ function registerRosterRoutes(api, ctx) {
                    AND NOT EXISTS (SELECT 1 FROM roster_entry e WHERE e.agent_email = s.requester_email AND e.day = s.partner_day AND e.status IN ('pending','approved') AND e.id <> s.requester_entry)
                    AND NOT EXISTS (SELECT 1 FROM roster_entry e WHERE e.agent_email = s.partner_email AND e.day = s.requester_day AND e.status IN ('pending','approved') AND e.id <> s.partner_entry)
                  RETURNING s.id::text AS id`,
-          params: [s.id, actor.login, note, iso(nowMs)]
+          params: [s.id, actor.login, note, iso2(nowMs)]
         },
         ...tradeStmts(s.id, actor, note),
         {
@@ -6377,6 +6377,574 @@ function registerRosterRoutes(api, ctx) {
         ids ? [actor.inboxKeys, ids] : [actor.inboxKeys]
       );
       return res.json({ ok: true });
+    })
+  );
+}
+
+// src/shared/trainings.ts
+var PKT_LIMITS = { maxQuestions: 200, maxDurationMin: 240, maxTopic: 120, maxQuestion: 1e3, maxOption: 300, maxFileBytes: 1e6 };
+var PKT_COLUMNS = ["Question_Number", "Question", "Question_Type", "MCQ_O1", "MCQ_O2", "MCQ_O3", "MCQ_O4", "MCQ_Ans", "PG_ANS_Keywords", "Passing_Marks"];
+var PKT_TEMPLATE_CSV = [
+  PKT_COLUMNS.join(","),
+  "1,Which mattress layer adapts to body shape?,MCQ,Memory foam,Spring coil,Coir,Latex,1,,3",
+  "2,What is the trial period on our mattresses?,MCQ,30 nights,60 nights,100 nights,365 nights,3,,",
+  '3,Explain the SmartGRID technology to a customer.,Paragraph,,,,,,"grid, pressure, support",',
+  "4,Which product is best for back pain?,MCQ,Smart Ortho,Smart Lite,Pillow,Recliner,Smart Ortho,,"
+].join("\n");
+function parseCsv(text2) {
+  const rows = [];
+  let row = [];
+  let cell2 = "";
+  let quoted = false;
+  const s = text2.replace(/^﻿/, "");
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quoted) {
+      if (c === '"') {
+        if (s[i + 1] === '"') {
+          cell2 += '"';
+          i++;
+        } else quoted = false;
+      } else cell2 += c;
+      continue;
+    }
+    if (c === '"') quoted = true;
+    else if (c === ",") {
+      row.push(cell2);
+      cell2 = "";
+    } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && s[i + 1] === "\n") i++;
+      row.push(cell2);
+      rows.push(row);
+      row = [];
+      cell2 = "";
+    } else cell2 += c;
+  }
+  if (cell2 !== "" || row.length) {
+    row.push(cell2);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((x) => x.trim() !== ""));
+}
+var headerKey6 = (h) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
+var HEADER_ALIASES = {
+  Question_Number: ["questionnumber", "questionno", "qno", "qnumber", "srno", "no", "number"],
+  Question: ["question", "questiontext"],
+  Question_Type: ["questiontype", "type"],
+  MCQ_O1: ["mcqo1", "option1", "o1", "mcqoption1"],
+  MCQ_O2: ["mcqo2", "option2", "o2", "mcqoption2"],
+  MCQ_O3: ["mcqo3", "option3", "o3", "mcqoption3"],
+  MCQ_O4: ["mcqo4", "option4", "o4", "mcqoption4"],
+  MCQ_Ans: ["mcqans", "mcqanswer", "answer", "correctoption", "correctanswer"],
+  PG_ANS_Keywords: ["pgsanskeywords", "pganskeywords", "keywords", "paragraphkeywords", "pgkeywords"],
+  Passing_Marks: ["passingmarks", "passmarks", "passing"]
+};
+var typeOf = (raw) => {
+  const k = headerKey6(raw);
+  if (["mcq", "mcqquestion", "multiplechoice", "mcqs"].includes(k)) return "MCQ";
+  if (["paragraph", "paragraphquestion", "para", "pg", "pgquestion", "text", "descriptive"].includes(k)) return "PARA";
+  return null;
+};
+var normText = (s) => String(s ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+function parsePktCsv(text2) {
+  const errors = [];
+  if (!text2 || !text2.trim()) return { ok: false, errors: ["The file is empty. Download the template, fill it in and save it as CSV."] };
+  if (text2.length > PKT_LIMITS.maxFileBytes) return { ok: false, errors: ["The file is too large (over 1 MB). A PKT file only needs the question rows."] };
+  if (/^PK\u0003\u0004/.test(text2)) return { ok: false, errors: ['This is an Excel file (.xlsx). In Excel: File > Save As > "CSV UTF-8 (Comma delimited)", then upload that file.'] };
+  const rows = parseCsv(text2);
+  if (rows.length < 2) return { ok: false, errors: ["The file has a header row but no questions. Add one row per question under the header."] };
+  const header = rows[0].map(headerKey6);
+  const col = {};
+  for (const [name, aliases] of Object.entries(HEADER_ALIASES)) {
+    const idx = header.findIndex((h) => h === headerKey6(name) || aliases.includes(h));
+    if (idx >= 0) col[name] = idx;
+  }
+  const missing = ["Question_Number", "Question", "Question_Type"].filter((c) => col[c] === void 0);
+  if (missing.length) {
+    return {
+      ok: false,
+      errors: [`The first row must be the column names. Missing: ${missing.join(", ")}. Found: ${rows[0].map((h) => h.trim()).filter(Boolean).join(", ") || "(nothing)"}. Copy the header row from the template.`]
+    };
+  }
+  const get = (r, name) => col[name] === void 0 ? "" : String(r[col[name]] ?? "").trim();
+  const questions = [];
+  const seen = /* @__PURE__ */ new Set();
+  let passing = null;
+  rows.slice(1).forEach((r, i) => {
+    const line = i + 2;
+    const where = `Row ${line}`;
+    const qRaw = get(r, "Question_Number");
+    const qNo = Number(qRaw);
+    if (!/^\d+$/.test(qRaw) || qNo < 1) {
+      errors.push(`${where}: Question_Number is "${qRaw || "(empty)"}". Use a whole number: 1, 2, 3...`);
+      return;
+    }
+    if (seen.has(qNo)) errors.push(`${where}: question number ${qNo} is used twice. Each question needs its own number.`);
+    seen.add(qNo);
+    const at = `${where} (question ${qNo})`;
+    const question = get(r, "Question");
+    if (!question) errors.push(`${at}: the Question column is empty.`);
+    else if (question.length > PKT_LIMITS.maxQuestion) errors.push(`${at}: the question is longer than ${PKT_LIMITS.maxQuestion} characters.`);
+    const kind = typeOf(get(r, "Question_Type"));
+    if (!kind) {
+      errors.push(`${at}: Question_Type is "${get(r, "Question_Type") || "(empty)"}". Write MCQ or Paragraph.`);
+      return;
+    }
+    const pm = get(r, "Passing_Marks");
+    if (pm !== "") {
+      const n = Number(pm);
+      if (!/^\d+$/.test(pm)) errors.push(`${at}: Passing_Marks is "${pm}". Use a whole number, e.g. 7.`);
+      else if (passing !== null && passing !== n) errors.push(`${at}: Passing_Marks is ${n} here but ${passing} on an earlier row. Write it once (on the first row is enough).`);
+      else passing = n;
+    }
+    if (kind === "MCQ") {
+      const options = ["MCQ_O1", "MCQ_O2", "MCQ_O3", "MCQ_O4"].map((c) => get(r, c));
+      const empty = options.map((o, k2) => o ? null : `MCQ_O${k2 + 1}`).filter(Boolean);
+      if (empty.length) errors.push(`${at}: an MCQ needs all 4 options. Empty: ${empty.join(", ")}.`);
+      if (options.some((o) => o.length > PKT_LIMITS.maxOption)) errors.push(`${at}: an option is longer than ${PKT_LIMITS.maxOption} characters.`);
+      const ans = get(r, "MCQ_Ans");
+      let answer = null;
+      const k = headerKey6(ans);
+      if (/^[1-4]$/.test(k)) answer = Number(k);
+      else if (/^(o|mcqo|option)[1-4]$/.test(k)) answer = Number(k.slice(-1));
+      else if (/^[a-d]$/.test(k)) answer = "abcd".indexOf(k) + 1;
+      else if (ans) {
+        const hit = options.findIndex((o) => o && normText(o) === normText(ans));
+        if (hit >= 0) answer = hit + 1;
+      }
+      if (!answer) errors.push(`${at}: MCQ_Ans is "${ans || "(empty)"}". Write the right option's number (1, 2, 3 or 4) or copy the option's text exactly.`);
+      questions.push({ qNo, kind, question, options, answer, keywords: [] });
+    } else {
+      const keywords = get(r, "PG_ANS_Keywords").split(",").map((x) => normText(x)).filter(Boolean);
+      if (!keywords.length) errors.push(`${at}: a Paragraph question needs keywords in PG_ANS_Keywords, separated by commas (e.g. grid, pressure, support).`);
+      questions.push({ qNo, kind, question, options: [], answer: null, keywords: [...new Set(keywords)] });
+    }
+  });
+  if (questions.length > PKT_LIMITS.maxQuestions) errors.push(`The file has ${questions.length} questions; at most ${PKT_LIMITS.maxQuestions} are allowed in one PKT.`);
+  if (passing === null) errors.push("Passing_Marks is missing. Write the marks needed to pass (a whole number) in the Passing_Marks column of the first question row.");
+  else if (passing > questions.length) errors.push(`Passing_Marks is ${passing}, but the PKT has only ${questions.length} question(s), 1 mark each. It cannot be more than ${questions.length}.`);
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, pkt: { questions: questions.sort((a, b) => a.qNo - b.qNo), passingMarks: passing } };
+}
+function checkPktMeta(m, today) {
+  const e = [];
+  const isDay2 = (d2) => typeof d2 === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d2) && !Number.isNaN(Date.parse(d2 + "T00:00:00Z"));
+  const topic = String(m.topic ?? "").trim();
+  if (!topic) e.push("Give the PKT a topic.");
+  else if (topic.length > PKT_LIMITS.maxTopic) e.push(`The topic can be at most ${PKT_LIMITS.maxTopic} characters.`);
+  if (!isDay2(m.pktDate)) e.push("Pick the PKT date (the first day agents can take it).");
+  if (!isDay2(m.dueDate)) e.push("Pick the due date (the last day agents can take it).");
+  if (isDay2(m.pktDate) && isDay2(m.dueDate) && m.dueDate < m.pktDate) e.push("The due date cannot be before the PKT date.");
+  if (isDay2(m.dueDate) && m.dueDate < today) e.push("The due date has already passed.");
+  const d = Number(m.durationMin);
+  if (!Number.isInteger(d) || d < 1 || d > PKT_LIMITS.maxDurationMin) e.push(`The duration is in minutes, from 1 to ${PKT_LIMITS.maxDurationMin}.`);
+  const types = m.audience?.types || [];
+  if (!types.length) e.push("Tick at least one group of agents (HO, Store or Pre Sales).");
+  return e;
+}
+function markAnswer(q, given) {
+  if (q.kind === "MCQ") return Number(given) === q.answer ? 1 : 0;
+  const text2 = normText(String(given ?? ""));
+  if (!text2) return 0;
+  return q.keywords.every((k) => text2.includes(normText(k))) ? 1 : 0;
+}
+var PKT_REMINDER_HOURS = 6;
+var pktAgentType = (t) => t === "HO" || t === "STORE" || t === "PRE_SALES" ? t : null;
+
+// server-trainings.ts
+var TrainingError = class extends Error {
+  constructor(status, message, details) {
+    super(message);
+    this.status = status;
+    this.details = details;
+  }
+};
+var norm3 = (s) => normalizeEmail(s);
+var isTestAgent2 = (a) => Boolean(a.isTest) || isTestAgentIdentifier(a.officialEmail, a.name);
+var iso = (v) => v ? new Date(v).toISOString() : null;
+var GRACE_MS = 2e4;
+var clock2 = () => Date.now();
+var tick = null;
+async function pktReminderTick(appConfig) {
+  try {
+    await tick?.(appConfig);
+  } catch (err) {
+    console.error("[trainings] reminders failed:", err?.message || err);
+  }
+}
+function registerTrainingRoutes(api, ctx) {
+  const route = (fn) => (req, res, next) => {
+    fn(req, res).catch((err) => {
+      if (err instanceof TrainingError) return res.status(err.status).json({ error: err.message, errors: err.details });
+      if (err && typeof err.status === "number" && err.message) return res.status(err.status).json({ error: err.message });
+      next(err);
+    });
+  };
+  const needDb = async () => {
+    const db = getRosterDb();
+    if (!db) throw new TrainingError(503, "Trainings are temporarily unavailable.");
+    const ok = (await db.query(`SELECT to_regclass('training_pkt') IS NOT NULL AS ok`))[0]?.ok;
+    if (!ok) throw new TrainingError(503, "Trainings are not set up yet (the database update has not run).");
+    return db;
+  };
+  async function who(req) {
+    const user = await ctx.authenticate(req);
+    const { appConfig } = await ctx.ensureSeedData();
+    const identity = await ctx.identify(user.email, appConfig);
+    const listed = (appConfig.trainers || []).map(norm3).includes(norm3(user.email));
+    const trainer = listed || identity?.role === "superAdmin";
+    if (!identity && !trainer) throw new TrainingError(403, "Access denied.");
+    const cycleId = appConfig.activeCycleId;
+    const excluded = await ctx.getExcludedEmails(cycleId);
+    let everyone = (await ctx.loadAgents(cycleId)).filter((a) => !excluded.has(norm3(a.officialEmail)));
+    if (!appConfig.testMode) everyone = everyone.filter((a) => !isTestAgent2(a));
+    const role = identity?.role || "trainer";
+    const base = { email: norm3(user.email), name: user.name || identity?.access?.name || user.email, role, trainer, everyone, appConfig };
+    if (role === "agent") {
+      const agent = everyone.find((a) => norm3(a.officialEmail) === norm3(identity?.access?.officialEmail));
+      if (!agent) throw new TrainingError(403, "Your agent record was not found.");
+      return { ...base, agent, members: [agent] };
+    }
+    if (role === "tl") return { ...base, members: everyone.filter((a) => isAgentOfTl(a, user.email, identity?.access)) };
+    return { ...base, members: everyone };
+  }
+  const assigned = (pkt, a) => {
+    const types = pkt.audience?.types || [];
+    const locs = (pkt.audience?.locations || []).map((l) => l.toLowerCase().trim());
+    return types.includes(a.agentType) && (!locs.length || locs.includes(String(a.location || "").toLowerCase().trim()));
+  };
+  const header = (p) => ({
+    id: Number(p.id),
+    topic: p.topic,
+    pktDate: p.pkt_date,
+    dueDate: p.due_date,
+    durationMin: p.duration_min,
+    questionCount: p.question_count,
+    passingMarks: p.passing_marks
+  });
+  const PKT_COLS = `id, topic, pkt_date::text AS pkt_date, due_date::text AS due_date, duration_min, passing_marks, question_count, audience, status, created_by, created_at`;
+  const ATT_COLS = `pkt_id, agent_email, started_at, ends_at, submitted_at, submit_reason, answers, score, passed`;
+  async function finish(db, pktId, email, reason, extra) {
+    const qs = await db.query(`SELECT q_no, kind, answer, keywords FROM training_question WHERE pkt_id = $1`, [pktId]);
+    const att = (await db.query(`SELECT ${ATT_COLS} FROM training_attempt WHERE pkt_id = $1 AND agent_email = $2`, [pktId, email]))[0];
+    if (!att || att.submitted_at) return null;
+    const answers = { ...att.answers || {}, ...extra || {} };
+    const score = qs.reduce((s, q) => s + markAnswer({ kind: q.kind, answer: q.answer, keywords: q.keywords || [] }, answers[String(q.q_no)]), 0);
+    const pkt = (await db.query(`SELECT passing_marks FROM training_pkt WHERE id = $1`, [pktId]))[0];
+    const rows = await db.query(
+      `UPDATE training_attempt SET submitted_at = now(), submit_reason = $3, answers = $4::jsonb, score = $5, passed = $6
+       WHERE pkt_id = $1 AND agent_email = $2 AND submitted_at IS NULL RETURNING ${ATT_COLS}`,
+      [pktId, email, reason, JSON.stringify(answers), score, score >= Number(pkt?.passing_marks ?? 0)]
+    );
+    return rows[0] ?? null;
+  }
+  async function finishOverdue(db, rows, nowMs) {
+    for (const a of rows) {
+      if (!a.submitted_at && new Date(a.ends_at).getTime() + GRACE_MS < nowMs) {
+        const done = await finish(db, Number(a.pkt_id), a.agent_email, "time_up");
+        if (done) Object.assign(a, done);
+      }
+    }
+  }
+  const statusOf = (p, att, today) => {
+    if (att?.submitted_at) return "completed";
+    if (att) return "in_progress";
+    if (p.status === "withdrawn") return "withdrawn";
+    if (today < p.pkt_date) return "upcoming";
+    if (today > p.due_date) return "missed";
+    return "open";
+  };
+  let lastRun = 0;
+  tick = async (appConfig) => {
+    const nowMs = clock2();
+    if (nowMs - lastRun < 10 * 6e4 && nowMs >= lastRun) return;
+    lastRun = nowMs;
+    const db = getRosterDb();
+    if (!db) return;
+    if (!(await db.query(`SELECT to_regclass('training_pkt') IS NOT NULL AS ok`))[0]?.ok) return;
+    const today = istDay(nowMs);
+    const pkts = await db.query(`SELECT ${PKT_COLS} FROM training_pkt WHERE status = 'active' AND pkt_date <= $1::date AND due_date >= $1::date`, [today]);
+    if (!pkts.length) return;
+    const ids = pkts.map((p) => Number(p.id));
+    const started = new Set((await db.query(`SELECT pkt_id, agent_email FROM training_attempt WHERE pkt_id = ANY($1::bigint[])`, [ids])).map((r) => `${r.pkt_id}|${r.agent_email}`));
+    const last = new Map((await db.query(`SELECT agent_email, last_sent_at FROM training_reminder`)).map((r) => [r.agent_email, new Date(r.last_sent_at).getTime()]));
+    const cycleId = appConfig.activeCycleId;
+    const excluded = await ctx.getExcludedEmails(cycleId);
+    let agents = (await ctx.loadAgents(cycleId)).filter((a) => !excluded.has(norm3(a.officialEmail)));
+    if (!appConfig.testMode) agents = agents.filter((a) => !isTestAgent2(a));
+    const stmts = [];
+    for (const a of agents) {
+      const email = norm3(a.officialEmail);
+      const due = pkts.filter((p) => assigned(p, a) && !started.has(`${p.id}|${email}`));
+      if (!due.length) continue;
+      const sent = last.get(email);
+      if (sent !== void 0 && nowMs - sent < PKT_REMINDER_HOURS * 36e5) continue;
+      const list = due.map((p) => `PKT ${p.id} "${p.topic}" (due ${p.due_date})`).join("; ");
+      stmts.push({
+        text: `INSERT INTO app_notification (recipient, kind, title, body) VALUES ($1::text, 'pkt_reminder', $2::text, $3::text)`,
+        params: [email, due.length === 1 ? "A PKT is waiting for you" : `${due.length} PKTs are waiting for you`, `Please complete ${list} in the Trainings tab.`]
+      });
+      stmts.push({
+        text: `INSERT INTO training_reminder (agent_email, last_sent_at) VALUES ($1::text, $2::timestamptz) ON CONFLICT (agent_email) DO UPDATE SET last_sent_at = EXCLUDED.last_sent_at`,
+        params: [email, new Date(nowMs).toISOString()]
+      });
+    }
+    if (stmts.length) {
+      await db.batch(stmts);
+      if (pushConfigured()) await dispatchPendingPushes(db);
+    }
+  };
+  api.get(
+    "/api/trainings/status",
+    route(async (req, res) => {
+      const w = await who(req);
+      await pktReminderTick(w.appConfig);
+      const db = getRosterDb();
+      let pending = 0;
+      if (w.agent && db && (await db.query(`SELECT to_regclass('training_pkt') IS NOT NULL AS ok`))[0]?.ok) {
+        const today = istDay(clock2());
+        const pkts = await db.query(`SELECT ${PKT_COLS} FROM training_pkt WHERE status = 'active' AND pkt_date <= $1::date AND due_date >= $1::date`, [today]);
+        const done = new Set((await db.query(`SELECT pkt_id FROM training_attempt WHERE agent_email = $1`, [norm3(w.agent.officialEmail)])).map((r) => String(r.pkt_id)));
+        pending = pkts.filter((p) => assigned(p, w.agent) && !done.has(String(p.id))).length;
+      }
+      return res.json({ trainer: w.trainer, role: w.role, pending });
+    })
+  );
+  api.get(
+    "/api/trainings/me",
+    route(async (req, res) => {
+      const w = await who(req);
+      if (!w.agent) throw new TrainingError(403, "Only agents take PKTs.");
+      const db = await needDb();
+      const nowMs = clock2();
+      const today = istDay(nowMs);
+      const email = norm3(w.agent.officialEmail);
+      const atts = await db.query(`SELECT ${ATT_COLS} FROM training_attempt WHERE agent_email = $1`, [email]);
+      for (const a of atts) {
+        if (!a.submitted_at) {
+          const late = new Date(a.ends_at).getTime() + GRACE_MS < nowMs;
+          const done = await finish(db, Number(a.pkt_id), email, late ? "time_up" : "left_page");
+          if (done) Object.assign(a, done);
+        }
+      }
+      const byPkt = new Map(atts.map((a) => [String(a.pkt_id), a]));
+      const pkts = await db.query(`SELECT ${PKT_COLS} FROM training_pkt ORDER BY id DESC`);
+      const items = pkts.filter((p) => assigned(p, w.agent) && (p.status === "active" || byPkt.has(String(p.id)))).map((p) => {
+        const a = byPkt.get(String(p.id));
+        return { ...header(p), status: statusOf(p, a, today), score: a?.score ?? void 0, passed: a?.passed ?? void 0, submittedAt: iso(a?.submitted_at), submitReason: a?.submit_reason ?? null };
+      });
+      await pktReminderTick(w.appConfig);
+      return res.json({ today, items });
+    })
+  );
+  api.post(
+    "/api/trainings/:id/start",
+    route(async (req, res) => {
+      const w = await who(req);
+      if (!w.agent) throw new TrainingError(403, "Only agents take PKTs.");
+      const db = await needDb();
+      const id = Number(req.params.id);
+      const nowMs = clock2();
+      const today = istDay(nowMs);
+      const p = (await db.query(`SELECT ${PKT_COLS} FROM training_pkt WHERE id = $1`, [id]))[0];
+      if (!p || p.status !== "active" || !assigned(p, w.agent)) throw new TrainingError(404, "PKT not found.");
+      if (today < p.pkt_date) throw new TrainingError(409, `This PKT opens on ${p.pkt_date}.`);
+      if (today > p.due_date) throw new TrainingError(409, "The due date of this PKT has passed.");
+      const email = norm3(w.agent.officialEmail);
+      const ends = new Date(nowMs + p.duration_min * 6e4).toISOString();
+      const ins = await db.query(
+        `INSERT INTO training_attempt (pkt_id, agent_email, started_at, ends_at) VALUES ($1, $2, $3::timestamptz, $4::timestamptz) ON CONFLICT DO NOTHING RETURNING pkt_id`,
+        [id, email, new Date(nowMs).toISOString(), ends]
+      );
+      if (!ins.length) throw new TrainingError(409, "You have already taken this PKT. It cannot be taken again.");
+      const qs = await db.query(`SELECT q_no, kind, question, options FROM training_question WHERE pkt_id = $1 ORDER BY q_no`, [id]);
+      const body = {
+        pkt: header(p),
+        questions: qs.map((q) => ({ qNo: q.q_no, kind: q.kind, question: q.question, options: q.kind === "MCQ" ? q.options : [] })),
+        endsAt: ends,
+        answers: {}
+      };
+      res.setHeader("Cache-Control", "no-store");
+      return res.json(body);
+    })
+  );
+  const cleanAnswers = (raw) => {
+    const out = {};
+    if (!raw || typeof raw !== "object") return out;
+    for (const [k, v] of Object.entries(raw)) {
+      if (!/^\d{1,4}$/.test(k)) continue;
+      out[k] = String(v ?? "").slice(0, 5e3);
+    }
+    return out;
+  };
+  api.put(
+    "/api/trainings/:id/answers",
+    route(async (req, res) => {
+      const w = await who(req);
+      if (!w.agent) throw new TrainingError(403, "Only agents take PKTs.");
+      const db = await needDb();
+      const id = Number(req.params.id);
+      const email = norm3(w.agent.officialEmail);
+      const rows = await db.query(
+        `UPDATE training_attempt SET answers = answers || $3::jsonb WHERE pkt_id = $1 AND agent_email = $2 AND submitted_at IS NULL AND ends_at + interval '20 seconds' >= $4::timestamptz RETURNING pkt_id`,
+        [id, email, JSON.stringify(cleanAnswers(req.body?.answers)), new Date(clock2()).toISOString()]
+      );
+      if (!rows.length) throw new TrainingError(409, "This PKT has ended.");
+      return res.json({ ok: true });
+    })
+  );
+  api.post(
+    "/api/trainings/:id/submit",
+    route(async (req, res) => {
+      const w = await who(req);
+      if (!w.agent) throw new TrainingError(403, "Only agents take PKTs.");
+      const db = await needDb();
+      const id = Number(req.params.id);
+      const email = norm3(w.agent.officialEmail);
+      const att = (await db.query(`SELECT ${ATT_COLS} FROM training_attempt WHERE pkt_id = $1 AND agent_email = $2`, [id, email]))[0];
+      if (!att) throw new TrainingError(404, "You have not started this PKT.");
+      const late = new Date(att.ends_at).getTime() + GRACE_MS < clock2();
+      const asked = req.body?.reason === "left_page" ? "left_page" : req.body?.reason === "time_up" ? "time_up" : "submitted";
+      const done = await finish(db, id, email, late ? "time_up" : asked, late ? void 0 : cleanAnswers(req.body?.answers)) || att;
+      const p = (await db.query(`SELECT ${PKT_COLS} FROM training_pkt WHERE id = $1`, [id]))[0];
+      return res.json({ score: done.score, total: p?.question_count, passingMarks: p?.passing_marks, passed: done.passed, reason: done.submit_reason });
+    })
+  );
+  const staffOnly = (w) => {
+    if (w.role === "agent") throw new TrainingError(403, "Staff only.");
+  };
+  api.get(
+    "/api/trainings/pkts",
+    route(async (req, res) => {
+      const w = await who(req);
+      staffOnly(w);
+      const db = await needDb();
+      const nowMs = clock2();
+      const pkts = await db.query(`SELECT ${PKT_COLS} FROM training_pkt ORDER BY id DESC`);
+      const atts = await db.query(`SELECT ${ATT_COLS} FROM training_attempt`);
+      await finishOverdue(db, atts, nowMs);
+      const mine = new Set(w.members.map((a) => norm3(a.officialEmail)));
+      const items = pkts.map((p) => {
+        const people = w.members.filter((a) => assigned(p, a));
+        const ats = atts.filter((a) => String(a.pkt_id) === String(p.id) && mine.has(a.agent_email));
+        return {
+          ...header(p),
+          status: p.status,
+          audience: p.audience,
+          createdBy: p.created_by,
+          createdAt: iso(p.created_at),
+          assigned: people.length,
+          completed: ats.filter((a) => a.submitted_at).length,
+          passed: ats.filter((a) => a.passed).length,
+          inProgress: ats.filter((a) => !a.submitted_at).length
+        };
+      });
+      return res.json({ items, trainer: w.trainer, locations: [...new Set(w.everyone.map((a) => a.location).filter(Boolean))].sort() });
+    })
+  );
+  api.post(
+    "/api/trainings/pkts",
+    route(async (req, res) => {
+      const w = await who(req);
+      if (!w.trainer) throw new TrainingError(403, "Only a trainer can upload a PKT.");
+      const db = await needDb();
+      const b = req.body || {};
+      const meta = {
+        topic: String(b.topic ?? "").trim(),
+        pktDate: String(b.pktDate ?? ""),
+        dueDate: String(b.dueDate ?? ""),
+        durationMin: Number(b.durationMin),
+        audience: {
+          types: [...new Set((Array.isArray(b.audience?.types) ? b.audience.types : []).map(pktAgentType).filter(Boolean))],
+          locations: [...new Set((Array.isArray(b.audience?.locations) ? b.audience.locations : []).map((l) => String(l).trim()).filter(Boolean))]
+        }
+      };
+      const metaErrors = checkPktMeta(meta, istDay(clock2()));
+      const parsed = parsePktCsv(String(b.csv ?? ""));
+      const errors = [...metaErrors, ...parsed.ok ? [] : parsed.errors];
+      if (errors.length || !parsed.ok) throw new TrainingError(400, `The PKT was not saved. Fix ${errors.length === 1 ? "this" : `these ${errors.length} things`} and upload again.`, errors);
+      const qs = parsed.pkt.questions;
+      const pkt = (await db.query(
+        `INSERT INTO training_pkt (topic, pkt_date, due_date, duration_min, passing_marks, question_count, audience, created_by)
+           VALUES ($1, $2::date, $3::date, $4, $5, $6, $7::jsonb, $8) RETURNING ${PKT_COLS}`,
+        [meta.topic, meta.pktDate, meta.dueDate, meta.durationMin, parsed.pkt.passingMarks, qs.length, JSON.stringify(meta.audience), w.email]
+      ))[0];
+      await db.batch(
+        qs.map((q) => ({
+          text: `INSERT INTO training_question (pkt_id, q_no, kind, question, options, answer, keywords) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb)`,
+          params: [pkt.id, q.qNo, q.kind, q.question, JSON.stringify(q.options), q.answer, JSON.stringify(q.keywords)]
+        }))
+      );
+      console.log(`[trainings] PKT ${pkt.id} "${meta.topic}" uploaded by ${w.email} (${qs.length} questions)`);
+      lastRun = 0;
+      return res.json({ pkt: header(pkt), mcq: qs.filter((q) => q.kind === "MCQ").length, paragraph: qs.filter((q) => q.kind === "PARA").length });
+    })
+  );
+  api.post(
+    "/api/trainings/pkts/:id/withdraw",
+    route(async (req, res) => {
+      const w = await who(req);
+      if (!w.trainer) throw new TrainingError(403, "Only a trainer can withdraw a PKT.");
+      const db = await needDb();
+      const rows = await db.query(`UPDATE training_pkt SET status = 'withdrawn' WHERE id = $1 AND status = 'active' RETURNING id`, [Number(req.params.id)]);
+      if (!rows.length) throw new TrainingError(404, "PKT not found or already withdrawn.");
+      return res.json({ ok: true });
+    })
+  );
+  api.get(
+    "/api/trainings/pkts/:id/drilldown",
+    route(async (req, res) => {
+      const w = await who(req);
+      staffOnly(w);
+      const db = await needDb();
+      const nowMs = clock2();
+      const today = istDay(nowMs);
+      const p = (await db.query(`SELECT ${PKT_COLS} FROM training_pkt WHERE id = $1`, [Number(req.params.id)]))[0];
+      if (!p) throw new TrainingError(404, "PKT not found.");
+      const atts = await db.query(`SELECT ${ATT_COLS} FROM training_attempt WHERE pkt_id = $1`, [p.id]);
+      await finishOverdue(db, atts, nowMs);
+      const byEmail = new Map(atts.map((a) => [a.agent_email, a]));
+      const tlName = (a) => a.tlOfficialEmail || a.tlPersonalEmail || "";
+      const people = w.members.filter((a) => assigned(p, a) || byEmail.has(norm3(a.officialEmail)));
+      const rows = people.map((a) => {
+        const at = byEmail.get(norm3(a.officialEmail));
+        const score = at?.submitted_at ? Number(at.score) : null;
+        return {
+          agentEmail: norm3(a.officialEmail),
+          agentName: a.name,
+          agentType: a.agentType,
+          location: a.location,
+          tl: tlName(a),
+          status: statusOf(p, at, today),
+          score,
+          total: p.question_count,
+          pct: score === null ? null : Math.round(score / p.question_count * 1e3) / 10,
+          passed: at?.submitted_at ? Boolean(at.passed) : null,
+          startedAt: iso(at?.started_at),
+          submittedAt: iso(at?.submitted_at),
+          submitReason: at?.submit_reason ?? null
+        };
+      }).sort((x, y) => x.agentName.localeCompare(y.agentName));
+      return res.json({ pkt: { ...header(p), status: p.status, audience: p.audience }, rows });
+    })
+  );
+  api.get(
+    "/api/trainings/pkts/:id/answers",
+    route(async (req, res) => {
+      const w = await who(req);
+      staffOnly(w);
+      const db = await needDb();
+      const email = norm3(String(req.query.agent ?? ""));
+      if (!w.members.some((a) => norm3(a.officialEmail) === email)) throw new TrainingError(404, "Agent not found.");
+      const id = Number(req.params.id);
+      const at = (await db.query(`SELECT ${ATT_COLS} FROM training_attempt WHERE pkt_id = $1 AND agent_email = $2`, [id, email]))[0];
+      if (!at || !at.submitted_at) throw new TrainingError(404, "This agent has not finished the PKT.");
+      const qs = await db.query(`SELECT q_no, kind, question, options, answer, keywords FROM training_question WHERE pkt_id = $1 ORDER BY q_no`, [id]);
+      const items = qs.map((q) => {
+        const given = at.answers?.[String(q.q_no)] ?? "";
+        return { qNo: q.q_no, kind: q.kind, question: q.question, options: q.options, answer: q.answer, keywords: q.keywords, given, mark: markAnswer({ kind: q.kind, answer: q.answer, keywords: q.keywords || [] }, given) };
+      });
+      return res.json({ items, score: at.score, passed: at.passed, reason: at.submit_reason });
     })
   );
 }
@@ -7002,6 +7570,7 @@ function createApiApp(options = {}) {
     return { rows, covered };
   }
   registerRosterRoutes(api, { authenticate, identify, ensureSeedData, loadAgents, getExcludedEmails, loadCarryOverAgents, loadBreakDays });
+  registerTrainingRoutes(api, { authenticate, identify, ensureSeedData, loadAgents, getExcludedEmails });
   api.get(
     "/api/agent-breaks",
     route(async (req, res) => {
@@ -7141,7 +7710,7 @@ function createApiApp(options = {}) {
     "/api/admin/config",
     route(async (req, res) => {
       const { user, appConfig } = await requireSuperAdmin(req);
-      const { testMode, managers, superAdmins, googleSpreadsheetUrl, loginTracker, roster, optionalHolidays } = req.body || {};
+      const { testMode, managers, superAdmins, googleSpreadsheetUrl, loginTracker, roster, optionalHolidays, trainers } = req.body || {};
       const updates = {};
       if (typeof googleSpreadsheetUrl === "string") updates.googleSpreadsheetUrl = googleSpreadsheetUrl.trim();
       if (typeof testMode === "boolean") updates.testMode = testMode;
@@ -7179,6 +7748,7 @@ function createApiApp(options = {}) {
         updates.optionalHolidays = list.sort((a, b) => a.date.localeCompare(b.date));
       }
       if (managers !== void 0) updates.managers = cleanEmailList(managers, "managers");
+      if (trainers !== void 0) updates.trainers = cleanEmailList(trainers, "trainers");
       if (superAdmins !== void 0) {
         const list = cleanEmailList(superAdmins, "superAdmins");
         if (list.length === 0) throw new HttpError(400, "There must be at least one Super Admin");
@@ -7326,6 +7896,11 @@ function createApiApp(options = {}) {
       const { appConfig, cycle } = await ensureSeedData();
       const identity = await identify(user.email, appConfig);
       const cohortReport = canSeeCohortReport(user.email);
+      const trainer = includesEmail(appConfig.trainers, user.email) || identity?.role === "superAdmin";
+      await pktReminderTick(appConfig);
+      if (!identity && trainer) {
+        return res.json({ email: user.email, role: "trainer", name: user.name, trainer: true, activeCycleId: appConfig.activeCycleId, activeCycleName: cycle.name });
+      }
       if (!identity) {
         if (cohortReport) {
           return res.json({ email: user.email, role: "reportViewer", name: user.name, cohortReport: true, activeCycleName: cycle.name });
@@ -7339,7 +7914,8 @@ function createApiApp(options = {}) {
         name: identity.access?.name || user.name,
         activeCycleId: appConfig.activeCycleId,
         activeCycleName: cycle.name,
-        testMode: Boolean(appConfig.testMode)
+        testMode: Boolean(appConfig.testMode),
+        trainer
       };
       if (identity.role === "superAdmin" || identity.role === "manager") {
         return res.json({ ...common, officialEmail: user.email, name: user.name });

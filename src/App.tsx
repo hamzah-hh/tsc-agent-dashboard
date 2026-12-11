@@ -11,6 +11,7 @@ import { clearApiCache } from './utils/apiCache';
 import { setCachedSheetsToken } from './shared/sheets-auth';
 const AgentView = lazyView<React.ComponentProps<typeof import('./components/AgentView')['AgentView']>>(() => import('./components/AgentView'), 'AgentView');
 const StaffPortal = lazyView<React.ComponentProps<typeof import('./components/StaffPortal')['StaffPortal']>>(() => import('./components/StaffPortal'), 'StaffPortal');
+const TrainingsStaff = lazyView<React.ComponentProps<typeof import('./components/TrainingsStaff')['TrainingsStaff']>>(() => import('./components/TrainingsStaff'), 'TrainingsStaff');
 const CohortReportView = lazyView<React.ComponentProps<typeof import('./components/CohortReportView')['CohortReportView']>>(() => import('./components/CohortReportView'), 'CohortReportView');
 import { DataStatusProvider } from './components/DataStatusBar';
 import { LogIn, LogOut, ShieldAlert, Sun, Moon, Layers, AlertCircle, RefreshCw, Volume2, VolumeX, Clock, Timer } from 'lucide-react';
@@ -20,7 +21,9 @@ import { AgentLoginSessionState } from './shared/types';
 
 interface SessionData {
   email: string;
-  role: 'superAdmin' | 'manager' | 'tl' | 'agent' | 'reportViewer' | null;
+  role: 'superAdmin' | 'manager' | 'tl' | 'agent' | 'reportViewer' | 'trainer' | null;
+  /** may upload PKTs (listed trainer, or the Super Admin) */
+  trainer?: boolean;
   /** May see the private Talk Time Cohort report (set by the server for its listed viewers only). */
   cohortReport?: boolean;
   officialEmail?: string;
@@ -434,6 +437,9 @@ export default function App() {
               )}
             </button>
           </div>
+        ) : session?.role === 'trainer' ? (
+          // A trainer with no other role: only the Trainings page
+          <TrainingsStaff getIdToken={getIdToken} userRole="trainer" />
         ) : session?.role === 'reportViewer' ? (
           // Only the private cohort report: every other route refuses this user
           <CohortReportView getIdToken={getIdToken} />
