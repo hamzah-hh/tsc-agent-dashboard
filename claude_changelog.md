@@ -18,7 +18,7 @@ Last updated: **2026-12-05** (evening), at commit `f15c8c7`: cycle admin screen,
 | Web push | Working: devices are subscribed |
 | Git | Everything up to `f15c8c7` is pushed and deployed to Vercel production (GitHub reports each deployment as success). Check `git status` for anything newer. Vercel deploys `main` automatically |
 | Live site | Owner confirmed on 5 Dec that the full roster works as intended. The new Admin cycle screen has **not** been seen on the live site by Claude: the production address is **https://tsc-agent-dashboard-one.vercel.app** (from the sheet's `SYNC_URL`, 7 Dec; `/api/health` answers 200) |
-| Agent guide | `docs/TSC_Agent_Guide.pdf` (10 pages). Pages 8-10 (swapping, **shift times** (new section 10, 8 Dec), common questions (now section 11)) have their source in `docs/agent-guide-source/`. Page 3's "Includes coaching tips" removed 8 Dec. Still out of date: page 5's roster screenshot shows the old WO Swap card; page 1's tab table does not mention shift times; nothing on slab mode, switched-off incentives, Achievement Ladder or Behaviour Kicker |
+| Agent guide | `docs/TSC_Agent_Guide.pdf` (**12 pages, rebuilt 11 Dec**): sign-in and tabs (with Trainings), Roster calendar with attendance marks and allowance chips, weekly offs / planned leave / optional holidays (30-day WO window, 13 WO per 3 cycles, 4 PL per 2 cycles, 4 OH a year), swapping, shift times, attendance marks and "Ask my TL to check this day", Trainings (PKTs), common questions. Source and build steps in `docs/agent-guide-source/README.md` (`guide-pages.html` + `build-guide.py`; pages 2-4 and 7 kept from the old PDF in `base-pages-2-3-4-7.pdf`). Still not covered: slab mode, switched-off incentives, Achievement Ladder, Behaviour Kicker |
 | Neon usage | Production branch showed about **1.14 GB data transfer** on 5 Dec (free plan limit about 5 GB/month) |
 
 Database facts above came from a read-only query of production on the morning of 2026-12-05. Re-query rather than trusting them later. In auto mode the Neon `run_sql` tool was blocked by the permission check; the owner must allow it for Claude to query.
@@ -290,12 +290,12 @@ The roster borrows the previous cycle's agents only for the first 14 days counte
 1. **Set up the December cycle** with its new Google Sheet (9.1). The screen is deployed. Choose Ach. % or Slab mode and any switched-off types per plan. Set the **Reports sheet** first (9.4) and paste the latest Code.gs into both sheets.
 2. Check the Admin cycle screen on the live site (https://tsc-agent-dashboard-one.vercel.app).
 3. Find the cause of the Neon data transfer (owner: "we will identify"); 1.14 GB used by 5 Dec.
-4. The agent guide's source for pages 1-7 is lost (pages 8-9 are in `docs/agent-guide-source/`). Page 5's roster screenshot shows the old WO Swap card.
+4. The agent guide's pages 2-4 and 7 (Home, Revenue, Calls/Breaks, Google Authenticator) have no HTML source; they are kept as `docs/agent-guide-source/base-pages-2-3-4-7.pdf`. The rest is rebuilt from `guide-pages.html`.
 5. Update or retire the stale docs in 9.2. Update the agent guide for slab mode or switches if December uses them.
 6. Not built: absenteeism data (absent days); retention and purge; relational tables for performance data (Postgres phase B); per-tab sync into them; retiring Firestore.
 7. Unmerged: branch `worktree-agent-a2f4f33e9bf9588fd` (`f8bafac`, Postgres relational foundation, not wired in).
 8. Unconfirmed assumptions: the five Pre Sales ones in `docs/GUIDELINE.md` C2.
-9. Agent roster gaps found in the sandbox (11 Dec): all fixed on 11 Dec except the agent guide, which still does not describe the 30-day WO window, attendance marks, corrections, allowances, optional holidays or Trainings.
+9. Agent roster gaps found in the sandbox (11 Dec): all fixed on 11 Dec, agent guide included.
 
 Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 
@@ -306,6 +306,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **11 Dec** **Agent guide rebuilt** (12 pages, `docs/TSC_Agent_Guide.pdf`). New or rewritten: page 1 (Trainings in the tab table, Roster row mentions marks and optional holidays), 5 (6. Roster: new calendar and allowance-chip screenshots from the sandbox, meaning table with P/HD/A/UPL and OH), 6 (7. Weekly offs, planned leave and optional holidays: 30-day WO window, 60-day PL window, allowances, OH rules, cut-off, cancelling, the "Turn on" notifications card), 8 (9. Swapping: "waiting" wording, swaps do not use the allowance), 9 (10. Shift times), 10 (new 11. Attendance marks and asking the TL to check a day), 11 (new 12. Trainings: taking a PKT, leaving the page submits it, one attempt, reminders), 12 (13. Common questions, updated). Pages 2-4 and 7 kept as they were. Every button name quoted was checked against the components. Source: `docs/agent-guide-source/guide-pages.html`, rebuilt with `build-guide.py`; `pages-8-10.html` removed. To capture screens, the sandbox now accepts `?as=<email>&theme=light` (`src/sandbox/fakeFirebaseAuth.ts`, sandbox only) and the agent view opens the tab named in the URL hash (`#roster`, `#trainings`, `#revenue`, `#calls`, `#breaks`, `#rawData`; `AgentView.tsx`), which also works on the live site.
 - **11 Dec** **Roster review gaps fixed** (found in the sandbox walkthrough; each re-checked in the sandbox, desktop and phone width):
   - WO Swap card: no more "Nothing to swap right now" under "Sent to your TL"; with a swap waiting it says "Your swap request is waiting for your TL (see Swaps below)..." (`WoSwapCards` prop `swapWaiting`).
   - Past days can be opened by the agent (`MonthGrid` `pastClickable`): the mark, the staffed time, the rules, a TL's correction reason, and **"Ask my TL to check this day"** with a note (`POST /api/roster/attendance/query`: agent only, past days from 25 Nov, once per day (audit `attendance_query`), note required; the TL gets an inbox/push notice "<agent> asks you to check <day>" with the mark and the note). Answers show inside the panel.

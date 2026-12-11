@@ -46,3 +46,7 @@ What is already there when it starts:
 `scripts/sandbox.ts` blanks the database settings before anything loads, keeps all data in memory (DB_MODE=local and an in-memory Postgres for the roster), and replaces Google sign-in with the picker (`src/sandbox/fakeFirebaseAuth.ts`, used only by the sandbox). Push notifications are off. The live build never includes these files.
 
 Limits: the clock is the real one (to test the 6 PM cut-off, use the sandbox after 6 PM); no phone notifications; codes come from the sandbox bar instead of the Google Authenticator app.
+
+## Opening a person directly
+
+Add `?as=<email>` to the address to sign in as that seeded person, and `&theme=light` or `&theme=dark` to pick the theme. A hash opens an agent tab: `#roster`, `#trainings`, `#revenue`, `#calls`, `#breaks`, `#rawData`. Example: http://localhost:3100/?as=riya@sandbox.local&theme=light#roster (used for the agent guide screenshots).

@@ -50,7 +50,11 @@ interface AgentViewProps {
 }
 
 export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps) {
-  const [activeTab, setActiveTab] = useState<'home' | 'revenue' | 'calls' | 'breaks' | 'roster' | 'rawData' | 'trainings'>('home');
+  // A link can open a tab directly: #roster, #trainings, #revenue, #calls, #breaks, #rawData
+  const [activeTab, setActiveTab] = useState<'home' | 'revenue' | 'calls' | 'breaks' | 'roster' | 'rawData' | 'trainings'>(() => {
+    const h = typeof window !== 'undefined' ? window.location.hash.replace('#', '') : '';
+    return (['revenue', 'calls', 'breaks', 'roster', 'rawData', 'trainings'] as const).find((t) => t === h) || 'home';
+  });
   // The Roster tab appears only when rostering is switched on for this person (and the agent's team is in the pilot)
   const { status: rosterStatus, refresh: refreshRoster } = useRosterStatus(getIdToken);
   const { status: trainingStatus, refresh: refreshTrainings } = useTrainingStatus(getIdToken);

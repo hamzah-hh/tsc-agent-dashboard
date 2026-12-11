@@ -4,6 +4,8 @@
  * out ("sandbox:<email>:<name>"); the real app never loads this file.
  */
 
+import { applyTheme } from '../utils/theme';
+
 export interface User {
   uid: string;
   email: string | null;
@@ -26,6 +28,16 @@ function stored(): User | null {
   } catch {
     return null;
   }
+}
+
+// A link like ?as=riya@sandbox.local signs in as that person (for screenshots and quick checks)
+try {
+  const as = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('as') : null;
+  if (as) localStorage.setItem(KEY, JSON.stringify({ email: as, name: as }));
+  const theme = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('theme') : null;
+  if (theme === 'light' || theme === 'dark') applyTheme(theme);
+} catch {
+  /* not in a browser */
 }
 
 const authObj: { currentUser: User | null } = { currentUser: stored() };
