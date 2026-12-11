@@ -15,7 +15,8 @@
     "test:server": "tsx tests/run-all.ts",
     "push:keys": "node scripts/push-keys.cjs",
     "totp:key": "node scripts/totp-key.cjs",
-    "db:migrate": "tsx scripts/migrate.ts"
+    "db:migrate": "tsx scripts/migrate.ts",
+    "sandbox": "tsx scripts/sandbox.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

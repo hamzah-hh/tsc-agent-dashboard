@@ -1,0 +1,240 @@
+/**
+ * Roster sandbox: the whole dashboard on this PC with a made-up team, for trying every roster screen as an
+ * agent, a TL or a manager. Run: npm run sandbox, then open http://localhost:3100.
+ *
+ * Safe by construction: the data store and the roster database live in memory (DB_MODE=local and an in-memory
+ * Postgres), the production database URL is blanked before anything loads, and sign-in is a picker of sandbox
+ * people (no Google). Stopping the script throws everything away; starting it again starts fresh.
+ */
+
+// ---- 1. Isolation first, before any server module loads (.env.local is never allowed to fill these in)
+process.env.DB_MODE = 'local';
+process.env.DB_LOCAL_FILE = 'none';
+process.env.DATABASE_URL = '';
+process.env.DATABASE_URL_UNPOOLED = '';
+process.env.SYNC_KEY = 'roster-sandbox-sync-key-0123456789';
+process.env.TOTP_ENC_KEY = 'roster-sandbox-totp-key-0123456789abcdef';
+process.env.SUPER_ADMIN_EMAILS = 'admin@sandbox.local';
+process.env.MANAGER_EMAILS = 'manager@sandbox.local';
+process.env.VAPID_PUBLIC_KEY = '';
+process.env.VAPID_PRIVATE_KEY = '';
+process.env.GEMINI_API_KEY = '';
+process.env.DISABLE_HMR = 'true';
+
+import path from 'path';
+
+const PORT = Number(process.env.SANDBOX_PORT || 3100);
+const DOMAIN = 'sandbox.local';
+
+interface Person {
+  name: string;
+  login: string;
+  official: string;
+  tier: 'HO Callers' | 'Store Callers' | 'PreSales';
+  location: string;
+  tl: string; // TL login
+  tlOfficial: string;
+}
+
+const TLS = [
+  { name: 'Tara (TL, Store Andheri)', login: `tl.store@${DOMAIN}`, official: `tl.store@tsc.${DOMAIN}` },
+  { name: 'Hari (TL, HO Dighe)', login: `tl.ho@${DOMAIN}`, official: `tl.ho@tsc.${DOMAIN}` },
+  { name: 'Prem (TL, Pre Sales)', login: `tl.presales@${DOMAIN}`, official: `tl.presales@tsc.${DOMAIN}` },
+];
+
+function person(first: string, tier: Person['tier'], location: string, tl: (typeof TLS)[number]): Person {
+  const slug = first.toLowerCase();
+  return { name: `${first} (${tier === 'PreSales' ? 'Pre Sales' : tier.split(' ')[0]})`, login: `${slug}@${DOMAIN}`, official: `${slug}@tsc.${DOMAIN}`, tier, location, tl: tl.login, tlOfficial: tl.official };
+}
+
+const AGENTS: Person[] = [
+  person('Riya', 'Store Callers', 'Andheri', TLS[0]),
+  person('Aman', 'Store Callers', 'Andheri', TLS[0]),
+  person('Neha', 'Store Callers', 'Andheri', TLS[0]),
+  person('Karan', 'Store Callers', 'Andheri', TLS[0]),
+  person('Pooja', 'Store Callers', 'Andheri', TLS[0]),
+  person('Ravi', 'HO Callers', 'Dighe', TLS[1]),
+  person('Sara', 'HO Callers', 'Dighe', TLS[1]),
+  person('Imran', 'HO Callers', 'Dighe', TLS[1]),
+  person('Meera', 'HO Callers', 'Dighe', TLS[1]),
+  person('Tina', 'PreSales', 'Dighe', TLS[2]),
+  person('Vikram', 'PreSales', 'Dighe', TLS[2]),
+];
+
+async function main() {
+  const { default: express } = await import('express');
+  const { createServer } = await import('vite');
+  const { default: react } = await import('@vitejs/plugin-react');
+  const { default: tailwindcss } = await import('@tailwindcss/vite');
+  const { createApiApp } = await import('../server-routes');
+  const { ensureSeedData } = await import('../server-import');
+  const { adminDb } = await import('../server-firebase-admin');
+  const { setRosterDbForTests } = await import('../server-roster-db');
+  const { setRawSheetFetchForTests } = await import('../server-raw-data');
+  const { decryptSecret, totpCode, totpStep, TOTP_STEP_SECONDS } = await import('../server-totp');
+  const { createTestRosterDb } = await import('../tests/pglite');
+  const { addDays, istDay, weekStart, dayOfWeek, ATTENDANCE_FROM } = await import('../src/shared/roster');
+
+  if (process.env.DATABASE_URL || process.env.DB_MODE !== 'local') throw new Error('Sandbox isolation failed: refusing to start.');
+
+  const rosterDb = await createTestRosterDb();
+  setRosterDbForTests(rosterDb);
+  setRawSheetFetchForTests((async () => new Response('"Order ID","Order Value","Agent"\n', { status: 200, headers: { 'content-type': 'text/csv' } })) as typeof fetch);
+
+  // Tokens from the sandbox sign-in: "sandbox:<email>:<name>"
+  const api = createApiApp({
+    verifyIdToken: async (token: string) => {
+      const [kind, email, ...name] = token.split(':');
+      if (kind !== 'sandbox' || !email) throw new Error('Not a sandbox token');
+      return { email, name: name.join(':'), email_verified: true };
+    },
+  });
+
+  const app = express();
+  const everyone = [
+    ...AGENTS.map((a) => ({ email: a.login, name: a.name, role: 'Agent', team: `Agents · ${a.location} · TL ${TLS.find((t) => t.login === a.tl)!.name.split(' ')[0]}` })),
+    ...TLS.map((t) => ({ email: t.login, name: t.name, role: 'TL', team: 'Team leaders' })),
+    { email: `manager@${DOMAIN}`, name: 'Maya (Manager)', role: 'Manager', team: 'Managers and admin' },
+    { email: `admin@${DOMAIN}`, name: 'Ash (Super Admin)', role: 'Super Admin', team: 'Managers and admin' },
+  ];
+  app.get('/sandbox/people', (_req, res) => res.json(everyone));
+  // Every set-up agent's current 6-digit swap code (stands in for their phone)
+  app.get('/sandbox/codes', async (_req, res) => {
+    const rows = await rosterDb.query(`SELECT agent_email, secret_enc, confirmed_at IS NOT NULL AS confirmed FROM roster_totp ORDER BY agent_email`);
+    const now = Date.now();
+    const left = TOTP_STEP_SECONDS - (Math.floor(now / 1000) % TOTP_STEP_SECONDS);
+    res.json(
+      rows
+        .map((r: any) => {
+          const secret = decryptSecret(r.secret_enc, r.agent_email);
+          const a = AGENTS.find((x) => x.official === r.agent_email);
+          return secret ? { name: `${a?.name || r.agent_email}${r.confirmed ? '' : ' (setting up)'}`, code: totpCode(secret, totpStep(now)), secondsLeft: left } : null;
+        })
+        .filter(Boolean)
+    );
+  });
+  app.use((req, res, next) => (req.url.startsWith('/api/') ? api(req, res, next) : next()));
+
+  const vite = await createServer({
+    configFile: false,
+    root: process.cwd(),
+    plugins: [react(), tailwindcss()],
+    resolve: {
+      alias: [
+        { find: /^firebase\/auth$/, replacement: path.resolve('src/sandbox/fakeFirebaseAuth.ts') },
+        { find: '@', replacement: path.resolve('.') },
+      ],
+    },
+    server: { middlewareMode: true, hmr: false },
+    appType: 'spa',
+  });
+  app.use(vite.middlewares);
+  await new Promise<void>((resolve) => app.listen(PORT, '127.0.0.1', () => resolve()));
+
+  // ---- 2. Seed: config, a pay cycle covering today, the team, staffed time, roster history
+  const base = `http://127.0.0.1:${PORT}`;
+  // Seeded actions carry the person's name, as a Google sign-in would
+  const nameOf = (email: string) => everyone.find((p) => p.email === email)?.name || email;
+  const tok = (email: string) => `sandbox:${email}:${nameOf(email)}`;
+  const call = async (method: string, url: string, login: string | null, body?: any, headers: Record<string, string> = {}) => {
+    const h: Record<string, string> = { ...headers };
+    if (login) h.Authorization = `Bearer ${tok(login)}`;
+    if (body !== undefined) h['Content-Type'] = 'application/json';
+    const r = await fetch(base + url, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined });
+    const text = await r.text();
+    if (!r.ok) console.warn(`[sandbox seed] ${method} ${url} -> ${r.status} ${text.slice(0, 160)}`);
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  };
+
+  const { appConfig } = await ensureSeedData();
+  const seedCycle = (await adminDb.collection('cycles').doc(appConfig.activeCycleId).get()).data() || {};
+  const today = istDay(Date.now());
+  const cycleId = 'sandbox-pay-cycle';
+  const cycleStart = ATTENDANCE_FROM; // 25 Nov
+  const cycleEnd = addDays(today, 40);
+  await adminDb.collection('cycles').doc(cycleId).set({ ...seedCycle, id: cycleId, name: 'Sandbox pay cycle', startDate: cycleStart, endDate: cycleEnd, status: 'active', sheetUrl: '' });
+  // The login time limit would sign testers out after 30 minutes: off in the sandbox
+  await adminDb.collection('config').doc('app').set({ activeCycleId: cycleId, roster: { enabled: true, pilotTeams: [] }, testMode: false, loginTracker: { enabled: false, amWindowMinutes: 30, pmWindowMinutes: 30, timezone: 'Asia/Kolkata' } }, { merge: true });
+
+  // Staffed time from 25 Nov to yesterday; a past weekly off each week; a few half days, absences and no-logins
+  const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const pastWo = new Map<string, string[]>();
+  const breaksRows: any[] = [];
+  const dialerRows: any[] = [];
+  AGENTS.forEach((a, i) => {
+    const wos: string[] = [];
+    for (let d = cycleStart; d < today; d = addDays(d, 1)) {
+      if (dayOfWeek(d) === i % 5 && d >= cycleStart) {
+        wos.push(d);
+        continue;
+      }
+      const roll = hash(a.official + d) % 20;
+      if (roll === 0) continue; // no login at all: UPL
+      const staffed = roll === 1 ? 7200 : roll <= 3 ? 19800 : 30600 + (roll % 5) * 600;
+      breaksRows.push({ Date: d, Agent_ID: a.official, Agent_Location: a.location, Day_Type: staffed >= 30600 ? 'Full Day' : 'Half Day', Bio_or_Misc: 600, First_Break: 900, Lunch_Break: 1800, Last_Break: 900, Total_Break: 4200, After_Call_Work: 600, Idle_Time: 1200, Staffed_Duration: staffed, 'Idle_Time_+_After_Call_Work': 1800 });
+      if (a.tier !== 'PreSales') dialerRows.push({ Date: `${d} 00:00:00`, Agent_ID: a.official, Agent_Location: a.location, Day_Type: 1, Total_Outbound_Calls: 120, Total_Connected_Calls: 70, Total_Unique_Connected_Calls: 60 + (roll % 10), Total_Talk_Time_sec: 9000 + roll * 100 });
+    }
+    pastWo.set(a.official, wos);
+  });
+  const sync = await call('POST', '/api/sync', null, {
+    format: 'clean-v1',
+    agentsRows: AGENTS.map((a) => ({ Agent_Name: a.name, Agent_Email_Official: a.official, Agent_Email_Personal: a.login, Agent_Location: a.location, Agent_Tier: a.tier, TL_Official_Email: a.tlOfficial, TL_Personal_Email: a.tl, Status: 'Active' })),
+    ordersRows: [],
+    visitsRows: [],
+    dialerRows,
+    preSalesRows: AGENTS.filter((a) => a.tier === 'PreSales').map((a) => ({ Date: addDays(today, -1), Agent_ID: a.official, Calls: 80, 'TT_Per_Call_(sec)': 110 })),
+    qualityRows: AGENTS.flatMap((a) => ['Nov-2026', 'Dec-2026'].map((Month) => ({ Month, Agent_Email: a.official, Total_Audits: 4, Average_Score: 88 }))),
+    breaksRows,
+    targetsRows: [],
+  }, { 'X-Sync-Key': process.env.SYNC_KEY! });
+  console.log(`[sandbox] sync: ${sync?.result} (${sync?.agents} agents)`);
+
+  // Past weekly offs (as TL corrections), so the calendars show history
+  let n = 0;
+  const rid = () => `sandbox-${String(++n).padStart(6, '0')}`;
+  for (const a of AGENTS) {
+    for (const d of pastWo.get(a.official) || []) {
+      await call('POST', '/api/roster/entries', a.tl, { agentEmail: a.official, day: d, kind: 'WO', requestId: rid(), reason: 'Sandbox history' });
+    }
+  }
+
+  // Next week: colleagues of Riya take Mon, Tue and Wed (the Store team's limit is 1 a day), Pooja asks for leave
+  const nextMon = addDays(weekStart(today), 7);
+  const store = AGENTS.filter((a) => a.tier === 'Store Callers');
+  await call('POST', '/api/roster/entries', store[1].login, { day: nextMon, kind: 'WO', requestId: rid() });
+  await call('POST', '/api/roster/entries', store[2].login, { day: addDays(nextMon, 1), kind: 'WO', requestId: rid() });
+  await call('POST', '/api/roster/entries', store[3].login, { day: addDays(nextMon, 2), kind: 'WO', requestId: rid() });
+  await call('POST', '/api/roster/entries', store[4].login, { day: addDays(nextMon, 8), kind: 'PL', requestId: rid(), reason: 'Family function' });
+  // HO: Ravi and Sara book next week too
+  const ho = AGENTS.filter((a) => a.tier === 'HO Callers');
+  await call('POST', '/api/roster/entries', ho[0].login, { day: addDays(nextMon, 3), kind: 'WO', requestId: rid() });
+  await call('POST', '/api/roster/entries', ho[1].login, { day: addDays(nextMon, 4), kind: 'WO', requestId: rid() });
+
+  // Shift times for Store and Pre Sales, tomorrow for two weeks (the TLs set them)
+  const times = ['09:30', '10:00', '10:30', '11:00', '11:30', '12:00'];
+  for (const tl of [TLS[0], TLS[2]]) {
+    const team = AGENTS.filter((a) => a.tl === tl.login);
+    const items: any[] = [];
+    team.forEach((a, i) => {
+      for (let k = 1; k <= 14; k++) items.push({ agentEmail: a.official, day: addDays(today, k), start: times[(i + k) % times.length] });
+    });
+    await call('PUT', '/api/roster/shifts', tl.login, { items });
+  }
+
+  // Swap codes: everyone but Riya and Ravi has set up Google Authenticator (they can try the setup themselves)
+  for (const a of AGENTS.filter((x) => x.login !== store[0].login && x.login !== ho[0].login)) {
+    const setup = await call('POST', '/api/roster/totp/setup', a.login, {});
+    if (setup?.secret) await call('POST', '/api/roster/totp/confirm', a.login, { code: totpCode(setup.secret, totpStep(Date.now())) });
+  }
+
+  console.log(`\n  Roster sandbox ready: http://localhost:${PORT}\n  Sign in with the picker (start with "Riya (Store)"). Ctrl+C stops it and forgets everything.\n`);
+}
+
+main().catch((err) => {
+  console.error('[sandbox] failed to start:', err);
+  process.exit(1);
+});
