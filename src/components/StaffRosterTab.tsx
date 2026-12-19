@@ -69,6 +69,8 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
   const [limitValue, setLimitValue] = useState('');
   const [allDaysValue, setAllDaysValue] = useState('');
   const [note, setNote] = useState('');
+  // The "Reason to go over the limit" text of one waiting request (each request has its own box)
+  const [overNote, setOverNote] = useState<{ id: string; text: string }>({ id: '', text: '' });
   const [override, setOverride] = useState(false);
   const [markChoice, setMarkChoice] = useState<string>('');
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -132,6 +134,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
       await fn();
       setMessage({ ok: true, text: okText });
       setNote('');
+      setOverNote({ id: '', text: '' });
       setOverride(false);
       setRejecting(null);
       await load();
@@ -143,8 +146,8 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
     }
   };
 
-  const decide = (e: RosterEntryDTO, decision: 'approve' | 'reject', withOverride = false) =>
-    run(() => rosterApi(getIdToken, 'POST', `/api/roster/entries/${e.id}/decision`, { decision, note: note.trim() || undefined, override: withOverride || undefined }), decision === 'approve' ? 'Approved.' : 'Rejected.');
+  const decide = (e: RosterEntryDTO, decision: 'approve' | 'reject', withOverride = false, noteText = note) =>
+    run(() => rosterApi(getIdToken, 'POST', `/api/roster/entries/${e.id}/decision`, { decision, note: noteText.trim() || undefined, override: withOverride || undefined }), decision === 'approve' ? 'Approved.' : 'Rejected.');
   const decideSwap = (s: RosterSwapDTO, decision: 'approve' | 'reject') =>
     run(() => rosterApi(getIdToken, 'POST', `/api/roster/swaps/${s.id}/decision`, { decision, note: note.trim() || undefined }), decision === 'approve' ? 'Swap approved: the two weekly offs have traded places.' : 'Swap rejected.');
   const decideCancel = (e: RosterEntryDTO, decision: 'approve' | 'reject') =>
@@ -285,6 +288,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
               // A pending weekday request already holds its slot; a pending weekend request holds none until approved
               const after = load ? (isWeekend(e.day) ? load.used + 1 : load.used) : 0;
               const full = Boolean(load && load.limit !== null && after > load.limit);
+              const overText = overNote.id === e.id ? overNote.text : '';
               return (
                 <li key={e.id} className="py-3 flex flex-col gap-2 text-xs">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -311,11 +315,12 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                       <button disabled={busy || Boolean(full)} onClick={() => decide(e, 'approve')} className={primary}>Approve</button>
                       {full && (
                         <>
-                          <input value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="Reason to go over the limit" maxLength={300} className={`${input} min-w-[12rem]`} aria-label="Reason for approving over the limit" />
-                          <button disabled={busy || !note.trim()} onClick={() => decide(e, 'approve', true)} className={outline}>Approve over the limit</button>
+                          <input value={overText} onChange={(ev) => setOverNote({ id: e.id, text: ev.target.value })} placeholder="Reason to go over the limit" maxLength={300} className={`${input} min-w-[12rem]`} aria-label="Reason for approving over the limit" />
+                          <button disabled={busy || !overText.trim()} onClick={() => decide(e, 'approve', true, overText)} className={outline}>Approve over the limit</button>
                         </>
                       )}
-                      <button disabled={busy} onClick={() => { setRejecting(e.id); setNote(''); }} className={outline}>Reject</button>
+                      {/* Text typed in the over-the-limit box carries into the reject box, so it is not lost */}
+                      <button disabled={busy} onClick={() => { setRejecting(e.id); setNote(overText); setOverNote({ id: '', text: '' }); }} className={outline}>Reject</button>
                     </div>
                   )}
                 </li>
