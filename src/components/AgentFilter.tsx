@@ -45,7 +45,7 @@ export function AgentFilter({ agents, selected, onChange }: AgentFilterProps) {
         <Filter className="w-3.5 h-3.5" /> {label} <ChevronDown className="w-3.5 h-3.5" />
       </button>
       {open && (
-        <div className="absolute left-0 lg:left-auto lg:right-0 top-full mt-1 z-40 w-64 max-w-[80vw] rounded-lg border border-slate-200 dark:border-line bg-white dark:bg-panel shadow-lg p-2">
+        <div className="absolute left-0 top-full mt-1 z-40 w-64 max-w-[80vw] rounded-lg border border-slate-200 dark:border-line bg-white dark:bg-panel shadow-lg p-2">
           <input
             autoFocus
             value={q}

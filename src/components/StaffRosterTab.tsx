@@ -248,14 +248,6 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
               ))}
             </select>
           )}
-          <AgentFilter
-            agents={team.agents}
-            selected={picked.map((a) => a.email)}
-            onChange={(emails) => {
-              setAgentFilter(emails);
-              if (cell && emails.length > 0 && !emails.includes(cell.email)) setCell(null);
-            }}
-          />
           {!isManager && (
             <button onClick={exportCsv} className={`${outline} inline-flex items-center gap-1.5`}><Download className="w-3.5 h-3.5" /> Export CSV</button>
           )}
@@ -292,16 +284,6 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
         </div>
       )}
 
-      {filtering && (
-        <div role="status" className="rounded-lg px-4 py-2.5 text-xs bg-slate-100 text-slate-700 dark:bg-white/5 dark:text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span>
-            Showing only <strong className="text-slate-950 dark:text-fg">{picked.map((a) => a.name).join(', ')}</strong>.
-            {hiddenPending + hiddenSwaps > 0 && ` ${hiddenPending + hiddenSwaps} more waiting for you from other agents.`} Limits, the counts under each date and exports still cover everyone.
-          </span>
-          <button onClick={() => setAgentFilter([])} className="font-bold underline">Show everyone</button>
-        </div>
-      )}
-
       {message && (
         <div role="status" className={`rounded-lg px-4 py-2.5 text-xs font-semibold ${message.ok ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300'}`}>{message.text}</div>
       )}
@@ -315,6 +297,12 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
         <h3 className="text-sm font-bold text-slate-950 dark:text-fg mb-3">
           Waiting for you {pendingList.length > 0 && <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">{pendingList.length}</span>}
         </h3>
+        {hiddenPending + hiddenSwaps > 0 && (
+          <p role="status" className="mb-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+            {hiddenPending + hiddenSwaps} more waiting for you from agents hidden by the filter.{' '}
+            <button onClick={() => setAgentFilter([])} className="underline">Show everyone</button>
+          </p>
+        )}
         {pendingList.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">{filtering ? 'Nothing waiting from the agents shown.' : 'Nothing waiting.'} Weekly offs, leave, swaps and cancellations show here for you to approve.</p>
         ) : (
@@ -467,6 +455,23 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
               setLimitDay(null);
             }}
           />
+        </div>
+
+        <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <AgentFilter
+            agents={team.agents}
+            selected={picked.map((a) => a.email)}
+            onChange={(emails) => {
+              setAgentFilter(emails);
+              if (cell && emails.length > 0 && !emails.includes(cell.email)) setCell(null);
+            }}
+          />
+          {filtering && (
+            <p role="status" className="text-[11px] text-slate-600 dark:text-slate-300">
+              The whole page shows only <strong className="text-slate-950 dark:text-fg">{picked.map((a) => a.name).join(', ')}</strong>. Limits, the counts under each date and exports still cover everyone.{' '}
+              <button onClick={() => setAgentFilter([])} className="font-bold underline">Show everyone</button>
+            </p>
+          )}
         </div>
 
         <div className="overflow-x-auto">
