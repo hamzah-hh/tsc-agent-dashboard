@@ -5,6 +5,7 @@ import { ATTENDANCE_FROM, ATTENDANCE_LABEL, AttendanceMark, isStaffCorrectionDay
 import { MARK_CLASS, PeriodBar } from './RosterCalendar';
 import { SwapCodeResetCard } from './WoSwapCode';
 import { ShiftPlanner } from './ShiftPlanner';
+import { AgentFilter } from './AgentFilter';
 import { RosterApiError, newRequestId, rosterApi } from '../utils/rosterApi';
 import { CARD } from './MetricTile';
 import { CHIP, chipClass, statusText } from './RosterTab';
@@ -63,6 +64,8 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
   const [rejectingSwap, setRejectingSwap] = useState<string | null>(null);
   const [error, setError] = useState<RosterApiError | null>(null);
   const [teamKey, setTeamKey] = useState('');
+  // Agents to show (emails); empty = everyone
+  const [agentFilter, setAgentFilter] = useState<string[]>([]);
   const [period, setPeriod] = useState<{ view: RosterView; offset: number }>({ view: 'cycle', offset: 0 });
   const [cell, setCell] = useState<{ email: string; day: string } | null>(null);
   const [limitDay, setLimitDay] = useState<string | null>(null);
@@ -197,7 +200,23 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
   }
   if (!team) return <div className={`${CARD} text-center text-xs text-slate-500 dark:text-slate-400`}>Loading the team roster...</div>;
 
-  const pendingList = approvals?.entries || [];
+  // The agent filter covers every list on this page; limits and the counts under each date stay the whole team's
+  const picked = team.agents.filter((a) => agentFilter.includes(a.email));
+  const filtering = picked.length > 0;
+  const pickedEmails = new Set(picked.map((a) => a.email));
+  const pickedNames = new Set(picked.map((a) => a.name));
+  const shows = (...emails: string[]) => !filtering || emails.some((e) => pickedEmails.has(e));
+  const showsName = (name: string | null) => !filtering || (name !== null && pickedNames.has(name));
+  const shownAgents = filtering ? picked : team.agents;
+  const allPending = approvals?.entries || [];
+  const pendingList = allPending.filter((e) => shows(e.agentEmail));
+  const hiddenPending = allPending.length - pendingList.length;
+  const workedOff = (team.workedOff || []).filter((w) => shows(w.agentEmail));
+  const allSwaps = swaps.filter((s) => s.status === 'awaiting_tl' || s.status === 'awaiting_partner');
+  const openSwaps = allSwaps.filter((s) => shows(s.requesterEmail, s.partnerEmail));
+  const hiddenSwaps = allSwaps.filter((s) => s.status === 'awaiting_tl').length - openSwaps.filter((s) => s.status === 'awaiting_tl').length;
+  const noWo = team.noWo.map((w) => ({ ...w, agents: w.agents.filter((n) => showsName(n)) })).filter((w) => w.agents.length > 0);
+  const auditShown = audit?.filter((a) => showsName(a.agentName));
   const selEntry = cell ? byAgentDay.get(`${cell.email}|${cell.day}`) : undefined;
   const selInfo = cell ? dayMap.get(cell.day) : undefined;
   const selAgent = cell ? team.agents.find((a) => a.email === cell.email) : undefined;
@@ -223,12 +242,20 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {isManager && team.teamKeys.length > 1 && (
-            <select value={team.teamKey} onChange={(e) => { setTeamKey(e.target.value); setCell(null); setLimitDay(null); }} className={input} aria-label="Team">
+            <select value={team.teamKey} onChange={(e) => { setTeamKey(e.target.value); setAgentFilter([]); setCell(null); setLimitDay(null); }} className={input} aria-label="Team">
               {team.teamKeys.map((k) => (
                 <option key={k} value={k}>{k.startsWith('loc:') ? `${k.slice(4)} (no TL)` : k}</option>
               ))}
             </select>
           )}
+          <AgentFilter
+            agents={team.agents}
+            selected={picked.map((a) => a.email)}
+            onChange={(emails) => {
+              setAgentFilter(emails);
+              if (cell && emails.length > 0 && !emails.includes(cell.email)) setCell(null);
+            }}
+          />
           {!isManager && (
             <button onClick={exportCsv} className={`${outline} inline-flex items-center gap-1.5`}><Download className="w-3.5 h-3.5" /> Export CSV</button>
           )}
@@ -265,6 +292,16 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
         </div>
       )}
 
+      {filtering && (
+        <div role="status" className="rounded-lg px-4 py-2.5 text-xs bg-slate-100 text-slate-700 dark:bg-white/5 dark:text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>
+            Showing only <strong className="text-slate-950 dark:text-fg">{picked.map((a) => a.name).join(', ')}</strong>.
+            {hiddenPending + hiddenSwaps > 0 && ` ${hiddenPending + hiddenSwaps} more waiting for you from other agents.`} Limits, the counts under each date and exports still cover everyone.
+          </span>
+          <button onClick={() => setAgentFilter([])} className="font-bold underline">Show everyone</button>
+        </div>
+      )}
+
       {message && (
         <div role="status" className={`rounded-lg px-4 py-2.5 text-xs font-semibold ${message.ok ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300'}`}>{message.text}</div>
       )}
@@ -279,7 +316,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
           Waiting for you {pendingList.length > 0 && <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">{pendingList.length}</span>}
         </h3>
         {pendingList.length === 0 ? (
-          <p className="text-xs text-slate-500 dark:text-slate-400">Nothing waiting. Weekly offs, leave, swaps and cancellations show here for you to approve.</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{filtering ? 'Nothing waiting from the agents shown.' : 'Nothing waiting.'} Weekly offs, leave, swaps and cancellations show here for you to approve.</p>
         ) : (
           <ul className="divide-y divide-slate-100 dark:divide-line">
             {pendingList.map((e) => {
@@ -335,15 +372,15 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
         )}
       </div>
 
-      {(team.workedOff || []).length > 0 && (
+      {workedOff.length > 0 && (
         <div className={`${CARD} border-amber-300 dark:border-amber-500/40`}>
           <h3 className="text-sm font-bold text-slate-950 dark:text-fg mb-1 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-500" /> Worked on a day off
-            <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">{team.workedOff!.length}</span>
+            <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">{workedOff.length}</span>
           </h3>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">These agents were staffed 4h 30m or more on an approved day off. Click the day in the grid below to withdraw that weekly off (with a reason), then give them another day off.</p>
           <ul className="divide-y divide-slate-100 dark:divide-line text-xs">
-            {team.workedOff!.map((w) => (
+            {workedOff.map((w) => (
               <li key={w.entryId} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-bold text-slate-950 dark:text-fg">{w.agentName}</span>
                 <span className="font-mono text-slate-700 dark:text-slate-300">{dayLabel(w.day)}</span>
@@ -354,13 +391,13 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
         </div>
       )}
 
-      {swaps.some((s) => s.status === 'awaiting_tl' || s.status === 'awaiting_partner') && (
+      {openSwaps.length > 0 && (
         <div className={CARD}>
           <h3 className="text-sm font-bold text-slate-950 dark:text-fg mb-3">
-            Swaps {swaps.filter((s) => s.status === 'awaiting_tl').length > 0 && <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">{swaps.filter((s) => s.status === 'awaiting_tl').length}</span>}
+            Swaps {openSwaps.filter((s) => s.status === 'awaiting_tl').length > 0 && <span className="ml-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">{openSwaps.filter((s) => s.status === 'awaiting_tl').length}</span>}
           </h3>
           <ul className="divide-y divide-slate-100 dark:divide-line">
-            {swaps.filter((s) => s.status === 'awaiting_tl' || s.status === 'awaiting_partner').map((s) => (
+            {openSwaps.map((s) => (
               <li key={s.id} className="py-3 text-xs space-y-2">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="font-bold text-slate-950 dark:text-fg">{s.requesterName} and {s.partnerName}</span>
@@ -459,7 +496,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
               </tr>
             </thead>
             <tbody>
-              {team.agents.map((a) => (
+              {shownAgents.map((a) => (
                 <tr key={a.email} className="border-t border-slate-100 dark:border-line">
                   <td className="sticky left-0 z-10 bg-white dark:bg-panel px-2 py-1 whitespace-nowrap font-semibold text-slate-900 dark:text-fg">{a.name}</td>
                   {days.map((d) => {
@@ -572,26 +609,26 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
           </div>
         )}
 
-        {team.noWo.some((w) => w.agents.length > 0) && (
+        {noWo.length > 0 && (
           <div className="mt-4 text-xs text-slate-600 dark:text-slate-300 space-y-1">
             <p className="font-bold text-slate-950 dark:text-fg">No weekly off yet</p>
-            {team.noWo.filter((w) => w.agents.length > 0).map((w) => (
+            {noWo.map((w) => (
               <p key={w.weekStart}><span className="font-mono">Week of {dayLabel(w.weekStart)}:</span> {w.agents.join(', ')}</p>
             ))}
           </div>
         )}
       </div>
 
-      <ShiftPlanner getIdToken={getIdToken} teamKey={team.teamKey} onChanged={onChanged} />
+      <ShiftPlanner getIdToken={getIdToken} teamKey={team.teamKey} only={filtering ? picked.map((a) => a.email) : undefined} onChanged={onChanged} />
 
       <SwapCodeResetCard getIdToken={getIdToken} />
 
       {showAudit && (
         <div className={CARD}>
           <h3 className="text-sm font-bold text-slate-950 dark:text-fg mb-3">History</h3>
-          {!audit ? (
+          {!auditShown ? (
             <p className="text-xs text-slate-500 dark:text-slate-400">Loading...</p>
-          ) : audit.length === 0 ? (
+          ) : auditShown.length === 0 ? (
             <p className="text-xs text-slate-500 dark:text-slate-400">Nothing yet.</p>
           ) : (
             <div className="overflow-x-auto max-h-96 overflow-y-auto">
@@ -600,7 +637,7 @@ export function StaffRosterTab({ getIdToken, userRole, onChanged }: StaffRosterT
                   <tr><th className="py-1 pr-3">When (UTC)</th><th className="py-1 pr-3">Who</th><th className="py-1 pr-3">Did</th><th className="py-1 pr-3">Agent</th><th className="py-1 pr-3">Day</th><th className="py-1">Note</th></tr>
                 </thead>
                 <tbody>
-                  {audit.map((a) => (
+                  {auditShown.map((a) => (
                     <tr key={a.id} className="border-t border-slate-100 dark:border-line">
                       <td className="py-1 pr-3 font-mono whitespace-nowrap">{a.at.replace('T', ' ').slice(0, 16)}</td>
                       <td className="py-1 pr-3">{a.actor} <span className="text-slate-400">({a.actorRole})</span></td>

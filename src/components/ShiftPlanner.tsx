@@ -8,6 +8,8 @@ interface ShiftPlannerProps {
   getIdToken: () => Promise<string>;
   /** the team shown in the roster above */
   teamKey: string;
+  /** show only these agents (emails); undefined = everyone. "Set all" then changes only them. */
+  only?: string[];
   onChanged?: () => void;
 }
 
@@ -29,7 +31,7 @@ const EXPORTS = [
  * Shift start times for Store and Pre Sales callers, one week at a time. A TL picks a time per day, or one time for
  * an agent's whole week, or for everyone; days off (WO, PL) cannot get a time. Saving sends only what changed.
  */
-export function ShiftPlanner({ getIdToken, teamKey, onChanged }: ShiftPlannerProps) {
+export function ShiftPlanner({ getIdToken, teamKey, only, onChanged }: ShiftPlannerProps) {
   const today = istDay(Date.now());
   const [week, setWeek] = useState(() => weekStart(today));
   const [data, setData] = useState<RosterShiftsResponse | null>(null);
@@ -74,11 +76,14 @@ export function ShiftPlanner({ getIdToken, teamKey, onChanged }: ShiftPlannerPro
   const setRow = (email: string, v: string) => {
     for (const d of days) if (editable(email, d)) setCell(email, d, v);
   };
+  const agents = (data?.agents || []).filter((a) => !only || only.includes(a.email));
   const setAll = (v: string) => {
-    for (const a of data?.agents || []) setRow(a.email, v);
+    for (const a of agents) setRow(a.email, v);
   };
 
   const changes = Object.entries(edits);
+  // Changes made before the filter was set are kept and saved too: say so
+  const hiddenChanges = only ? changes.filter(([k]) => !only.includes(k.split('|')[0])).length : 0;
   const save = async () => {
     setBusy(true);
     setMessage(null);
@@ -170,18 +175,21 @@ export function ShiftPlanner({ getIdToken, teamKey, onChanged }: ShiftPlannerPro
             </tr>
           </thead>
           <tbody>
-            <tr className="border-t border-slate-100 dark:border-line">
-              <td className="sticky left-0 z-10 bg-white dark:bg-panel px-2 py-1 whitespace-nowrap text-slate-500 dark:text-slate-400 italic">Everyone</td>
+            {agents.length > 0 && <tr className="border-t border-slate-100 dark:border-line">
+              <td className="sticky left-0 z-10 bg-white dark:bg-panel px-2 py-1 whitespace-nowrap text-slate-500 dark:text-slate-400 italic">{only ? 'Agents shown' : 'Everyone'}</td>
               <td className="px-1 py-1">
-                <select aria-label="Set everyone's week" value="-" onChange={(e) => e.target.value !== '-' && setAll(e.target.value === CLEAR ? '' : e.target.value)} className={input}>
+                <select aria-label={only ? 'Set the week of the agents shown' : "Set everyone's week"} value="-" onChange={(e) => e.target.value !== '-' && setAll(e.target.value === CLEAR ? '' : e.target.value)} className={input}>
                   <option value="-">Set all...</option>
                   {SHIFT_TIMES.map((t) => <option key={t} value={t}>{shiftLabel(t)}</option>)}
                   <option value={CLEAR}>Clear all</option>
                 </select>
               </td>
               <td colSpan={7} />
-            </tr>
-            {data.agents.map((a) => (
+            </tr>}
+            {agents.length === 0 && (
+              <tr><td colSpan={9} className="px-2 py-2 text-slate-500 dark:text-slate-400">None of the agents shown has shift times (Store and Pre Sales callers only).</td></tr>
+            )}
+            {agents.map((a) => (
               <tr key={a.email} className="border-t border-slate-100 dark:border-line">
                 <td className="sticky left-0 z-10 bg-white dark:bg-panel px-2 py-1 whitespace-nowrap font-semibold text-slate-900 dark:text-fg">
                   {a.name}
@@ -237,6 +245,7 @@ export function ShiftPlanner({ getIdToken, teamKey, onChanged }: ShiftPlannerPro
           {changes.length ? `Save ${changes.length} change${changes.length === 1 ? '' : 's'}` : 'Save'}
         </button>
         {changes.length > 0 && <button type="button" disabled={busy} onClick={() => setEdits({})} className={outline}>Undo changes</button>}
+        {hiddenChanges > 0 && <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">{hiddenChanges} of these for agents hidden by the filter</span>}
         <span className="ml-auto flex items-center gap-2">
           <select aria-label="Shift export period" value={exportChoice} onChange={(e) => setExportChoice(e.target.value)} className={input}>
             {EXPORTS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
