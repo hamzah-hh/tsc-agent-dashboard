@@ -1,4 +1,3 @@
-import React from 'react';
 import { AlertCircle } from 'lucide-react';
 
 /** Whole days between a YYYY-MM-DD date and today in IST (positive = the date is in the past). */

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { SyncLogRecord } from '../shared/types';
 import { formatNumberINR } from '../shared/incentive';
 import { SortTh } from './SortTh';
@@ -6,7 +6,7 @@ import { DateRangeFilter, inDateRange, useDateRange } from './DateRangeFilter';
 import { useSort } from '../utils/useSort';
 import { ExportCsvButton } from './ExportCsvButton';
 import { csvName, csvStamp } from '../utils/csv';
-import { RefreshCw, CheckCircle, AlertTriangle, XCircle, Database, AlertCircle, ExternalLink, FileSpreadsheet } from 'lucide-react';
+import { RefreshCw, CheckCircle, XCircle, ExternalLink, FileSpreadsheet } from 'lucide-react';
 
 const istDay = (iso: string) => new Date(new Date(iso).getTime() + 5.5 * 3600e3).toISOString().slice(0, 10);
 

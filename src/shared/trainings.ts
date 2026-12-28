@@ -277,6 +277,8 @@ export interface AgentQuestionDTO {
 }
 
 export interface PktAttemptDTO {
+  /** whose attempt it is (official email): answers kept in the browser are only ever sent again for this agent */
+  agent: string;
   pkt: PktHeader;
   questions: AgentQuestionDTO[];
   endsAt: string;

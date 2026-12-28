@@ -1,19 +1,16 @@
 import { SortTh } from './SortTh';
 import { useSort } from '../utils/useSort';
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Clock,
-  ShieldCheck,
   RotateCcw,
   Check,
-  AlertTriangle,
   Users,
   Timer,
   Settings2,
-  Calendar,
   AlertCircle,
 } from 'lucide-react';
-import { AppConfig, LoginTrackerConfig } from '../shared/types';
+import { AppConfig } from '../shared/types';
 import { soundFx } from '../utils/audio';
 import { ExportCsvButton } from './ExportCsvButton';
 import { csvName, csvStamp } from '../utils/csv';

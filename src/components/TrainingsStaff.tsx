@@ -139,6 +139,7 @@ function UploadPkt({ getIdToken, locations, agents, onUploaded }: { getIdToken: 
   const [csv, setCsv] = useState('');
   const [busy, setBusy] = useState(false);
   const [serverErrors, setServerErrors] = useState<string[] | null>(null);
+  const [unsure, setUnsure] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [showGuide, setShowGuide] = useState(true);
 
@@ -156,6 +157,7 @@ function UploadPkt({ getIdToken, locations, agents, onUploaded }: { getIdToken: 
     setServerErrors(null);
     setDone(null);
     if (!f) return;
+    setUnsure(false);
     setFileName(f.name);
     if (!/\.csv$/i.test(f.name)) {
       setCsv('');
@@ -169,8 +171,8 @@ function UploadPkt({ getIdToken, locations, agents, onUploaded }: { getIdToken: 
     setBusy(true);
     setServerErrors(null);
     try {
-      const out = await rosterApi<{ pkt: { id: number; topic: string; questionCount: number; passingMarks: number }; mcq: number; paragraph: number }>(getIdToken, 'POST', '/api/trainings/pkts', { ...meta, csv });
-      setDone(`PKT ${out.pkt.id} "${out.pkt.topic}" is live: ${out.pkt.questionCount} question${out.pkt.questionCount === 1 ? '' : 's'} (${out.mcq} MCQ, ${out.paragraph} paragraph), ${out.pkt.passingMarks} needed to pass. The agents are reminded every 6 hours until they complete it.`);
+      const out = await rosterApi<{ pkt: { id: number; topic: string; questionCount: number; passingMarks: number }; mcq: number; paragraph: number; already?: boolean }>(getIdToken, 'POST', '/api/trainings/pkts', { ...meta, csv });
+      setDone(`${out.already ? 'This PKT was already uploaded, so it was not added again. ' : ''}PKT ${out.pkt.id} "${out.pkt.topic}" is live: ${out.pkt.questionCount} question${out.pkt.questionCount === 1 ? '' : 's'} (${out.mcq} MCQ, ${out.paragraph} paragraph), ${out.pkt.passingMarks} needed to pass. The agents are reminded every 6 hours until they complete it.`);
       setCsv('');
       setFileName('');
       setTopic('');
@@ -178,7 +180,9 @@ function UploadPkt({ getIdToken, locations, agents, onUploaded }: { getIdToken: 
       onUploaded();
     } catch (err: any) {
       const body = err?.body || {};
-      setServerErrors(Array.isArray(body.errors) && body.errors.length ? body.errors : [err?.message || 'The upload did not work. Try again.']);
+      // No answer, or a server error: the PKT may or may not have been saved. Uploading it again never adds it twice
+      setUnsure(!(err instanceof RosterApiError) || err.status >= 500);
+      setServerErrors(Array.isArray(body.errors) && body.errors.length ? body.errors : [err instanceof RosterApiError ? err.message : 'The server could not be reached.']);
     } finally {
       setBusy(false);
     }
@@ -305,7 +309,7 @@ function UploadPkt({ getIdToken, locations, agents, onUploaded }: { getIdToken: 
       )}
       {serverErrors && (
         <div className="mt-3 rounded-lg border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-300" role="alert">
-          <p className="font-bold flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" /> The upload failed. Nothing was saved.</p>
+          <p className="font-bold flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" /> {unsure ? 'The upload was not confirmed. Press Upload PKT again: if it was saved, it is not added twice.' : 'The upload failed. Nothing was saved.'}</p>
           <ul className="mt-2 list-disc pl-5 space-y-0.5">{serverErrors.map((e, i) => <li key={i}>{e}</li>)}</ul>
         </div>
       )}

@@ -30,9 +30,6 @@ import { StackedSection, StackedSections } from './StackedSections';
 import { calculateProjection, calculateRemainingWorkingDays } from '../shared/planning';
 import {
   RotateCcw,
-  Calendar,
-  MapPin,
-  Briefcase,
   AlertCircle,
   Home,
   CalendarDays,
@@ -40,7 +37,9 @@ import {
   TrendingUp,
   FileSpreadsheet,
   PhoneCall,
-  Timer, GraduationCap } from 'lucide-react';
+  Timer,
+  GraduationCap,
+} from 'lucide-react';
 import { soundFx } from '../utils/audio';
 
 interface AgentViewProps {
@@ -240,7 +239,7 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
         {
           id: 'actual',
           title: 'Actual',
-          node: <PreSalesActualTab agentRecord={agentRecord} plan={preSalesPlan} cycle={activeCycle} onNavigateToSimulator={() => jump('simulator')} />,
+          node: <PreSalesActualTab agentRecord={agentRecord} plan={preSalesPlan} cycle={activeCycle} />,
         },
         {
           id: 'simulator',
@@ -271,7 +270,6 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
                 setSimPresetSales(targetSales);
                 jump('simulator');
               }}
-              onNavigateToActual={() => jump('actual')}
               ladder={
                 agentRecord?.result && agentRecord.totals ? (
                   <MilestoneLadder
@@ -320,7 +318,6 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
                 setSimPresetSales(targetSales);
                 jump('simulator');
               }}
-              onNavigateToActual={() => jump('actual')}
             />
           ),
         },
@@ -330,7 +327,6 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
           node: (
             <SimulatorTab
               plan={plan}
-              agentType={agentType}
               initialSales={initialSales}
               initialAvgConnects={initialAvgConnects}
               initialAvgTalkMinutes={initialAvgTalkMinutes}
@@ -346,7 +342,7 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
         {
           id: 'team-revenue',
           title: 'Team Revenue',
-          node: <TeamRevenueTab getIdToken={getIdToken} agentLocation={agentRecord?.location || 'Dighe'} agentType={agentType} />,
+          node: <TeamRevenueTab getIdToken={getIdToken} agentLocation={agentRecord?.location || 'Dighe'} />,
         },
         {
           id: 'day-on-day',
@@ -354,7 +350,6 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
           node: (
             <DayOnDayView
               userRole="agent"
-              userEmail={agentRecord?.officialEmail || officialEmail}
               targetAgentEmail={agentRecord?.officialEmail || officialEmail}
               targetAgentName={agentRecord?.name}
               lockAgent={true}
@@ -555,11 +550,9 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
       ) : activeTab === 'rawData' ? (
         <RawDataView
           userRole="agent"
-          userEmail={agentRecord?.officialEmail || officialEmail}
           targetAgentEmail={agentRecord?.officialEmail || officialEmail}
           targetAgentName={agentRecord?.name}
           lockAgent={true}
-          userLocation={agentRecord?.location}
           getIdToken={getIdToken}
         />
       ) : (

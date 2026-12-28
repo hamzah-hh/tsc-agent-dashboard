@@ -6,7 +6,6 @@ import {
   RawVisitRecord,
   LocationRevenueData,
   LocationRevenueAgentRow,
-  AgentRecord,
 } from './src/shared/types';
 
 export const DEFAULT_RAW_SHEET_URL =

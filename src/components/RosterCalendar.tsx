@@ -1,4 +1,3 @@
-import React from 'react';
 import { ChevronLeft, ChevronRight, Lock } from 'lucide-react';
 import { ATTENDANCE_LABEL, AttendanceMark, RosterAttendanceDay, RosterDayInfo, RosterEntryDTO, RosterPeriod, RosterView, addDays, dayLabel, durationText, periodOf, weekEnd, weekStart } from '../shared/roster';
 

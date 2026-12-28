@@ -11,14 +11,11 @@ import {
   ArrowUpRight,
   PhoneCall,
   Clock,
-  Layers,
-  ChevronRight,
-  Target,
 } from 'lucide-react';
 import { AgentRecord, Plan, PlanClass } from '../shared/types';
 import { classLimitText, isNotQualifiedClass, notQualifiedText } from '../shared/classes';
 import { isOn, isSlabPlan, ladderLabel } from '../shared/plans';
-import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
+import { formatCurrencyINR } from '../shared/incentive';
 import { minSalesForClass } from '../shared/planning';
 import { soundFx } from '../utils/audio';
 

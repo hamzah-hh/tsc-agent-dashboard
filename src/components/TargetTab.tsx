@@ -2,22 +2,15 @@ import React, { useState } from 'react';
 import { round2 } from '../utils/format';
 import {
   Target,
-  TrendingUp,
   Award,
   CheckCircle2,
-  AlertTriangle,
   Clock,
   PhoneCall,
-  Sparkles,
-  Zap,
   ArrowRight,
   Calculator,
-  Compass,
   Flame,
   Check,
-  Building,
   Store,
-  Calendar,
 } from 'lucide-react';
 import { AgentRecord, Cycle, Plan } from '../shared/types';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
@@ -29,14 +22,12 @@ import {
 import { classLimitText, classSteps, isNotQualifiedClass, lakhs, scaleMaxPct } from '../shared/classes';
 import { isOn, isSlabPlan } from '../shared/plans';
 import { soundFx } from '../utils/audio';
-import { fireGoldenCelebration, fireMilestoneBurst } from '../utils/confetti';
 
 interface TargetTabProps {
   agentRecord: AgentRecord | null;
   plan: Plan;
   cycle: Cycle;
   onNavigateToSimulator?: (presetSales?: number) => void;
-  onNavigateToActual?: () => void;
   /** 'banner': only the target console on top; 'rest': everything below it; default both. */
   part?: 'banner' | 'rest' | 'all';
   /** Shown inside the console card (the class progression highway). */
@@ -48,7 +39,6 @@ export const TargetTab: React.FC<TargetTabProps> = ({
   plan,
   cycle,
   onNavigateToSimulator,
-  onNavigateToActual,
   part = 'all',
   ladder,
 }) => {
@@ -70,7 +60,7 @@ export const TargetTab: React.FC<TargetTabProps> = ({
     );
   }
 
-  const { totals, quality, absentDays, lastDataDate, result, agentType } = agentRecord;
+  const { totals, quality, lastDataDate, result, agentType } = agentRecord;
   const isHO = agentType === 'HO';
   const tierDisplayName = isHO ? 'Head Office Tier (HO)' : 'Retail Store Tier (STORE)';
 

@@ -1,7 +1,7 @@
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import crypto from 'crypto';
-import { adminAuth, adminDb, requestContext, verifyFirebaseIdToken } from './server-firebase-admin';
+import { adminDb, requestContext, verifyFirebaseIdToken } from './server-firebase-admin';
 import { loadEnv } from './server-env';
 import {
   clearTestData,

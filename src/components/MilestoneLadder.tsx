@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trophy, ChevronRight, Award, Flame, Zap, Crown, CheckCircle2 } from 'lucide-react';
+import { ChevronRight, Award, Flame, Zap, Crown, CheckCircle2 } from 'lucide-react';
 import { Plan } from '../shared/types';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
 import { classRank, classSteps } from '../shared/classes';

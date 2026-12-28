@@ -2,22 +2,18 @@ import { SortTh } from './SortTh';
 import { cachedGet } from '../utils/apiCache';
 import { DateRangeFilter, inDateRange, useDateRange } from './DateRangeFilter';
 import { useSort } from '../utils/useSort';
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { TeamRevenueDoc } from '../shared/types';
-import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
+import { formatCurrencyINR } from '../shared/incentive';
 import {
   TrendingUp,
   ShoppingBag,
   Smartphone,
   Layers,
   Store,
-  Calendar,
   RotateCcw,
   ShieldCheck,
-  Search,
   Download,
-  DollarSign,
-  PieChart,
   AlertCircle,
 } from 'lucide-react';
 import { soundFx } from '../utils/audio';
@@ -26,10 +22,9 @@ import { RevenueDiscrepancyForm } from './RevenueDiscrepancyForm';
 interface TeamRevenueTabProps {
   getIdToken: () => Promise<string>;
   agentLocation: string;
-  agentType: string;
 }
 
-export function TeamRevenueTab({ getIdToken, agentLocation, agentType }: TeamRevenueTabProps) {
+export function TeamRevenueTab({ getIdToken, agentLocation }: TeamRevenueTabProps) {
   const [data, setData] = useState<TeamRevenueDoc | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);

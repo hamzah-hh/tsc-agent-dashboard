@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { DateRangeFilter, inDateRange, useDateRange } from './DateRangeFilter';
 import {
   BarChart,
@@ -20,22 +20,15 @@ import { calculateRemainingWorkingDays } from '../shared/planning';
 import { AnimatedCounter } from './AnimatedCounter';
 import { ExportCsvButton } from './ExportCsvButton';
 import { csvName, csvStamp } from '../utils/csv';
-import { soundFx } from '../utils/audio';
 import {
-  AlertTriangle,
-  Calculator,
   Calendar,
   CheckCircle2,
   Clock,
-  Flame,
-  Info,
   Lock,
   PhoneIncoming,
   ShieldCheck,
   Sparkles,
-  Target,
   Unlock,
-  Zap,
 } from 'lucide-react';
 import { isOn } from '../shared/plans';
 
@@ -43,7 +36,6 @@ interface PreSalesActualTabProps {
   agentRecord: AgentRecord | null;
   plan: PreSalesPlan;
   cycle: Cycle;
-  onNavigateToSimulator?: () => void;
 }
 
 
@@ -158,7 +150,7 @@ function TierCard({
   );
 }
 
-export function PreSalesActualTab({ agentRecord, plan, cycle, onNavigateToSimulator }: PreSalesActualTabProps) {
+export function PreSalesActualTab({ agentRecord, plan, cycle }: PreSalesActualTabProps) {
   // Hooks stay above every early return
   // Data-date range for the daily chart and its CSV (the headline numbers stay for the whole cycle)
   const workedDays = (agentRecord?.daily || []).filter((d) => d.day > 0);

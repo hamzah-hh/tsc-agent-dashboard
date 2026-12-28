@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { round2 } from '../utils/format';
 import { Plan, ProcessedMetrics } from '../shared/types';
 import { calculateFromMetrics, formatCurrencyINR, formatNumberINR, roundHalfUp } from '../shared/incentive';
 import { classRank, classSteps } from '../shared/classes';
-import { Calculator, RotateCcw, TrendingUp, Award, Sparkles, Flame, CheckCircle, Zap } from 'lucide-react';
+import { Calculator, RotateCcw, TrendingUp, Sparkles, Zap } from 'lucide-react';
 import { AnimatedCounter } from './AnimatedCounter';
 import { soundFx } from '../utils/audio';
 import { fireMilestoneBurst } from '../utils/confetti';
@@ -11,7 +11,6 @@ import { isOn, isSlabPlan } from '../shared/plans';
 
 interface SimulatorTabProps {
   plan: Plan;
-  agentType: 'HO' | 'STORE';
   initialSales: number;
   initialAvgConnects: number;
   initialAvgTalkMinutes: number;
@@ -25,7 +24,6 @@ interface SimulatorTabProps {
 
 export function SimulatorTab({
   plan,
-  agentType,
   initialSales,
   initialAvgConnects,
   initialAvgTalkMinutes,

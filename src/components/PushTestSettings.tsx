@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { BellRing } from 'lucide-react';
 import { RosterApiError, rosterApi } from '../utils/rosterApi';
 import { PushToggle } from './PushToggle';

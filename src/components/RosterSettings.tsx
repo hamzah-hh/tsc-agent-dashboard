@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { CalendarDays, Plus, Trash2 } from 'lucide-react';
 import { AppConfig } from '../shared/types';
 import { RosterApiError, rosterApi } from '../utils/rosterApi';

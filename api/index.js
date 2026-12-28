@@ -6610,6 +6610,7 @@ var norm3 = (s) => normalizeEmail(s);
 var isTestAgent2 = (a) => Boolean(a.isTest) || isTestAgentIdentifier(a.officialEmail, a.name);
 var iso = (v) => v ? new Date(v).toISOString() : null;
 var GRACE_MS = 2e4;
+var START_REPLAY_MS = 2 * 6e4;
 var clock2 = () => Date.now();
 var tick = null;
 async function pktReminderTick(appConfig) {
@@ -6771,13 +6772,7 @@ function registerTrainingRoutes(api, ctx) {
       const today = istDay(nowMs);
       const email = norm3(w.agent.officialEmail);
       const atts = await db.query(`SELECT ${ATT_COLS} FROM training_attempt WHERE agent_email = $1`, [email]);
-      for (const a of atts) {
-        if (!a.submitted_at) {
-          const late = new Date(a.ends_at).getTime() + GRACE_MS < nowMs;
-          const done = await finish(db, Number(a.pkt_id), email, late ? "time_up" : "left_page");
-          if (done) Object.assign(a, done);
-        }
-      }
+      await finishOverdue(db, atts, nowMs);
       const byPkt = new Map(atts.map((a) => [String(a.pkt_id), a]));
       const pkts = await db.query(`SELECT ${PKT_COLS} FROM training_pkt ORDER BY id DESC`);
       const items = pkts.filter((p) => assigned(p, w.agent) && (p.status === "active" || byPkt.has(String(p.id)))).map((p) => {
@@ -6785,7 +6780,7 @@ function registerTrainingRoutes(api, ctx) {
         return { ...header(p), status: statusOf(p, a, today), score: a?.score ?? void 0, passed: a?.passed ?? void 0, submittedAt: iso(a?.submitted_at), submitReason: a?.submit_reason ?? null };
       });
       await pktReminderTick(w.appConfig);
-      return res.json({ today, items });
+      return res.json({ today, agent: email, items });
     })
   );
   api.post(
@@ -6802,14 +6797,21 @@ function registerTrainingRoutes(api, ctx) {
       if (today < p.pkt_date) throw new TrainingError(409, `This PKT opens on ${p.pkt_date}.`);
       if (today > p.due_date) throw new TrainingError(409, "The due date of this PKT has passed.");
       const email = norm3(w.agent.officialEmail);
-      const ends = new Date(nowMs + p.duration_min * 6e4).toISOString();
+      const qs = await db.query(`SELECT q_no, kind, question, options FROM training_question WHERE pkt_id = $1 ORDER BY q_no`, [id]);
+      if (qs.length !== Number(p.question_count)) throw new TrainingError(409, "This PKT is not complete. Ask your trainer to upload it again.");
+      let ends = new Date(nowMs + p.duration_min * 6e4).toISOString();
       const ins = await db.query(
         `INSERT INTO training_attempt (pkt_id, agent_email, started_at, ends_at) VALUES ($1, $2, $3::timestamptz, $4::timestamptz) ON CONFLICT DO NOTHING RETURNING pkt_id`,
         [id, email, new Date(nowMs).toISOString(), ends]
       );
-      if (!ins.length) throw new TrainingError(409, "You have already taken this PKT. It cannot be taken again.");
-      const qs = await db.query(`SELECT q_no, kind, question, options FROM training_question WHERE pkt_id = $1 ORDER BY q_no`, [id]);
+      if (!ins.length) {
+        const att = (await db.query(`SELECT ${ATT_COLS} FROM training_attempt WHERE pkt_id = $1 AND agent_email = $2`, [id, email]))[0];
+        const lost = att && !att.submitted_at && nowMs - new Date(att.started_at).getTime() <= START_REPLAY_MS && new Date(att.ends_at).getTime() > nowMs && Object.keys(att.answers || {}).length === 0;
+        if (!lost) throw new TrainingError(409, "You have already taken this PKT. It cannot be taken again.");
+        ends = iso(att.ends_at);
+      }
       const body = {
+        agent: email,
         pkt: header(p),
         questions: qs.map((q) => ({ qNo: q.q_no, kind: q.kind, question: q.question, options: q.kind === "MCQ" ? q.options : [] })),
         endsAt: ends,
@@ -6852,11 +6854,13 @@ function registerTrainingRoutes(api, ctx) {
       const db = await needDb();
       const id = Number(req.params.id);
       const email = norm3(w.agent.officialEmail);
-      const att = (await db.query(`SELECT ${ATT_COLS} FROM training_attempt WHERE pkt_id = $1 AND agent_email = $2`, [id, email]))[0];
+      if (req.body?.agent && norm3(req.body.agent) !== email) throw new TrainingError(403, "These answers belong to another agent.");
+      const readAttempt = async () => (await db.query(`SELECT ${ATT_COLS} FROM training_attempt WHERE pkt_id = $1 AND agent_email = $2`, [id, email]))[0];
+      const att = await readAttempt();
       if (!att) throw new TrainingError(404, "You have not started this PKT.");
       const late = new Date(att.ends_at).getTime() + GRACE_MS < clock2();
       const asked = req.body?.reason === "left_page" ? "left_page" : req.body?.reason === "time_up" ? "time_up" : "submitted";
-      const done = await finish(db, id, email, late ? "time_up" : asked, late ? void 0 : cleanAnswers(req.body?.answers)) || att;
+      const done = await finish(db, id, email, late ? "time_up" : asked, late ? void 0 : cleanAnswers(req.body?.answers)) || await readAttempt();
       const p = (await db.query(`SELECT ${PKT_COLS} FROM training_pkt WHERE id = $1`, [id]))[0];
       return res.json({ score: done.score, total: p?.question_count, passingMarks: p?.passing_marks, passed: done.passed, reason: done.submit_reason });
     })
@@ -6922,22 +6926,49 @@ function registerTrainingRoutes(api, ctx) {
       const errors = [...metaErrors, ...parsed.ok ? [] : parsed.errors];
       if (errors.length || !parsed.ok) throw new TrainingError(400, `The PKT was not saved. Fix ${errors.length === 1 ? "this" : `these ${errors.length} things`} and upload again.`, errors);
       const qs = parsed.pkt.questions;
-      const pkt = (await db.query(
-        `INSERT INTO training_pkt (topic, pkt_date, due_date, duration_min, passing_marks, question_count, audience, created_by)
-           VALUES ($1, $2::date, $3::date, $4, $5, $6, $7::jsonb, $8) RETURNING ${PKT_COLS}`,
-        [meta.topic, meta.pktDate, meta.dueDate, meta.durationMin, parsed.pkt.passingMarks, qs.length, JSON.stringify(meta.audience), w.email]
-      ))[0];
-      await db.batch(
-        qs.map((q) => ({
-          text: `INSERT INTO training_question (pkt_id, q_no, kind, question, options, answer, keywords) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb)`,
-          params: [pkt.id, q.qNo, q.kind, q.question, JSON.stringify(q.options), q.answer, JSON.stringify(q.keywords)]
-        }))
-      );
+      const same = `p.status = 'active' AND p.created_by = $8::text AND p.topic = $1::text AND p.pkt_date = $2::date AND p.due_date = $3::date
+             AND p.duration_min = $4::int AND p.passing_marks = $5::int AND p.question_count = $6::int AND p.audience = $7::jsonb
+             AND NOT EXISTS (
+               SELECT 1 FROM q LEFT JOIN training_question t ON t.pkt_id = p.id AND t.q_no = q.q_no
+               WHERE ROW(t.kind, t.question, t.options, t.answer, t.keywords) IS DISTINCT FROM ROW(q.kind, q.question, q.options, q.answer, q.keywords))`;
+      const q = `q AS (SELECT * FROM jsonb_to_recordset($9::jsonb) AS x(q_no int, kind text, question text, options jsonb, answer int, keywords jsonb))`;
+      const params = [
+        meta.topic,
+        meta.pktDate,
+        meta.dueDate,
+        meta.durationMin,
+        parsed.pkt.passingMarks,
+        qs.length,
+        JSON.stringify(meta.audience),
+        w.email,
+        JSON.stringify(qs.map((x) => ({ q_no: x.qNo, kind: x.kind, question: x.question, options: x.options, answer: x.answer, keywords: x.keywords })))
+      ];
+      const [, added, saved] = await db.batch([
+        { text: `SELECT pg_advisory_xact_lock(hashtext('training_pkt_upload'))` },
+        {
+          text: `WITH ${q},
+             ins AS (
+               INSERT INTO training_pkt (topic, pkt_date, due_date, duration_min, passing_marks, question_count, audience, created_by)
+               SELECT $1::text, $2::date, $3::date, $4::int, $5::int, $6::int, $7::jsonb, $8::text
+               WHERE NOT EXISTS (SELECT 1 FROM training_pkt p WHERE ${same})
+               RETURNING id),
+             put AS (
+               INSERT INTO training_question (pkt_id, q_no, kind, question, options, answer, keywords)
+               SELECT ins.id, q.q_no, q.kind, q.question, q.options, q.answer, q.keywords FROM ins, q
+               RETURNING q_no)
+             SELECT id FROM ins`,
+          params
+        },
+        { text: `WITH ${q} SELECT ${PKT_COLS} FROM training_pkt p WHERE ${same} ORDER BY id DESC LIMIT 1`, params }
+      ]);
+      const pkt = saved[0];
+      const mcq = qs.filter((x) => x.kind === "MCQ").length;
+      if (!added.length) return res.json({ pkt: header(pkt), mcq, paragraph: qs.length - mcq, already: true });
       console.log(`[trainings] PKT ${pkt.id} "${meta.topic}" uploaded by ${w.email} (${qs.length} questions)`);
       const audienceEmails = w.everyone.filter((a) => assigned(pkt, a)).map((a) => norm3(a.officialEmail));
       if (audienceEmails.length) await db.query(`DELETE FROM training_reminder WHERE agent_email = ANY($1::text[])`, [audienceEmails]);
       lastRun = 0;
-      return res.json({ pkt: header(pkt), mcq: qs.filter((q) => q.kind === "MCQ").length, paragraph: qs.filter((q) => q.kind === "PARA").length });
+      return res.json({ pkt: header(pkt), mcq, paragraph: qs.length - mcq });
     })
   );
   api.post(

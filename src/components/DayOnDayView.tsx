@@ -1,13 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { SortTh } from './SortTh';
 import { cachedGet } from '../utils/apiCache';
 import { DateRangeFilter, inDateRange, useDateRange } from './DateRangeFilter';
 import { useSort } from '../utils/useSort';
-import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
+import { formatCurrencyINR } from '../shared/incentive';
 import {
   CalendarDays,
   TrendingUp,
-  TrendingDown,
   ArrowUpRight,
   ArrowDownRight,
   Users,
@@ -25,7 +24,6 @@ import { soundFx } from '../utils/audio';
 
 interface DayOnDayViewProps {
   userRole: 'superAdmin' | 'manager' | 'tl' | 'agent';
-  userEmail: string;
   getIdToken: () => Promise<string>;
   targetAgentEmail?: string;
   targetAgentName?: string;
@@ -76,7 +74,6 @@ interface TeamRosterItem {
 
 export function DayOnDayView({
   userRole,
-  userEmail,
   getIdToken,
   targetAgentEmail,
   targetAgentName,

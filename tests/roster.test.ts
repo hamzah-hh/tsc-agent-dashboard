@@ -1095,6 +1095,14 @@ export async function runRosterTests() {
       r = await call('POST', '/api/trainings/pkts', { token: tok(TRAINER), body: { ...meta, csv: good } });
       check('trainings: a good file is saved (2 MCQ, 1 paragraph, pass mark 2)', r.status === 200 && r.json.mcq === 2 && r.json.paragraph === 1 && r.json.pkt.passingMarks === 2 && r.json.pkt.questionCount === 3, r.text);
       const pktId = r.json.pkt.id;
+      r = await call('POST', '/api/trainings/pkts', { token: tok(TRAINER), body: { ...meta, csv: good } });
+      check('trainings: the same upload again (double click, lost answer) gives the same PKT, not a second one', r.status === 200 && r.json.already === true && r.json.pkt.id === pktId && r.json.mcq === 2, r.text);
+      const twice = await Promise.all([1, 2].map(() => call('POST', '/api/trainings/pkts', { token: tok(TRAINER), body: { ...meta, topic: 'Twice', audience: { types: ['PRE_SALES'], locations: [] }, csv: good } })));
+      check('trainings: two uploads at the same moment save one PKT', twice.every((x) => x.status === 200) && twice[0].json.pkt.id === twice[1].json.pkt.id && twice.filter((x) => x.json.already).length === 1, twice.map((x) => x.text).join(' '));
+      r = await call('POST', '/api/trainings/pkts', { token: tok(TRAINER), body: { ...meta, topic: 'Twice', audience: { types: ['PRE_SALES'], locations: [] }, csv: good.replace('Trial period?', 'How long is the trial?') } });
+      check('trainings: the same topic with a corrected question is a new PKT', r.status === 200 && !r.json.already && r.json.pkt.id !== twice[0].json.pkt.id, r.text);
+      await call('POST', `/api/trainings/pkts/${twice[0].json.pkt.id}/withdraw`, { token: tok(TRAINER) });
+      await call('POST', `/api/trainings/pkts/${r.json.pkt.id}/withdraw`, { token: tok(TRAINER) });
 
       r = await call('GET', '/api/trainings/me', { token: tok(asAgent(1)) });
       check('trainings: an HO agent sees the PKT with its header, not started', r.status === 200 && r.json.items.some((x: any) => x.id === pktId && x.status === 'open' && x.topic === 'SmartGRID basics' && x.durationMin === 10 && x.questionCount === 3 && x.passingMarks === 2), r.text.slice(0, 300));
@@ -1106,10 +1114,18 @@ export async function runRosterTests() {
       r = await call('POST', `/api/trainings/${pktId}/start`, { token: tok(asAgent(1)) });
       check('trainings: starting gives the questions and the end time, never the answers or keywords',
         r.status === 200 && r.json.questions.length === 3 && !/"answer"|keywords|pressure/.test(r.text) && r.json.endsAt === new Date(now + 10 * 60000).toISOString(), r.text.slice(0, 300));
+      const firstEnd = r.json.endsAt;
+      now += 30000;
       r = await call('POST', `/api/trainings/${pktId}/start`, { token: tok(asAgent(1)) });
-      check('trainings: it cannot be started twice', r.status === 409 && /already taken/.test(r.json.error), r.text);
+      check('trainings: a repeated start (its answer was lost) gives the same attempt with the same end time', r.status === 200 && r.json.endsAt === firstEnd && r.json.questions.length === 3, r.text.slice(0, 200));
+      r = await call('GET', '/api/trainings/me', { token: tok(asAgent(1)) });
+      check('trainings: reading the list does not end a running test', r.json.agent === A(1).official && r.json.items.find((x: any) => x.id === pktId)?.status === 'in_progress', r.text.slice(0, 300));
       r = await call('PUT', `/api/trainings/${pktId}/answers`, { token: tok(asAgent(1)), body: { answers: { 1: '1', 2: '2' } } });
       check('trainings: answers are saved as the agent goes', r.status === 200, r.text);
+      r = await call('POST', `/api/trainings/${pktId}/start`, { token: tok(asAgent(1)) });
+      check('trainings: it cannot be started twice once something is answered', r.status === 409 && /already taken/.test(r.json.error), r.text);
+      r = await call('POST', `/api/trainings/${pktId}/submit`, { token: tok(asAgent(1)), body: { agent: A(2).official, answers: { 1: '4' }, reason: 'left_page' } });
+      check('trainings: answers kept for another agent are not taken as this one\u2019s', r.status === 403, r.text);
       now += 4 * 60000;
       r = await call('POST', `/api/trainings/${pktId}/submit`, { token: tok(asAgent(1)), body: { answers: { 2: '3', 3: 'The grid spreads PRESSURE and gives support' }, reason: 'submitted' } });
       check('trainings: submitted: MCQ by option, paragraph with every keyword (case ignored): 3 of 3, passed', r.status === 200 && r.json.score === 3 && r.json.passed === true && r.json.reason === 'submitted', r.text);
@@ -1118,9 +1134,11 @@ export async function runRosterTests() {
       r = await call('GET', '/api/trainings/me', { token: tok(asAgent(1)) });
       check('trainings: the agent sees it completed with the marks', r.json.items.find((x: any) => x.id === pktId)?.status === 'completed' && r.json.items.find((x: any) => x.id === pktId)?.score === 3, r.text.slice(0, 300));
 
-      // Agent 2 leaves the page: the next time the list opens, the attempt is finished as "left the PKT"
+      // Agent 2 leaves the page and the submit does not arrive: the browser sends it again when the list opens
       await call('POST', `/api/trainings/${pktId}/start`, { token: tok(asAgent(2)) });
       await call('PUT', `/api/trainings/${pktId}/answers`, { token: tok(asAgent(2)), body: { answers: { 1: '1', 3: 'grid only' } } });
+      const again = await Promise.all([1, 2].map(() => call('POST', `/api/trainings/${pktId}/submit`, { token: tok(asAgent(2)), body: { agent: A(2).official, answers: { 1: '1', 3: 'grid only' }, reason: 'left_page' } })));
+      check('trainings: two submits at the same moment both give the saved result', again.every((x) => x.status === 200 && x.json.score === 1 && x.json.reason === 'left_page'), again.map((x) => x.text).join(' '));
       r = await call('GET', '/api/trainings/me', { token: tok(asAgent(2)) });
       const a2 = r.json.items.find((x: any) => x.id === pktId);
       check('trainings: an attempt left open is finished as "left the PKT", with the saved answers marked (paragraph missing keywords = 0)', a2?.status === 'completed' && a2?.submitReason === 'left_page' && a2?.score === 1 && a2?.passed === false, JSON.stringify(a2));
@@ -1130,6 +1148,10 @@ export async function runRosterTests() {
       now += 11 * 60000;
       r = await call('PUT', `/api/trainings/${pktId}/answers`, { token: tok(asAgent(3)), body: { answers: { 3: 'grid pressure support' } } });
       check('trainings: answers after the time are refused', r.status === 409, r.text);
+      r = await call('POST', `/api/trainings/${pktId}/start`, { token: tok(asAgent(3)) });
+      check('trainings: an old attempt is not given back', r.status === 409, r.text);
+      r = await call('POST', `/api/trainings/${pktId}/submit`, { token: tok(asAgent(3)), body: { answers: { 3: 'grid pressure support' }, reason: 'submitted' } });
+      check('trainings: a submit that arrives after the time counts only what was saved in time', r.status === 200 && r.json.score === 2 && r.json.reason === 'time_up', r.text);
 
       r = await call('GET', `/api/trainings/pkts/${pktId}/drilldown`, { token: tok(TRAINER) });
       const rowOf = (e: string) => (r.json?.rows || []).find((x: any) => x.agentEmail === e);

@@ -184,14 +184,6 @@ export interface AppConfig {
   dataVersion?: number;
 }
 
-export interface AccessRecord {
-  role: 'agent' | 'tl';
-  officialEmail: string;
-  name: string;
-  location: string;
-  isTest?: boolean;
-}
-
 export interface Cycle {
   name: string;
   startDate: string;

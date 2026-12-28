@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { elementToPng } from '../utils/captureImage';
 import { ExportCsvButton } from './ExportCsvButton';
-import { csvName, downloadCsv as saveCsv, CsvCell } from '../utils/csv';
+import { downloadCsv as saveCsv, CsvCell } from '../utils/csv';
 import { ChevronDown, ChevronUp, Copy, Download, Lock, Plus, RefreshCw, X } from 'lucide-react';
 import { formatNumberINR } from '../shared/incentive';
 import {

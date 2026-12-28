@@ -1,12 +1,12 @@
 import { SortTh } from './SortTh';
 import { useSort } from '../utils/useSort';
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { round2 } from '../utils/format';
 import { LeaderboardRecord, LeaderboardRow } from '../shared/types';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
-import { Trophy, Medal, Award, MapPin, RefreshCw, Calendar, TrendingUp, Sparkles, Search, Crown, PhoneIncoming, Clock, ShieldCheck } from 'lucide-react';
+import { Trophy, MapPin, RefreshCw, Sparkles, Search, Crown, ShieldCheck } from 'lucide-react';
 import { soundFx } from '../utils/audio';
-import { fireGoldenCelebration, fireMilestoneBurst } from '../utils/confetti';
+import { fireMilestoneBurst } from '../utils/confetti';
 import { AnimatedCounter } from './AnimatedCounter';
 import { StaleBanner } from './StaleBanner';
 import { ExportCsvButton } from './ExportCsvButton';

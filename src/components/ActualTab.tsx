@@ -1,4 +1,3 @@
-import React from 'react';
 import { DateRangeFilter, inDateRange, useDateRange } from './DateRangeFilter';
 import { round2 } from '../utils/format';
 import {
@@ -21,17 +20,12 @@ import { ExportCsvButton } from './ExportCsvButton';
 import { csvName, csvStamp } from '../utils/csv';
 import { classLimitText, classRank, classSteps, scaleMaxPct } from '../shared/classes';
 import {
-  TrendingUp,
   Award,
-  Zap,
   Target,
   Clock,
   PhoneCall,
   CheckCircle2,
   Calendar,
-  AlertTriangle,
-  Flame,
-  Info,
   Sparkles,
   Store,
   ExternalLink,
@@ -443,7 +437,6 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
                 {(() => {
                   const nextPct = nextClass ? nextClass.abovePct : topStep?.abovePct ?? 100;
                   const nextPosPct = (nextPct / scaleMax) * 100;
-                  const isMet = result.achievementPct >= nextPct;
 
                   return (
                     <div
@@ -648,7 +641,6 @@ export function ActualTab({ agentRecord, plan, cycle, onNavigateToSimulator, onN
           const isTargetMet = score >= targetQuality;
           const isMidMet = score >= midQuality;
           const gap = isTargetMet ? 0 : isMidMet ? (targetQuality - score).toFixed(1) : (midQuality - score).toFixed(1);
-          const nextLabel = isTargetMet ? 'Target Met!' : isMidMet ? `High Target (≥${targetQuality}%)` : `Mid Band (≥${midQuality}%)`;
 
           return (
             <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4.5 shadow-xs flex flex-col justify-between">

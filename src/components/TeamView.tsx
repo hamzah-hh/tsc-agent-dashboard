@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { round2 } from '../utils/format';
 import { AgentRecord, AgentType } from '../shared/types';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
@@ -7,17 +7,12 @@ import { hms } from '../shared/teamOps';
 import { ExportCsvButton } from './ExportCsvButton';
 import { csvName, csvStamp } from '../utils/csv';
 import {
-  Users,
   Search,
   ArrowUpDown,
   MapPin,
-  TrendingUp,
-  Award,
-  ExternalLink,
   ChevronRight,
   Filter,
   PhoneIncoming,
-  Sparkles,
 } from 'lucide-react';
 
 interface TeamViewProps {
@@ -231,16 +226,6 @@ export function TeamView({
     (acc, a) => acc + (a.totals?.sales || 0),
     0
   );
-  const branchTarget = 9000000;
-  const activeBranchesCount =
-    locationFilter !== 'All'
-      ? 1
-      : userRole === 'tl'
-      ? 1
-      : revenueLocations.filter((loc) => revenueAgents.some((a) => a.location === loc)).length || 3;
-  const effectiveTarget = branchTarget * activeBranchesCount;
-  const targetAchievement =
-    effectiveTarget > 0 ? (totalRevenue / effectiveTarget) * 100 : 0;
   const averageAgentAchievement = revenueAgents.length > 0
     ? revenueAgents.reduce((acc, a) => acc + (a.result?.achievementPct || 0), 0) / revenueAgents.length
     : 0;

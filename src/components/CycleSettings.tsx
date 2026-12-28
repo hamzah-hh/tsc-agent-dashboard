@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CalendarRange, ExternalLink, Plus, Trash2 } from 'lucide-react';
 import { Cycle } from '../shared/types';
 import { formatCurrencyINR } from '../shared/incentive';

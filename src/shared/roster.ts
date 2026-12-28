@@ -519,7 +519,6 @@ export function feasibilityWarning(teamSize: number, weekdayLimits: number[]): s
 // ------------------------------------------------------------------ swaps (phase 2)
 
 export type SwapStatus = 'awaiting_partner' | 'awaiting_tl' | 'applied' | 'declined' | 'rejected' | 'cancelled' | 'expired' | 'failed';
-export const OPEN_SWAP_STATUSES: SwapStatus[] = ['awaiting_partner', 'awaiting_tl'];
 
 export const ROSTER_SWAP = {
   /** An agent may send at most this many swap requests in a week. */
@@ -568,26 +567,11 @@ export interface RosterSwapDTO {
   expiresAt: string;
 }
 
-export interface SwapCandidateDTO {
-  entryId: string;
-  agentEmail: string;
-  agentName: string;
-  day: string;
-}
-
 /** GET /api/roster/totp: an agent sees their own setup; a TL or manager sees which of their agents have one. */
 export interface RosterTotpResponse {
   available: boolean;
   enrolled?: boolean;
   agents?: Array<{ email: string; name: string }>;
-}
-
-/** One possible swap: my weekly off against a colleague's. (Old shape, no longer sent to agents.) */
-export interface SwapOptionDTO extends SwapCandidateDTO {
-  myEntryId: string;
-  myDay: string;
-  /** the colleague has set up their authenticator code */
-  ready: boolean;
 }
 
 /**

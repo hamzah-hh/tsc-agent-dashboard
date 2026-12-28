@@ -1,7 +1,7 @@
 import { SortTh } from './SortTh';
 import { cachedGet } from '../utils/apiCache';
 import { useSort } from '../utils/useSort';
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { round2 } from '../utils/format';
 import { AgentLeaderboardRow, LocationRevenueData } from '../shared/types';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
@@ -16,10 +16,7 @@ import {
   Briefcase,
   Users,
   Headphones,
-  PhoneCall,
-  Clock,
   ShieldCheck,
-  TrendingUp,
   ShoppingBag,
   Smartphone,
   Layers,

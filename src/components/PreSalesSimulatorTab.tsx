@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { round2 } from '../utils/format';
 import { PreSalesPlan, PreSalesTier } from '../shared/types';
 import { calculatePreSales, formatCurrencyINR } from '../shared/incentive';

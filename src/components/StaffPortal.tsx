@@ -20,9 +20,7 @@ import {
   Trophy,
   Activity,
   TestTube,
-  ArrowLeft,
   ShieldCheck,
-  MapPin,
   FileSpreadsheet,
   CalendarDays,
   Gauge,
@@ -278,7 +276,6 @@ export function StaffPortal({
       {activeTab === 'dod' && (
         <DayOnDayView
           userRole={userRole}
-          userEmail={userEmail}
           userLocation={userLocation}
           getIdToken={getIdToken}
         />
@@ -287,8 +284,6 @@ export function StaffPortal({
       {activeTab === 'rawData' && (
         <RawDataView
           userRole={userRole}
-          userEmail={userEmail}
-          userLocation={userLocation}
           getIdToken={getIdToken}
         />
       )}

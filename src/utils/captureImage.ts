@@ -1,4 +1,3 @@
-import { toBlob } from 'html-to-image';
 
 /**
  * A PNG of an element at its full width, with no scrollbars and nothing cut off.

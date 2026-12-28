@@ -4,7 +4,6 @@ import { auth } from './firebase-client';
 export const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
 
 let cachedAccessToken: string | null = null;
-let isSigningIn = false;
 
 // Clear in-memory token whenever the user logs out
 onAuthStateChanged(auth, (user) => {
@@ -30,16 +29,11 @@ export const authorizeGoogleSheets = async (): Promise<{ user: User; accessToken
     prompt: 'consent',
   });
 
-  try {
-    isSigningIn = true;
-    const result = await signInWithPopup(auth, provider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (!credential?.accessToken) {
-      throw new Error('Google Sign-In completed, but no OAuth access token was returned for Google Sheets.');
-    }
-    cachedAccessToken = credential.accessToken;
-    return { user: result.user, accessToken: credential.accessToken };
-  } finally {
-    isSigningIn = false;
+  const result = await signInWithPopup(auth, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (!credential?.accessToken) {
+    throw new Error('Google Sign-In completed, but no OAuth access token was returned for Google Sheets.');
   }
+  cachedAccessToken = credential.accessToken;
+  return { user: result.user, accessToken: credential.accessToken };
 };

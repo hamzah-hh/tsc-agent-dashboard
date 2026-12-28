@@ -19,8 +19,6 @@ import {
   UserCheck,
   ShieldAlert,
   Flame,
-  Sparkles,
-  Bot,
   Rocket,
   TestTube,
   Copy,
@@ -34,13 +32,12 @@ import {
 } from 'lucide-react';
 import { testCases } from '../shared/incentive.testcases';
 import { AppConfig, Cycle, RawMainRow, RawQualityRow, SyncLogRecord } from '../shared/types';
-import { formatCurrencyINR, formatNumberINR, normalizeEmail } from '../shared/incentive';
+import { normalizeEmail } from '../shared/incentive';
 import { generateDummyData } from '../shared/dummyData';
 import { reloadPage } from '../utils/reload';
 import { authorizeGoogleSheets, getCachedSheetsToken } from '../shared/sheets-auth';
 import {
   fetchGoogleSpreadsheetData,
-  extractSpreadsheetId,
   GoogleSheetFetchResult,
 } from '../shared/sheets-service';
 import { LoginTrackerSettings } from './LoginTrackerSettings';

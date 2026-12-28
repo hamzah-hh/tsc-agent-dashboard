@@ -38,40 +38,6 @@ const testCycle: Cycle = {
   plans: { HO: defaultHOPlan, STORE: defaultSTOREPlan },
 };
 
-/** An HO agent with 10 steady days (Class NQ) and the given average audit score. */
-function hoRecordWithQuality(score: number): AgentRecord {
-  const rows = Array.from({ length: 10 }, (_, i) => ({
-    Date: `2026-10-${String(i + 1).padStart(2, '0')}`,
-    Agent_Email_Official: 'a@test.local',
-    Agent_Location: 'Dighe',
-    Agent_Tier: 'HO Callers',
-    Sales: 200000,
-    Count_of_Orders: 4,
-    Unique_Connects: 150,
-    Talk_Time_Minutes: 183,
-    Store_Visits_Attributed: 3,
-    Day: 1,
-  }));
-  const agg = aggregateAgent(rows, { Agent_Email_Official: 'a@test.local', Total_Audits: 5, Average_Audit_Score: score });
-  const result = calculateFromMetrics(metricsFromTotals(agg.totals, agg.quality, null), defaultHOPlan);
-  return {
-    name: 'A',
-    officialEmail: 'a@test.local',
-    personalEmail: '',
-    location: 'Dighe',
-    agentType: 'HO',
-    tlOfficialEmail: '',
-    tlPersonalEmail: '',
-    totals: agg.totals,
-    daily: agg.daily,
-    quality: agg.quality,
-    absentDays: null,
-    lastDataDate: agg.lastDataDate,
-    result,
-    updatedAt: '',
-  };
-}
-
 // --- Pre Sales helpers (cases 17-24) ---
 function psTotal(avgCalls: number, avgTalkSeconds: number, qualityScore: number | null): number {
   return calculatePreSales({ avgCalls, avgTalkSeconds, qualityScore }, defaultPreSalesPlan).total;

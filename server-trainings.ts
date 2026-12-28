@@ -2,8 +2,8 @@
  * Trainings API: PKTs (product knowledge tests).
  *
  * Trainers (AppConfig.trainers, and the Super Admin) upload a PKT as a CSV; agents in its audience take it once,
- * timed; leaving the page submits it (the screen reports that, and the server also finishes an attempt that was
- * left open). Marks: 1 per question; an MCQ needs the right option, a paragraph every keyword. Agents are reminded
+ * timed; leaving the page submits it (the screen reports that; an attempt nobody submitted is finished when its time
+ * is up). Start, submit and upload may be repeated safely after a lost connection. Marks: 1 per question; an MCQ needs the right option, a paragraph every keyword. Agents are reminded
  * at most every 6 hours about PKTs still to do, through the same inbox and push as the roster.
  *
  * Tables: training_pkt, training_question, training_attempt, training_reminder (migration 018), in the roster
@@ -45,6 +45,8 @@ const isTestAgent = (a: AgentRecord) => Boolean(a.isTest) || isTestAgentIdentifi
 const iso = (v: any) => (v ? new Date(v).toISOString() : null);
 /** A few seconds' grace for answers sent as the time runs out (network delay). */
 const GRACE_MS = 20000;
+/** A repeated "start" (its first answer never arrived) gets the same attempt back for this long, while nothing is answered. */
+const START_REPLAY_MS = 2 * 60000;
 
 let clock: () => number = () => Date.now();
 /** Tests move the clock. */
@@ -248,14 +250,9 @@ export function registerTrainingRoutes(api: Express, ctx: RosterContext): void {
       const today = istDay(nowMs);
       const email = norm(w.agent.officialEmail);
       const atts = await db.query(`SELECT ${ATT_COLS} FROM training_attempt WHERE agent_email = $1`, [email]);
-      // An attempt still open when the list is opened again was left (page closed or reloaded): it is finished now
-      for (const a of atts) {
-        if (!a.submitted_at) {
-          const late = new Date(a.ends_at).getTime() + GRACE_MS < nowMs;
-          const done = await finish(db, Number(a.pkt_id), email, late ? 'time_up' : 'left_page');
-          if (done) Object.assign(a, done);
-        }
-      }
+      // Only an attempt whose time is over is finished here. Reading the list never ends a running one: the list can be
+      // read again while the test is open (a second device, a refresh). The browser that left a test submits it itself.
+      await finishOverdue(db, atts, nowMs);
       const byPkt = new Map(atts.map((a) => [String(a.pkt_id), a]));
       const pkts = await db.query(`SELECT ${PKT_COLS} FROM training_pkt ORDER BY id DESC`);
       const items: AgentPktDTO[] = pkts
@@ -265,7 +262,7 @@ export function registerTrainingRoutes(api: Express, ctx: RosterContext): void {
           return { ...header(p), status: statusOf(p, a, today), score: a?.score ?? undefined, passed: a?.passed ?? undefined, submittedAt: iso(a?.submitted_at), submitReason: a?.submit_reason ?? null };
         });
       await pktReminderTick(w.appConfig);
-      return res.json({ today, items });
+      return res.json({ today, agent: email, items });
     })
   );
 
@@ -283,15 +280,24 @@ export function registerTrainingRoutes(api: Express, ctx: RosterContext): void {
       if (today < p.pkt_date) throw new TrainingError(409, `This PKT opens on ${p.pkt_date}.`);
       if (today > p.due_date) throw new TrainingError(409, 'The due date of this PKT has passed.');
       const email = norm(w.agent.officialEmail);
-      const ends = new Date(nowMs + p.duration_min * 60000).toISOString();
-      // One attempt only: a second start is refused, whatever happened to the first
+      const qs = await db.query(`SELECT q_no, kind, question, options FROM training_question WHERE pkt_id = $1 ORDER BY q_no`, [id]);
+      // Never use up the only attempt on a PKT that has no (or not all) questions
+      if (qs.length !== Number(p.question_count)) throw new TrainingError(409, 'This PKT is not complete. Ask your trainer to upload it again.');
+      let ends = new Date(nowMs + p.duration_min * 60000).toISOString();
+      // One attempt only. A second start is refused, unless it repeats one whose answer was lost on the way
       const ins = await db.query(
         `INSERT INTO training_attempt (pkt_id, agent_email, started_at, ends_at) VALUES ($1, $2, $3::timestamptz, $4::timestamptz) ON CONFLICT DO NOTHING RETURNING pkt_id`,
         [id, email, new Date(nowMs).toISOString(), ends]
       );
-      if (!ins.length) throw new TrainingError(409, 'You have already taken this PKT. It cannot be taken again.');
-      const qs = await db.query(`SELECT q_no, kind, question, options FROM training_question WHERE pkt_id = $1 ORDER BY q_no`, [id]);
+      if (!ins.length) {
+        const att = (await db.query(`SELECT ${ATT_COLS} FROM training_attempt WHERE pkt_id = $1 AND agent_email = $2`, [id, email]))[0];
+        const lost =
+          att && !att.submitted_at && nowMs - new Date(att.started_at).getTime() <= START_REPLAY_MS && new Date(att.ends_at).getTime() > nowMs && Object.keys(att.answers || {}).length === 0;
+        if (!lost) throw new TrainingError(409, 'You have already taken this PKT. It cannot be taken again.');
+        ends = iso(att.ends_at)!; // the clock keeps running from the first start
+      }
       const body: PktAttemptDTO = {
+        agent: email,
         pkt: header(p),
         questions: qs.map((q) => ({ qNo: q.q_no, kind: q.kind, question: q.question, options: q.kind === 'MCQ' ? q.options : [] })),
         endsAt: ends,
@@ -338,12 +344,16 @@ export function registerTrainingRoutes(api: Express, ctx: RosterContext): void {
       const db = await needDb();
       const id = Number(req.params.id);
       const email = norm(w.agent.officialEmail);
-      const att = (await db.query(`SELECT ${ATT_COLS} FROM training_attempt WHERE pkt_id = $1 AND agent_email = $2`, [id, email]))[0];
+      // Answers kept on a shared computer are sent again later: they may only count for the agent who gave them
+      if (req.body?.agent && norm(req.body.agent) !== email) throw new TrainingError(403, 'These answers belong to another agent.');
+      const readAttempt = async () => (await db.query(`SELECT ${ATT_COLS} FROM training_attempt WHERE pkt_id = $1 AND agent_email = $2`, [id, email]))[0];
+      const att = await readAttempt();
       if (!att) throw new TrainingError(404, 'You have not started this PKT.');
       const late = new Date(att.ends_at).getTime() + GRACE_MS < clock();
       const asked = req.body?.reason === 'left_page' ? 'left_page' : req.body?.reason === 'time_up' ? 'time_up' : 'submitted';
-      // Answers sent after the time (plus a little grace) do not count
-      const done = (await finish(db, id, email, late ? 'time_up' : asked, late ? undefined : cleanAnswers(req.body?.answers))) || att;
+      // Answers sent after the time (plus a little grace) do not count. Already finished (a repeated submit, or two at
+      // once): the saved result is given again, never a second marking
+      const done = (await finish(db, id, email, late ? 'time_up' : asked, late ? undefined : cleanAnswers(req.body?.answers))) || (await readAttempt());
       const p = (await db.query(`SELECT ${PKT_COLS} FROM training_pkt WHERE id = $1`, [id]))[0];
       return res.json({ score: done.score, total: p?.question_count, passingMarks: p?.passing_marks, passed: done.passed, reason: done.submit_reason });
     })
@@ -414,25 +424,45 @@ export function registerTrainingRoutes(api: Express, ctx: RosterContext): void {
       const errors = [...metaErrors, ...(parsed.ok ? [] : parsed.errors)];
       if (errors.length || !parsed.ok) throw new TrainingError(400, `The PKT was not saved. Fix ${errors.length === 1 ? 'this' : `these ${errors.length} things`} and upload again.`, errors);
       const qs = parsed.pkt.questions;
-      const pkt = (
-        await db.query(
-          `INSERT INTO training_pkt (topic, pkt_date, due_date, duration_min, passing_marks, question_count, audience, created_by)
-           VALUES ($1, $2::date, $3::date, $4, $5, $6, $7::jsonb, $8) RETURNING ${PKT_COLS}`,
-          [meta.topic, meta.pktDate, meta.dueDate, meta.durationMin, parsed.pkt.passingMarks, qs.length, JSON.stringify(meta.audience), w.email]
-        )
-      )[0];
-      await db.batch(
-        qs.map((q) => ({
-          text: `INSERT INTO training_question (pkt_id, q_no, kind, question, options, answer, keywords) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb)`,
-          params: [pkt.id, q.qNo, q.kind, q.question, JSON.stringify(q.options), q.answer, JSON.stringify(q.keywords)],
-        }))
-      );
+      // The PKT and its questions are saved in one statement: never a live PKT without its questions. The very same PKT
+      // that is already live (a double click, or a retry after a lost answer) is not added a second time.
+      const same = `p.status = 'active' AND p.created_by = $8::text AND p.topic = $1::text AND p.pkt_date = $2::date AND p.due_date = $3::date
+             AND p.duration_min = $4::int AND p.passing_marks = $5::int AND p.question_count = $6::int AND p.audience = $7::jsonb
+             AND NOT EXISTS (
+               SELECT 1 FROM q LEFT JOIN training_question t ON t.pkt_id = p.id AND t.q_no = q.q_no
+               WHERE ROW(t.kind, t.question, t.options, t.answer, t.keywords) IS DISTINCT FROM ROW(q.kind, q.question, q.options, q.answer, q.keywords))`;
+      const q = `q AS (SELECT * FROM jsonb_to_recordset($9::jsonb) AS x(q_no int, kind text, question text, options jsonb, answer int, keywords jsonb))`;
+      const params = [
+        meta.topic, meta.pktDate, meta.dueDate, meta.durationMin, parsed.pkt.passingMarks, qs.length, JSON.stringify(meta.audience), w.email,
+        JSON.stringify(qs.map((x) => ({ q_no: x.qNo, kind: x.kind, question: x.question, options: x.options, answer: x.answer, keywords: x.keywords }))),
+      ];
+      const [, added, saved] = await db.batch([
+        { text: `SELECT pg_advisory_xact_lock(hashtext('training_pkt_upload'))` },
+        {
+          text: `WITH ${q},
+             ins AS (
+               INSERT INTO training_pkt (topic, pkt_date, due_date, duration_min, passing_marks, question_count, audience, created_by)
+               SELECT $1::text, $2::date, $3::date, $4::int, $5::int, $6::int, $7::jsonb, $8::text
+               WHERE NOT EXISTS (SELECT 1 FROM training_pkt p WHERE ${same})
+               RETURNING id),
+             put AS (
+               INSERT INTO training_question (pkt_id, q_no, kind, question, options, answer, keywords)
+               SELECT ins.id, q.q_no, q.kind, q.question, q.options, q.answer, q.keywords FROM ins, q
+               RETURNING q_no)
+             SELECT id FROM ins`,
+          params,
+        },
+        { text: `WITH ${q} SELECT ${PKT_COLS} FROM training_pkt p WHERE ${same} ORDER BY id DESC LIMIT 1`, params },
+      ]);
+      const pkt = saved[0];
+      const mcq = qs.filter((x) => x.kind === 'MCQ').length;
+      if (!added.length) return res.json({ pkt: header(pkt), mcq, paragraph: qs.length - mcq, already: true });
       console.log(`[trainings] PKT ${pkt.id} "${meta.topic}" uploaded by ${w.email} (${qs.length} questions)`);
       // Its audience is reminded at the next check, not up to 10 minutes (or 6 hours, after another PKT's reminder) later
       const audienceEmails = w.everyone.filter((a) => assigned(pkt, a)).map((a) => norm(a.officialEmail));
       if (audienceEmails.length) await db.query(`DELETE FROM training_reminder WHERE agent_email = ANY($1::text[])`, [audienceEmails]);
       lastRun = 0;
-      return res.json({ pkt: header(pkt), mcq: qs.filter((q) => q.kind === 'MCQ').length, paragraph: qs.filter((q) => q.kind === 'PARA').length });
+      return res.json({ pkt: header(pkt), mcq, paragraph: qs.length - mcq });
     })
   );
 

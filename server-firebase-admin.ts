@@ -1,4 +1,4 @@
-import { applicationDefault, cert, deleteApp, getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { applicationDefault, cert, deleteApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import crypto from 'crypto';
 import fs from 'fs';

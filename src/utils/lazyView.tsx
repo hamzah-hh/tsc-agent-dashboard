@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, type ComponentType } from 'react';
+import { lazy, Suspense, type ComponentType } from 'react';
 
 /**
  * Load a named-export component on demand. The returned component brings its own

@@ -35,6 +35,17 @@ interface SessionData {
   loginTracker?: AgentLoginSessionState;
 }
 
+/**
+ * The signed-in person's token for API calls. Firebase renews it by itself when it is about to expire, so it is not
+ * forced (that was an extra round trip before every call). One function for the whole app, outside the component: the
+ * screens reload when it changes, and a new one per render made them all reload every second while the agent's login
+ * time was counting down.
+ */
+async function getIdToken(): Promise<string> {
+  if (!auth.currentUser) throw new Error('Not logged in');
+  return auth.currentUser.getIdToken();
+}
+
 export default function App() {
   const { isDark, toggleTheme } = useTheme();
   const [user, setUser] = useState<User | null>(null);
@@ -233,11 +244,6 @@ export default function App() {
     } catch (err: any) {
       console.error('Sign-out error:', err);
     }
-  };
-
-  const getIdToken = async (): Promise<string> => {
-    if (!auth.currentUser) throw new Error('Not logged in');
-    return auth.currentUser.getIdToken(true);
   };
 
   if (authLoading || checkLoading) {

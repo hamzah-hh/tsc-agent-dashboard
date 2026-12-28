@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { AgentRecord } from '../shared/types';
 import { AGENT_BREAK_COLUMNS, breakAverages, hms, overLimit } from '../shared/teamOps';
 import { useAgentBreaks } from '../utils/useAgentBreaks';

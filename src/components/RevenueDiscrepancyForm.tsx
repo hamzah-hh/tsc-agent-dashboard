@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { AlertCircle, ExternalLink, HelpCircle, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface RevenueDiscrepancyFormProps {

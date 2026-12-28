@@ -1,6 +1,5 @@
 import {
   AgentDailyEntry,
-  AgentRecord,
   AgentTotals,
   AgentType,
   BonusBandConfig,

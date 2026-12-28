@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { AgentRecord, Plan, RevenueIncentiveKey } from '../shared/types';
 import { isOn, ladderLabel } from '../shared/plans';
 import { PRODUCTIVITY_RULES, breakAverages, hms, lowConnects, lowTalk, overLimit, prodStats } from '../shared/teamOps';

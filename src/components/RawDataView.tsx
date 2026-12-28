@@ -3,7 +3,7 @@ import { DateRangeFilter, inDateRange, useDateRange } from './DateRangeFilter';
 import { SortTh } from './SortTh';
 import { useSort } from '../utils/useSort';
 import { RawOrderRecord, RawVisitRecord } from '../shared/types';
-import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
+import { formatCurrencyINR } from '../shared/incentive';
 import {
   FileSpreadsheet,
   ShoppingBag,
@@ -14,10 +14,6 @@ import {
   Filter,
   Users,
   MapPin,
-  Calendar,
-  Phone,
-  Clock,
-  ExternalLink,
   ShieldCheck,
   CheckCircle2,
 } from 'lucide-react';
@@ -25,9 +21,7 @@ import { soundFx } from '../utils/audio';
 
 interface RawDataViewProps {
   userRole: 'superAdmin' | 'manager' | 'tl' | 'agent';
-  userEmail: string;
   getIdToken: () => Promise<string>;
-  userLocation?: string;
   defaultTab?: 'orders' | 'visits';
   targetAgentEmail?: string;
   targetAgentName?: string;
@@ -36,9 +30,7 @@ interface RawDataViewProps {
 
 export function RawDataView({
   userRole,
-  userEmail,
   getIdToken,
-  userLocation,
   defaultTab = 'orders',
   targetAgentEmail,
   targetAgentName,

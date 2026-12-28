@@ -215,7 +215,7 @@ export function TeamSummaryView({ userRole, getIdToken }: TeamSummaryViewProps) 
 
       <BusinessOverviewSection rows={data.businessOverview || []} />
       <ProductivitySection agents={data.agents} days={productivity} agentsByEmail={agentsByEmail} range={range} />
-      <BreaksSection agents={data.agents} rows={breaks} agentsByEmail={agentsByEmail} hasData={data.breaks.length > 0} range={range} />
+      <BreaksSection rows={breaks} agentsByEmail={agentsByEmail} hasData={data.breaks.length > 0} range={range} />
       <TargetsSection targets={data.targets} agents={data.agents} cycle={data.cycle} />
     </div>
   );
@@ -527,13 +527,11 @@ function BreaksAgentTable({
 // ------------------------------------------------------------------ 2. Breaks
 
 export function BreaksSection({
-  agents,
   rows,
   agentsByEmail,
   hasData,
   range,
 }: {
-  agents: TeamSummaryAgent[];
   rows: BreakDay[];
   agentsByEmail: Map<string, TeamSummaryAgent>;
   hasData: boolean;
