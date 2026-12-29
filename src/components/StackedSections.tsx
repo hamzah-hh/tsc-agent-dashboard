@@ -33,13 +33,9 @@ function LazySection({ id, title, open, children }: { id: string; title: string;
 
   const mounted = seen || open;
   return (
-    <section ref={ref} id={`section-${id}`} className="scroll-mt-4" aria-label={title}>
-      <h2 className="text-xs uppercase tracking-wider font-bold text-slate-600 dark:text-slate-300 mb-3 flex items-center gap-2">
-        <span className="h-px flex-1 bg-slate-200 dark:bg-line" />
-        {title}
-        <span className="h-px flex-1 bg-slate-200 dark:bg-line" />
-      </h2>
-      {mounted ? children : <div className="h-60 rounded-2xl border border-dashed border-slate-200 dark:border-line flex items-center justify-center text-xs text-slate-400 dark:text-slate-500">Loading {title}...</div>}
+    <section ref={ref} id={`section-${id}`} className="section" aria-label={title}>
+      <h2 className="section-title">{title}</h2>
+      {mounted ? children : <div className="section-loading">Loading {title}...</div>}
     </section>
   );
 }
@@ -64,16 +60,10 @@ export function StackedSections({ sections, jumpTo }: { sections: StackedSection
   }, [jumpTo?.id, jumpTo?.n]);
 
   return (
-    <div className="space-y-8">
-      <nav aria-label="Sections" className="sticky top-0 z-20 -mx-1 px-1 py-2 flex items-center gap-1.5 overflow-x-auto bg-canvas/90 backdrop-blur border-b border-slate-200 dark:border-line">
-        <span className="text-[10px] uppercase tracking-wide font-bold text-slate-500 dark:text-slate-400 mr-1 shrink-0">Jump to</span>
+    <div className="stack">
+      <nav aria-label="Sections" className="jump">
         {sections.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => goTo(s.id)}
-            className="shrink-0 px-3 py-1 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-raised text-slate-700 dark:text-fg-2 hover:bg-slate-200 dark:hover:bg-hover transition"
-          >
+          <button key={s.id} type="button" onClick={() => goTo(s.id)} className="btn">
             {s.title}
           </button>
         ))}

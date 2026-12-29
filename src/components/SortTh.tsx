@@ -30,12 +30,10 @@ export function SortTh({ sort, k, className = '', right, title, rowSpan, colSpan
       <button
         type="button"
         onClick={() => sort.toggle(k)}
-        className={`inline-flex items-center gap-1 [font:inherit] [text-transform:inherit] [letter-spacing:inherit] hover:text-accent transition-colors ${right ? 'flex-row-reverse' : ''} ${
-          active ? 'text-accent' : ''
-        }`}
+        className={`sort ${right ? 'is-right' : ''} ${active ? 'is-active' : ''}`}
       >
         <span>{children}</span>
-        <Icon className={`w-3 h-3 shrink-0 ${active ? '' : 'opacity-40'}`} aria-hidden />
+        <Icon aria-hidden />
       </button>
     </th>
   );

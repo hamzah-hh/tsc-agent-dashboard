@@ -75,6 +75,7 @@ async function main() {
   const { decryptSecret, totpCode, totpStep, TOTP_STEP_SECONDS } = await import('../server-totp');
   const { createTestRosterDb } = await import('../tests/pglite');
   const { addDays, istDay, weekStart, dayOfWeek, ATTENDANCE_FROM } = await import('../src/shared/roster');
+  const { defaultHOPlan, defaultSTOREPlan } = await import('../src/shared/plans');
 
   if (process.env.DATABASE_URL || process.env.DB_MODE !== 'local') throw new Error('Sandbox isolation failed: refusing to start.');
 
@@ -178,6 +179,12 @@ async function main() {
   const pastWo = new Map<string, string[]>();
   const breaksRows: any[] = [];
   const dialerRows: any[] = [];
+  const ordersRows: any[] = [];
+  const visitsRows: any[] = [];
+  // Share of the monthly target each agent has sold so far, so the class meter shows every stage:
+  // none, below the first class, in each class, and past the top one
+  const SALES_TARGET: Record<string, number> = { 'HO Callers': defaultHOPlan.target, 'Store Callers': defaultSTOREPlan.target };
+  const TARGET_SHARE = [0.45, 0.93, 1.02, 0, 1.12, 0.97, 1.3, 0.6, 0.2];
   AGENTS.forEach((a, i) => {
     const wos: string[] = [];
     for (let d = cycleStart; d < today; d = addDays(d, 1)) {
@@ -190,14 +197,19 @@ async function main() {
       const staffed = roll === 1 ? 7200 : roll <= 3 ? 19800 : 30600 + (roll % 5) * 600;
       breaksRows.push({ Date: d, Agent_ID: a.official, Agent_Location: a.location, Day_Type: staffed >= 30600 ? 'Full Day' : 'Half Day', Bio_or_Misc: 600, First_Break: 900, Lunch_Break: 1800, Last_Break: 900, Total_Break: 4200, After_Call_Work: 600, Idle_Time: 1200, Staffed_Duration: staffed, 'Idle_Time_+_After_Call_Work': 1800 });
       if (a.tier !== 'PreSales') dialerRows.push({ Date: `${d} 00:00:00`, Agent_ID: a.official, Agent_Location: a.location, Day_Type: 1, Total_Outbound_Calls: 120, Total_Connected_Calls: 70, Total_Unique_Connected_Calls: 60 + (roll % 10), Total_Talk_Time_sec: 9000 + roll * 100 });
+      if (a.tier !== 'PreSales' && TARGET_SHARE[i]) {
+        const value = Math.round((SALES_TARGET[a.tier] * TARGET_SHARE[i] * (0.6 + (roll % 9) / 10)) / 25 / 2);
+        for (const k of [1, 2]) ordersRows.push({ 'Order ID': `SBX-${i}-${d}-${k}`, 'Order Value': value, Date: d, Credit_Date: d, 'Order Time': `${d} 1${k}:30:00`, Agent: a.official, Category: ['Shopify', 'Alternate Number', 'Marketplace', 'POS OC'][(roll + k) % 4] });
+        if (roll % 4 === 0) visitsRows.push({ 'Visit Date Time': `${d} 16:00:00`, Phone: `90000${i}${d.slice(5, 7)}${d.slice(8)}`, Agent_Email: a.official, 'Talk_Time_(s)': 240, source: 'Sandbox' });
+      }
     }
     pastWo.set(a.official, wos);
   });
   const sync = await call('POST', '/api/sync', null, {
     format: 'clean-v1',
     agentsRows: AGENTS.map((a) => ({ Agent_Name: a.name, Agent_Email_Official: a.official, Agent_Email_Personal: a.login, Agent_Location: a.location, Agent_Tier: a.tier, TL_Official_Email: a.tlOfficial, TL_Personal_Email: a.tl, Status: 'Active' })),
-    ordersRows: [],
-    visitsRows: [],
+    ordersRows,
+    visitsRows,
     dialerRows,
     preSalesRows: AGENTS.filter((a) => a.tier === 'PreSales').map((a) => ({ Date: addDays(today, -1), Agent_ID: a.official, Calls: 80, 'TT_Per_Call_(sec)': 110 })),
     qualityRows: AGENTS.flatMap((a) => ['Nov-2026', 'Dec-2026'].map((Month) => ({ Month, Agent_Email: a.official, Total_Audits: 4, Average_Score: 88 }))),

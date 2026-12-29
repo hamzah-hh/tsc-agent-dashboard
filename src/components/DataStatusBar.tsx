@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { Clock, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { daysOld } from './StaleBanner';
 
 export interface DataStatus {
@@ -67,25 +67,20 @@ export function DataStatusProvider({
       {enabled && (
         <div
           role="status"
-          className={`mb-4 px-4 py-2 rounded-xl border text-xs flex flex-wrap items-center gap-x-4 gap-y-1 shadow-xs ${
-            warn
-              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-300'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-          }`}
+          className={`status-line ${warn ? 'is-warning' : ''}`}
         >
-          <Clock className="w-3.5 h-3.5 shrink-0" />
-          {status?.syncedAt ? (
+                    {status?.syncedAt ? (
             <>
               <span>
-                Data last updated: <b>{fmtTime(status.syncedAt)}</b> IST
+                Updated <b>{fmtTime(status.syncedAt)}</b> IST
               </span>
               {status.lastDataDate && (
                 <span>
-                  Data up to: <b>{fmtDate(status.lastDataDate)}</b>
+                  Data up to <b>{fmtDate(status.lastDataDate)}</b>
                   {stale ? ` (${daysOld(status.lastDataDate)} days ago)` : ''}
                 </span>
               )}
-              {status.lastFailed && <span className="font-semibold">The latest sync failed; this is from the last good one.</span>}
+              {status.lastFailed && <span>The latest sync failed; this is from the last good one.</span>}
             </>
           ) : failed ? (
             <span>Could not check when the data was last updated.</span>
@@ -94,8 +89,8 @@ export function DataStatusProvider({
           ) : (
             <span>Checking when the data was last updated...</span>
           )}
-          <button onClick={load} disabled={busy} className="ml-auto p-1 rounded-md hover:bg-black/5 dark:hover:bg-white/10" title="Check again" aria-label="Check again">
-            <RefreshCw className={`w-3 h-3 ${busy ? 'animate-spin' : ''}`} />
+          <button type="button" onClick={load} disabled={busy} className="btn btn-icon" title="Check again" aria-label="Check again">
+            <RefreshCw className={`icon ${busy ? 'icon-spin' : ''}`} />
           </button>
         </div>
       )}

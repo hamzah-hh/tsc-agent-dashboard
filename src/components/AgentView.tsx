@@ -9,8 +9,9 @@ import {
   getRevenuePlan,
 } from '../shared/plans';
 import { metricsFromTotals, preSalesMetricsFromTotals } from '../shared/incentive';
-import { MilestoneLadder } from './MilestoneLadder';
+import { TabItem, Tabs } from './Tabs';
 const ActualTab = lazyView<React.ComponentProps<typeof import('./ActualTab')['ActualTab']>>(() => import('./ActualTab'), 'ActualTab');
+const TargetOverview = lazyView<React.ComponentProps<typeof import('./TargetOverview')['TargetOverview']>>(() => import('./TargetOverview'), 'TargetOverview');
 const TargetTab = lazyView<React.ComponentProps<typeof import('./TargetTab')['TargetTab']>>(() => import('./TargetTab'), 'TargetTab');
 const SimulatorTab = lazyView<React.ComponentProps<typeof import('./SimulatorTab')['SimulatorTab']>>(() => import('./SimulatorTab'), 'SimulatorTab');
 const PreSalesActualTab = lazyView<React.ComponentProps<typeof import('./PreSalesActualTab')['PreSalesActualTab']>>(() => import('./PreSalesActualTab'), 'PreSalesActualTab');
@@ -29,8 +30,7 @@ import { useRosterStatus, useTrainingStatus } from '../utils/rosterApi';
 import { StackedSection, StackedSections } from './StackedSections';
 import { calculateProjection, calculateRemainingWorkingDays } from '../shared/planning';
 import {
-  RotateCcw,
-  AlertCircle,
+  RefreshCw,
   Home,
   CalendarDays,
   ArrowLeft,
@@ -48,9 +48,11 @@ interface AgentViewProps {
   onBack?: () => void;
 }
 
+type AgentTab = 'home' | 'revenue' | 'calls' | 'breaks' | 'roster' | 'rawData' | 'trainings';
+
 export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps) {
   // A link can open a tab directly: #roster, #trainings, #revenue, #calls, #breaks, #rawData
-  const [activeTab, setActiveTab] = useState<'home' | 'revenue' | 'calls' | 'breaks' | 'roster' | 'rawData' | 'trainings'>(() => {
+  const [activeTab, setActiveTab] = useState<AgentTab>(() => {
     const h = typeof window !== 'undefined' ? window.location.hash.replace('#', '') : '';
     return (['revenue', 'calls', 'breaks', 'roster', 'rawData', 'trainings'] as const).find((t) => t === h) || 'home';
   });
@@ -110,36 +112,27 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
 
   if (loading) {
     return (
-      <div className="py-20 text-center">
-        <div className="w-9 h-9 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Loading Agent Performance...</p>
+      <div className="loading">
+        <RefreshCw className="icon icon-spin" aria-hidden />
+        Loading your figures...
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="max-w-md mx-auto my-12 bg-white/95 dark:bg-slate-900/90 border border-rose-200 dark:border-rose-900/50 rounded-2xl p-6 text-center shadow-xs">
-        <div className="w-10 h-10 bg-rose-50 dark:bg-rose-950/40 border border-rose-100 dark:border-rose-900/50 rounded-xl flex items-center justify-center text-rose-600 dark:text-rose-400 mx-auto mb-3">
-          <AlertCircle className="w-5 h-5" />
-        </div>
-        <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Could not load agent record</h4>
-        <p className="text-xs text-slate-600 dark:text-slate-400 mb-5">{error}</p>
-        <div className="flex items-center justify-center gap-3">
+      <div className="panel empty">
+        <h2>Could not load agent record</h2>
+        <p>{error}</p>
+        <div className="actions">
+          <button type="button" onClick={() => fetchData(true)} className="btn btn-primary">
+            Try again
+          </button>
           {onBack && (
-            <button
-              onClick={onBack}
-              className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition"
-            >
-              Go Back
+            <button type="button" onClick={onBack} className="btn">
+              Go back
             </button>
           )}
-          <button
-            onClick={() => fetchData(true)}
-            className="px-3.5 py-1.5 text-xs font-semibold text-white dark:text-on-accent bg-brand-900 dark:bg-accent hover:bg-brand-800 dark:hover:bg-accent-hover rounded-lg transition shadow-xs font-bold"
-          >
-            Try Again
-          </button>
         </div>
       </div>
     );
@@ -261,30 +254,14 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
           id: 'overview',
           title: 'Overview',
           node: (
-            <TargetTab
-              part="banner"
+            <TargetOverview
               agentRecord={agentRecord}
               plan={plan}
               cycle={activeCycle}
-              onNavigateToSimulator={(targetSales) => {
+              onSimulate={(targetSales) => {
                 setSimPresetSales(targetSales);
                 jump('simulator');
               }}
-              ladder={
-                agentRecord?.result && agentRecord.totals ? (
-                  <MilestoneLadder
-                    embedded
-                    currentClass={agentRecord.result.className}
-                    achievementPct={agentRecord.result.achievementPct}
-                    sales={agentRecord.totals.sales}
-                    plan={plan}
-                    onSimulateTarget={(targetSales) => {
-                      setSimPresetSales(targetSales);
-                      jump('simulator');
-                    }}
-                  />
-                ) : undefined
-              }
             />
           ),
         },
@@ -295,13 +272,6 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
             <ActualTab
               agentRecord={agentRecord}
               plan={plan}
-              cycle={activeCycle}
-              onNavigateToSimulator={(targetSales) => {
-                setSimPresetSales(targetSales);
-                jump('simulator');
-              }}
-              onNavigateToTarget={() => jump('target')}
-              hideTargetBlocks
             />
           ),
         },
@@ -310,7 +280,6 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
           title: 'Targets & Goals',
           node: (
             <TargetTab
-              part="rest"
               agentRecord={agentRecord}
               plan={plan}
               cycle={activeCycle}
@@ -360,174 +329,62 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
         },
       ];
 
+  const tabs: TabItem<AgentTab>[] = [
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'revenue', label: 'Revenue', icon: TrendingUp },
+    { id: 'calls', label: 'Calls', icon: PhoneCall },
+    { id: 'breaks', label: 'Breaks', icon: Timer },
+  ];
+  if (rosterStatus?.enabled) tabs.push({ id: 'roster', label: 'Roster', icon: CalendarDays, badge: rosterStatus.badge });
+  tabs.push({ id: 'rawData', label: 'Raw data', icon: FileSpreadsheet });
+  // Trainings (PKTs) are the agent's own, so not when staff open an agent
+  if (!onBack && trainingStatus) tabs.push({ id: 'trainings', label: 'Trainings', icon: GraduationCap, badge: trainingStatus.pending });
+
   return (
-    <div className="space-y-6">
+    <div className="stack">
       {/* Outdated data warning: latest data date more than 2 days old */}
       <StaleBanner date={lastDataDate} />
 
-      {/* HEADER (both tabs) */}
-      <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+      <div>
+        <div className="pagehead">
+          <div>
+            <h1>{agentRecord?.name || 'Caller performance'}</h1>
+            <p>
+              {agentType === 'HO' ? 'HO caller' : agentType === 'PRE_SALES' ? 'Pre Sales' : 'Store caller'}
+              {agentRecord?.location ? `, ${agentRecord.location}` : ''}
+              {lastDataDate ? '' : '. No cycle data recorded'}
+            </p>
+          </div>
+          <div className="actions">
             {onBack && (
-              <button
-                onClick={onBack}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition mr-1.5 text-xs font-semibold"
-                title="Back to team"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Team
+              <button type="button" onClick={onBack} className="btn">
+                <ArrowLeft className="icon" aria-hidden />
+                Back to team
               </button>
             )}
-            <h1 className="text-xl font-bold text-slate-950 dark:text-white tracking-tight">
-              {agentRecord?.name || 'Caller Performance'}
-            </h1>
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 font-mono tracking-wide">
-              · {agentType === 'HO' ? 'HO Caller' : agentType === 'PRE_SALES' ? 'Pre Sales' : 'Store Caller'}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <span className="font-medium text-slate-700 dark:text-slate-300">{agentRecord?.location || 'Location'}</span>
-            <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-            <span>{activeCycle.name}</span>
-            <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-            <span>
-              {lastDataDate
-                ? `Data up to ${/^\d{4}-\d{2}-\d{2}$/.test(lastDataDate) ? new Date(lastDataDate + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : lastDataDate}`
-                : 'No cycle data recorded'}
-            </span>
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.playPop();
+                fetchData(true);
+              }}
+              disabled={refreshing}
+              className="btn"
+              aria-label="Refresh data"
+            >
+              <RefreshCw className={`icon ${refreshing ? 'icon-spin' : ''}`} aria-hidden />
+              <span className="btn-label">Refresh</span>
+            </button>
           </div>
         </div>
-
-        <div className="flex items-center gap-2.5 max-w-full overflow-hidden">
-          {/* Segmented Tab Control with horizontal scroll on narrow screens */}
-          <div className="bg-slate-100 dark:bg-slate-950 p-1 rounded-xl flex items-center border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-x-auto max-w-full scrollbar-none">
-            <button
-              onClick={() => {
-                soundFx.playPop();
-                setActiveTab('home');
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition shrink-0 ${
-                activeTab === 'home'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-bold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Home className="w-3.5 h-3.5" />
-              <span className="sm:hidden">Home</span>
-              <span className="hidden sm:inline">Home</span>
-            </button>
-            <button
-              onClick={() => {
-                soundFx.playPop();
-                setActiveTab('revenue');
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition shrink-0 ${
-                activeTab === 'revenue'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-bold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <TrendingUp className="w-3.5 h-3.5" />
-              <span className="sm:hidden">Revenue</span>
-              <span className="hidden sm:inline">Revenue</span>
-            </button>
-            <button
-              onClick={() => {
-                soundFx.playPop();
-                setActiveTab('calls');
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition shrink-0 ${
-                activeTab === 'calls'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-bold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <PhoneCall className="w-3.5 h-3.5" />
-              <span className="sm:hidden">Calls</span>
-              <span className="hidden sm:inline">Call Metrics</span>
-            </button>
-            <button
-              onClick={() => {
-                soundFx.playPop();
-                setActiveTab('breaks');
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition shrink-0 ${
-                activeTab === 'breaks'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-bold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Timer className="w-3.5 h-3.5" />
-              <span className="sm:hidden">Breaks</span>
-              <span className="hidden sm:inline">Breaks & Adherence</span>
-            </button>
-            {rosterStatus?.enabled && (
-              <button
-                onClick={() => {
-                  soundFx.playPop();
-                  setActiveTab('roster');
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition shrink-0 ${
-                  activeTab === 'roster'
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-bold'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <CalendarDays className="w-3.5 h-3.5" />
-                <span>Roster</span>
-                {rosterStatus.badge ? <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-none ">{rosterStatus.badge}</span> : null}
-              </button>
-            )}
-            <button
-              onClick={() => {
-                soundFx.playPop();
-                setActiveTab('rawData');
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition shrink-0 ${
-                activeTab === 'rawData'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-bold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span className="sm:hidden">Raw</span>
-              <span className="hidden sm:inline">Raw Data</span>
-            </button>
-            {/* Trainings (PKTs): the agent's own, so not when staff open an agent */}
-            {!onBack && trainingStatus && (
-              <button
-                onClick={() => {
-                  soundFx.playPop();
-                  setActiveTab('trainings');
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition shrink-0 ${
-                  activeTab === 'trainings'
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-bold'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <GraduationCap className="w-3.5 h-3.5" />
-                <span>Trainings</span>
-                {trainingStatus.pending ? <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-none">{trainingStatus.pending}</span> : null}
-              </button>
-            )}
-          </div>
-
-          {/* Refresh button */}
-          <button
-            onClick={() => {
-              soundFx.playPop();
-              fetchData(true);
-            }}
-            disabled={refreshing}
-            className="p-2 border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition shadow-xs shrink-0"
-            title="Refresh Data"
-          >
-            <RotateCcw className={`w-4 h-4 ${refreshing ? 'animate-spin text-amber-500' : ''}`} />
-          </button>
-        </div>
+        <Tabs
+          items={tabs}
+          active={activeTab}
+          onChange={(id) => {
+            soundFx.playPop();
+            setActiveTab(id);
+          }}
+        />
       </div>
 
       {/* Revenue: Actual, Targets & Goals, Simulator, Leaderboard, Team Revenue and Day-on-Day in one view */}

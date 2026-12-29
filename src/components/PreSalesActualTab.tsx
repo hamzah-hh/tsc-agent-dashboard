@@ -20,16 +20,6 @@ import { calculateRemainingWorkingDays } from '../shared/planning';
 import { AnimatedCounter } from './AnimatedCounter';
 import { ExportCsvButton } from './ExportCsvButton';
 import { csvName, csvStamp } from '../utils/csv';
-import {
-  Calendar,
-  CheckCircle2,
-  Clock,
-  Lock,
-  PhoneIncoming,
-  ShieldCheck,
-  Sparkles,
-  Unlock,
-} from 'lucide-react';
 import { isOn } from '../shared/plans';
 
 interface PreSalesActualTabProps {
@@ -51,13 +41,13 @@ function buildLadder(tiers: PreSalesTier[], unit: string): LadderRow[] {
   const sorted = [...tiers].sort((a, b) => a.min - b.min);
   if (sorted.length === 0) return [];
   const rows: LadderRow[] = [
-    { key: 'base', label: `0 - ${sorted[0].min - 1} ${unit}`, payout: 0, tier: 0 },
+    { key: 'base', label: `0 to ${sorted[0].min - 1} ${unit}`, payout: 0, tier: 0 },
   ];
   sorted.forEach((t, i) => {
     const next = sorted[i + 1];
     rows.push({
       key: `t${i + 1}`,
-      label: next ? `${t.min} - ${next.min - 1} ${unit}` : `${t.min}+ ${unit}`,
+      label: next ? `${t.min} to ${next.min - 1} ${unit}` : `${t.min}+ ${unit}`,
       payout: t.payout,
       tier: i + 1,
     });
@@ -67,85 +57,41 @@ function buildLadder(tiers: PreSalesTier[], unit: string): LadderRow[] {
 
 interface TierCardProps {
   title: string;
-  icon: React.ReactNode;
-  valueText: string;
-  unitText: string;
-  subText: string;
+  value: string;
+  unit: string;
+  note: string;
   ladder: LadderRow[];
   currentTier: number;
   eligible: boolean;
-  nextText: string | null;
+  next: string;
 }
 
-function TierCard({
-  title,
-  icon,
-  valueText,
-  unitText,
-  subText,
-  ladder,
-  currentTier,
-  eligible,
-  nextText,
-}: TierCardProps) {
+function TierCard({ title, value, unit, note, ladder, currentTier, eligible, next }: TierCardProps) {
   return (
-    <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-      <div>
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] uppercase tracking-wider font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-            {icon}
-            {title}
-          </span>
-          <span
-            className={`text-xs font-bold font-mono px-2 py-0.5 rounded-full border ${
-              currentTier > 0
-                ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
-            }`}
-          >
-            {currentTier > 0 ? `Tier ${currentTier}` : 'Below Tier 1'}
-          </span>
+    <div className="panel">
+      <div className="panel-head">
+        <div>
+          <h3>{title}</h3>
+          <p>{note}</p>
         </div>
-
-        <div className="text-3xl font-black text-slate-950 dark:text-white font-mono tabular-nums">
-          {valueText}
-          <span className="text-xs font-normal text-slate-500 dark:text-slate-400 font-sans"> {unitText}</span>
-        </div>
-        <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">{subText}</p>
-
-        <div className="mt-4 space-y-1.5">
-          {ladder.map((row) => {
-            const isCurrent = row.tier === currentTier;
-            const reached = row.tier <= currentTier;
-            return (
-              <div
-                key={row.key}
-                className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-mono ${
-                  isCurrent
-                    ? 'bg-amber-500/10 dark:bg-amber-950/40 border-amber-400 dark:border-amber-400 text-slate-900 dark:text-white font-bold'
-                    : reached
-                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800/60 text-slate-800 dark:text-slate-200'
-                    : 'bg-slate-50/80 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                <span>{row.label}</span>
-                <span className="flex items-center gap-2">
-                  <span className="tabular-nums">{row.payout > 0 ? formatCurrencyINR(row.payout) : '-'}</span>
-                  {isCurrent && (
-                    <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-400 text-slate-950">
-                      {eligible || row.payout === 0 ? 'YOU' : 'LOCKED'}
-                    </span>
-                  )}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+        <p className="kpi-figure">
+          {value} <small>{unit}</small>
+        </p>
       </div>
-
-      <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-        {nextText ?? 'Top tier reached'}
-      </div>
+      <table className="sheet">
+        <tbody>
+          {ladder.map((row) => (
+            <tr key={row.key} className={row.tier === currentTier ? 'is-now' : undefined}>
+              <td>
+                {row.label}{' '}
+                {row.tier === currentTier && <span className="tag tag-now">{eligible || row.payout === 0 ? 'You are here' : 'Locked'}</span>}
+              </td>
+              <td>{row.payout > 0 ? formatCurrencyINR(row.payout) : '-'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="panel-foot">{next}</p>
     </div>
   );
 }
@@ -160,17 +106,9 @@ export function PreSalesActualTab({ agentRecord, plan, cycle }: PreSalesActualTa
 
   if (!agentRecord || !agentRecord.totals || agentRecord.totals.activeDays === 0) {
     return (
-      <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center max-w-xl mx-auto my-8 shadow-xs">
-        <div className="w-12 h-12 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center justify-center text-amber-500 mx-auto mb-4">
-          <Calendar className="w-6 h-6" />
-        </div>
-        <h3 className="text-base font-bold text-slate-900 dark:text-white mb-2">No data yet</h3>
-        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mb-6">
-          No data yet. The first update comes after 1:30 PM on the day after the cycle starts.
-        </p>
-        <p className="text-[11px] text-slate-400 dark:text-slate-500">
-          You can use the <strong>Simulator</strong> tab right now to explore your incentives.
-        </p>
+      <div className="panel empty">
+        <h3>No data yet</h3>
+        <p>The first update comes after 1:30 PM on the day after the cycle starts. Until then you can try different figures in the Simulator.</p>
       </div>
     );
   }
@@ -205,204 +143,119 @@ export function PreSalesActualTab({ agentRecord, plan, cycle }: PreSalesActualTa
   const gate = ps.qualityGate;
   const gatePoints = score === null ? gate : Math.max(0, gate - score);
 
-  return (
-    <div className="space-y-6">
-      {/* Total incentive + quality gate */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
-        <div className={`${isOn(plan, 'qualityGate') ? 'md:col-span-5' : 'md:col-span-12'} bg-brand-900 dark:bg-raised text-white rounded-3xl p-6 sm:p-7 border border-amber-500/30 flex flex-col justify-between relative overflow-hidden`}>
-          <div className="absolute top-0 right-0 w-44 h-44 bg-amber-500/10 rounded-full blur-2xl pointer-events-none" />
-          <div>
-            <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
-              <span className="text-[11px] uppercase tracking-wider font-bold text-amber-400 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                Incentive Earned
-              </span>
-              <span
-                className={`text-xs font-bold font-mono px-2.5 py-0.5 rounded-full border ${
-                  ps.eligible
-                    ? 'bg-emerald-400/15 text-emerald-300 border-emerald-400/30'
-                    : 'bg-amber-400/15 text-amber-300 border-amber-400/30'
-                }`}
-              >
-                Pre Sales · {ps.eligible ? 'Unlocked' : 'Locked'}
-              </span>
-            </div>
+  const lines = [
+    { key: 'calls' as const, label: 'Calls a day', line: ps.calls },
+    { key: 'talkSeconds' as const, label: 'Talk time', line: ps.talk },
+  ].filter((row) => isOn(plan, row.key));
 
-            <div className="text-4xl lg:text-[42px] font-black text-amber-300 dark:text-amber-300 tracking-tight font-mono mt-3">
+  return (
+    <div className="stack">
+      <div className="hero">
+        <div className="hero-top">
+          <div>
+            <p className="hero-label">Incentive earned this cycle</p>
+            <p className="hero-figure">
               <AnimatedCounter value={calc.total} />
-            </div>
-            <p className="text-[11px] text-slate-300 mt-2 font-medium">
+            </p>
+            <p className="hero-note">
               {ps.eligible
-                ? 'Earned so far, based on your current averages'
+                ? 'Based on your current averages'
                 : ps.potentialTotal > 0
-                ? `${formatCurrencyINR(ps.potentialTotal)} is waiting for you. Reach ${gate}% Quality to unlock it.`
-                : `Reach ${gate}% Quality and your first tier to start earning`}
+                ? `${formatCurrencyINR(ps.potentialTotal)} is waiting. A quality score of ${gate}% unlocks it.`
+                : `Reach a quality score of ${gate}% and your first tier to start earning`}
             </p>
           </div>
-
-          <div className="mt-5 border-t border-white/10 pt-4 space-y-2 text-xs">
-            {[
-              { key: 'calls' as const, label: `Calls per day (${ps.calls.tier > 0 ? `Tier ${ps.calls.tier}` : 'no tier'})`, line: ps.calls },
-              { key: 'talkSeconds' as const, label: `Talk time (${ps.talk.tier > 0 ? `Tier ${ps.talk.tier}` : 'no tier'})`, line: ps.talk },
-            ].filter((row) => isOn(plan, row.key)).map((row) => (
-              <div key={row.label} className="flex items-center justify-between text-slate-300">
-                <span className="inline-flex items-center gap-1.5 font-medium">
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      row.line.amount > 0 ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]' : 'bg-slate-700'
-                    }`}
-                  />
-                  {row.label}:
-                </span>
-                <span className="font-mono font-bold text-white tabular-nums">
-                  {ps.eligible || row.line.payout === 0 ? (
-                    formatCurrencyINR(row.line.amount)
-                  ) : (
-                    <span className="text-amber-300">
-                      {formatCurrencyINR(row.line.payout)} <span className="text-[10px] font-normal">locked</span>
-                    </span>
-                  )}
-                </span>
+          <dl className="rows">
+            {lines.map(({ key, label, line }) => (
+              <div key={key} className={line.payout > 0 ? undefined : 'is-zero'}>
+                <dt>
+                  {label} ({line.tier > 0 ? `Tier ${line.tier}` : 'no tier'})
+                </dt>
+                <dd>{ps.eligible || line.payout === 0 ? formatCurrencyINR(line.amount) : `${formatCurrencyINR(line.payout)} locked`}</dd>
               </div>
             ))}
-          </div>
+          </dl>
         </div>
 
         {isOn(plan, 'qualityGate') && (
-        <div className="md:col-span-7 bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 sm:p-7 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
-              <span className="text-xs uppercase tracking-wider font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                Quality Score Gate
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 text-xs font-bold font-mono px-2.5 py-0.5 rounded-full border ${
-                  ps.eligible
-                    ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
-                    : 'bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800'
-                }`}
-              >
-                {ps.eligible ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-                {ps.eligible ? 'Both incentives unlocked' : `Need ${gate}% or more`}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-baseline gap-2 mt-2">
-              <span className="text-3xl font-extrabold text-slate-950 dark:text-white font-mono">
-                {score !== null ? `${score}%` : 'N/A'}
-              </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                {quality.audits} audit{quality.audits === 1 ? '' : 's'} completed · minimum {gate}% for both incentives
-              </span>
-            </div>
-
-            <div className="mt-8 mb-6">
-              <div className="relative w-full h-3 bg-slate-100 dark:bg-slate-800 rounded-full overflow-visible border border-slate-200/90 dark:border-slate-700/80">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    ps.eligible ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]' : 'bg-amber-500'
-                  }`}
-                  style={{ width: `${Math.min(100, score ?? 0)}%` }}
-                />
-                <div className="absolute top-0 -ml-[1px] z-10" style={{ left: `${gate}%` }}>
-                  <div className="w-0.5 h-4.5 -mt-0.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
-                  <span className="absolute -top-5 -translate-x-1/2 text-[9px] font-mono font-bold whitespace-nowrap px-1.5 rounded bg-slate-900 text-emerald-300 dark:bg-black border border-emerald-500/60">
-                    Gate {gate}%
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <p className="text-xs font-mono text-slate-600 dark:text-slate-300">
+          <div className="ladder">
+            <div className="meter" style={{ '--fill': `${Math.min(100, score ?? 0)}%` } as React.CSSProperties} role="img" aria-label={`Quality score ${score ?? 0}%`} />
+            <ol className="ladder-marks">
+              <li className={ps.eligible ? 'is-reached' : undefined} style={{ left: `${gate}%` }}>
+                {gate}%
+              </li>
+            </ol>
+            <div className="ladder-next">
               {ps.eligible ? (
-                <span className="text-emerald-600 dark:text-emerald-400 font-bold inline-flex items-center gap-1">
-                  <CheckCircle2 className="w-4 h-4" /> Gate met. Your Calls and Talk Time incentives are paid.
+                <span>
+                  <strong>Quality score {score}%.</strong> Both incentives are unlocked
                 </span>
               ) : score === null ? (
-                <span className="text-amber-700 dark:text-amber-400 font-bold">
-                  Waiting for your first Quality audit. Both incentives are locked until then.
-                </span>
+                <span>Waiting for your first quality audit. Both incentives are locked until then.</span>
               ) : (
-                <span className="text-amber-700 dark:text-amber-400 font-bold">
-                  Need +{gatePoints} point{gatePoints === 1 ? '' : 's'} to unlock{' '}
-                  {ps.potentialTotal > 0 ? formatCurrencyINR(ps.potentialTotal) : 'your incentives'}.
+                <span>
+                  Quality score {score}%. <strong>{gatePoints} more point{gatePoints === 1 ? '' : 's'}</strong> unlock{gatePoints === 1 ? 's' : ''}{' '}
+                  {ps.potentialTotal > 0 ? formatCurrencyINR(ps.potentialTotal) : 'your incentives'}
                 </span>
               )}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-3 gap-4 pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 text-center text-xs">
-            <div>
-              <span className="text-[11px] text-slate-400 dark:text-slate-500 block font-medium font-mono">Active Days</span>
-              <strong className="text-slate-800 dark:text-slate-200 text-sm font-bold font-mono">{totals.activeDays}</strong>
-            </div>
-            <div>
-              <span className="text-[11px] text-slate-400 dark:text-slate-500 block font-medium font-mono">Total Calls</span>
-              <strong className="text-slate-800 dark:text-slate-200 text-sm font-bold font-mono">
-                {formatNumberINR(totals.calls ?? 0)}
-              </strong>
-            </div>
-            <div>
-              <span className="text-[11px] text-slate-400 dark:text-slate-500 block font-medium font-mono">Days Left</span>
-              <strong className="text-slate-800 dark:text-slate-200 text-sm font-bold font-mono">
-                {formatNumberINR(remainingWorkingDays, 1)}
-              </strong>
             </div>
           </div>
-        </div>
         )}
+
+        <dl className="hero-facts">
+          <div>
+            <dt>Quality audits</dt>
+            <dd>{quality.audits}</dd>
+          </div>
+          <div>
+            <dt>Active days</dt>
+            <dd>{totals.activeDays}</dd>
+          </div>
+          <div>
+            <dt>Total calls</dt>
+            <dd>{formatNumberINR(totals.calls ?? 0)}</dd>
+          </div>
+          <div>
+            <dt>Working days left</dt>
+            <dd>{formatNumberINR(remainingWorkingDays, 1)}</dd>
+          </div>
+        </dl>
       </div>
 
-      {/* Calls per day + Talk time */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div className="split split-even">
         {isOn(plan, 'calls') && (
-        <TierCard
-          title="Calls per day"
-          icon={<PhoneIncoming className="w-3.5 h-3.5 text-indigo-500" />}
-          valueText={formatNumberINR(metrics.avgCalls)}
-          unitText="calls / day"
-          subText={`${formatNumberINR(totals.calls ?? 0)} inbound calls over ${totals.activeDays} active days`}
-          ladder={buildLadder(plan.calls, 'calls')}
-          currentTier={ps.calls.tier}
-          eligible={ps.eligible}
-          nextText={
-            nextCalls
-              ? `Need +${nextCalls.min - metrics.avgCalls} calls/day for ${formatCurrencyINR(nextCalls.payout)}`
-              : null
-          }
-        />
+          <TierCard
+            title="Calls a day"
+            value={formatNumberINR(metrics.avgCalls)}
+            unit="calls"
+            note={`${formatNumberINR(totals.calls ?? 0)} inbound calls over ${totals.activeDays} active days`}
+            ladder={buildLadder(plan.calls, 'calls')}
+            currentTier={ps.calls.tier}
+            eligible={ps.eligible}
+            next={nextCalls ? `${nextCalls.min - metrics.avgCalls} more calls a day for ${formatCurrencyINR(nextCalls.payout)}` : 'Top tier reached'}
+          />
         )}
         {isOn(plan, 'talkSeconds') && (
-        <TierCard
-          title="Talk time"
-          icon={<Clock className="w-3.5 h-3.5 text-amber-500" />}
-          valueText={formatNumberINR(metrics.avgTalkSeconds)}
-          unitText="seconds / call"
-          subText={
-            plan.talkMethod === 'weighted'
-              ? 'Average talk time, weighted by your daily calls'
-              : 'Average of your daily talk time'
-          }
-          ladder={buildLadder(plan.talkSeconds, 'sec')}
-          currentTier={ps.talk.tier}
-          eligible={ps.eligible}
-          nextText={
-            nextTalk
-              ? `Need +${nextTalk.min - metrics.avgTalkSeconds} seconds for ${formatCurrencyINR(nextTalk.payout)}`
-              : null
-          }
-        />
+          <TierCard
+            title="Talk time"
+            value={formatNumberINR(metrics.avgTalkSeconds)}
+            unit="seconds a call"
+            note={plan.talkMethod === 'weighted' ? 'Average talk time, weighted by your daily calls' : 'Average of your daily talk time'}
+            ladder={buildLadder(plan.talkSeconds, 'seconds')}
+            currentTier={ps.talk.tier}
+            eligible={ps.eligible}
+            next={nextTalk ? `${nextTalk.min - metrics.avgTalkSeconds} more seconds for ${formatCurrencyINR(nextTalk.payout)}` : 'Top tier reached'}
+          />
         )}
       </div>
 
-      {/* Daily calls */}
-      <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between mb-4 gap-2">
-          <span className="text-xs uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400">
-            Daily Inbound Calls
-          </span>
-          <div className="flex flex-wrap items-center gap-3">
+      <div className="panel">
+        <div className="panel-head">
+          <div>
+            <h3>Daily inbound calls</h3>
+            <p>{totals.activeDays} active days this cycle</p>
+          </div>
+          <div className="actions">
             <DateRangeFilter from={from} to={to} min={firstDay} max={lastDay} onChange={setRange} />
             <ExportCsvButton
               filename={csvName('my_daily_calls', agentRecord.name, csvStamp())}
@@ -413,29 +266,23 @@ export function PreSalesActualTab({ agentRecord, plan, cycle }: PreSalesActualTa
                 ...dailyInRange.map((d) => [d.date, d.day === 1 ? 'Full Day' : d.day === 0.5 ? 'Half Day' : d.day, d.calls ?? 0, Math.round(d.avgTalkSec || 0), Number((d.talkSeconds / 60).toFixed(1))]),
               ]}
             />
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-              Total active days: <strong className="text-slate-800 dark:text-slate-200">{totals.activeDays}</strong>
-            </span>
           </div>
         </div>
-
         {chartData.length === 0 ? (
-          <div className="h-48 flex items-center justify-center text-xs text-slate-400 dark:text-slate-500">
-            No daily data recorded yet
-          </div>
+          <div className="empty">No daily data recorded yet</div>
         ) : (
-          <div className="h-64 w-full">
+          <div className="chart">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 10, right: 10, left: 10, bottom: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--line)" />
-                <XAxis dataKey="date" tick={{ fontSize: 11, fill: 'var(--fg-muted)' }} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: 'var(--fg-muted)' }} tickLine={false} axisLine={false} />
+                <CartesianGrid vertical={false} stroke="var(--line)" />
+                <XAxis dataKey="date" tick={{ fontSize: 12, fill: 'var(--fg-muted)' }} tickLine={false} />
+                <YAxis tick={{ fontSize: 12, fill: 'var(--fg-muted)' }} tickLine={false} axisLine={false} />
                 <Tooltip
-                  contentStyle={{ backgroundColor: 'var(--panel)', borderColor: 'var(--line-strong)', borderRadius: '8px', color: 'var(--fg)' }}
+                  contentStyle={{ backgroundColor: 'var(--panel)', borderColor: 'var(--line-strong)', borderRadius: '12px', color: 'var(--fg)' }}
                   formatter={(val: any) => [formatNumberINR(Number(val)), 'Calls']}
                   labelFormatter={(lbl) => `Date: ${lbl}`}
                 />
-                <Bar dataKey="calls" fill="var(--color-amber-500)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="calls" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={36} />
               </BarChart>
             </ResponsiveContainer>
           </div>

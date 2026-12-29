@@ -1,14 +1,14 @@
 import { useMemo } from 'react';
-import { AgentRecord, Plan, RevenueIncentiveKey } from '../shared/types';
-import { isOn, ladderLabel } from '../shared/plans';
+import { AgentRecord, Plan } from '../shared/types';
 import { PRODUCTIVITY_RULES, breakAverages, hms, lowConnects, lowTalk, overLimit, prodStats } from '../shared/teamOps';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
 import { useAgentBreaks } from '../utils/useAgentBreaks';
-import { CARD, Tile, TileGroup, rangeLabel } from './MetricTile';
+import { Tile, TileGroup, rangeLabel } from './MetricTile';
 import { DateRangeFilter, inDateRange, useDateRange } from './DateRangeFilter';
 import { adherencePct } from './BreaksAdherenceTab';
 import { AnimatedCounter } from './AnimatedCounter';
-import { Sparkles } from 'lucide-react';
+import { ClassMeter } from './ClassMeter';
+import { IncentiveRows } from './IncentiveRows';
 
 interface HomeTabProps {
   agentRecord: AgentRecord | null;
@@ -35,7 +35,12 @@ export function HomeTab({ agentRecord, plan, isPreSales, getIdToken }: HomeTabPr
   const breakDays = useMemo(() => (allBreaks ? allBreaks.filter((b) => inDateRange(b.date, from, to)) : null), [allBreaks, from, to]);
 
   if (!agentRecord) {
-    return <div className={`${CARD} text-center text-xs text-slate-500 dark:text-slate-400`}>No data yet for this agent.</div>;
+    return (
+      <div className="panel empty">
+        <h2>No data yet</h2>
+        <p>Figures appear here after the first sync that includes this agent.</p>
+      </div>
+    );
   }
 
   const num1 = (n: number | null) => (n === null ? '-' : formatNumberINR(n, 1));
@@ -69,75 +74,40 @@ export function HomeTab({ agentRecord, plan, isPreSales, getIdToken }: HomeTabPr
   const gate = 85;
 
   return (
-    <div className="space-y-6">
-      <div className={`${CARD} !p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3`}>
+    <div className="stack">
+      {/* Incentive earned: the cycle's payout so far, with what it is made of */}
+      <div className="hero">
+        <div className="hero-top">
+          <div>
+            <p className="hero-label">Incentive earned this cycle</p>
+            <p className="hero-figure">
+              <AnimatedCounter value={result?.total ?? 0} />
+            </p>
+            <p className="hero-note">
+              {!isPreSales && result
+                ? `${result.className === 'NQ' ? 'No class yet' : `Class ${result.className}`}, ${formatNumberINR(result.achievementPct, 1)}% of target`
+                : 'Whole cycle so far'}
+            </p>
+          </div>
+          {!isPreSales && result && plan && <IncentiveRows result={result} plan={plan} />}
+        </div>
+        {!isPreSales && result && plan && (
+          <ClassMeter plan={plan} sales={agentRecord.totals?.sales ?? 0} achievementPct={result.achievementPct} className={result.className} />
+        )}
+      </div>
+
+      <div className="pagehead">
         <div>
-          <h2 className="text-base font-bold text-slate-950 dark:text-fg">Home</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Every metric for {agentRecord.name || 'this agent'}. Daily figures cover {rangeLabel(from, to)}; targets, class, quality and incentive are for the whole cycle.
-          </p>
+          <h2 className="section-title">Your figures</h2>
+          <p>Daily figures cover {rangeLabel(from, to)}. Target, quality and incentive cover the whole cycle.</p>
         </div>
         <DateRangeFilter from={from} to={to} min={firstDay} max={lastDay} onChange={setRange} />
       </div>
 
-      {/* Incentive Earned: the cycle's payout so far, with what it is made of */}
-      <div className="bg-brand-900 dark:bg-raised text-white rounded-3xl p-6 sm:p-7 border border-amber-500/30 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-44 h-44 bg-amber-500/10 rounded-full blur-2xl pointer-events-none" />
-        <div className="relative grid grid-cols-1 md:grid-cols-2 gap-6 md:items-center">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] uppercase tracking-wider font-bold text-amber-400 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" />
-                Incentive Earned
-              </span>
-              {!isPreSales && result && (
-                <span className="text-xs font-bold font-mono px-2.5 py-0.5 rounded-full bg-amber-400/15 text-amber-300 border border-amber-400/30">
-                  Class {result.className} · {formatNumberINR(result.achievementPct, 1)}%
-                </span>
-              )}
-            </div>
-            <div className="text-4xl lg:text-[42px] font-black text-amber-300 tracking-tight font-mono mt-3">
-              <AnimatedCounter value={result?.total ?? 0} />
-            </div>
-            <p className="text-[11px] text-slate-300 mt-2 font-medium">Whole cycle so far, at your current run-rate</p>
-          </div>
-          {!isPreSales && result && (
-            <div className="space-y-2 text-xs md:border-l md:border-white/10 md:pl-6">
-              {(
-                [
-                  ['revenue', 'Base revenue incentive', result.revenueIncentiveNet],
-                  ['quality', `Quality bonus (${result.quality.band})`, result.quality.amount],
-                  ['connects', `Connects bonus (${result.connects.band})`, result.connects.amount],
-                  ['talkMinutes', `Talk time bonus (${result.talk.band})`, result.talk.amount],
-                  ['visits', `Store visits rider (Tier ${result.rider.tier})`, result.rider.amount],
-                  ...(result.ladder ? [['ladder', `Achievement ladder (${ladderLabel(result.ladder)})`, result.ladder.amount]] : []),
-                  ...(result.kicker ? [['kicker', `Behaviour kicker (${result.kicker.met ? 'met' : 'not met'})`, result.kicker.amount]] : []),
-                ] as [RevenueIncentiveKey, string, number][]
-              )
-                .filter(([key]) => isOn(plan, key))
-                .map(([, label, amount]) => (
-                <div key={label as string} className="flex items-center justify-between text-slate-300">
-                  <span className="inline-flex items-center gap-1.5 font-medium">
-                    <span className={`w-2 h-2 rounded-full ${(amount as number) > 0 ? 'bg-amber-400' : 'bg-slate-600'}`} />
-                    {label}
-                  </span>
-                  <span className="font-mono font-bold text-white tabular-nums">{formatCurrencyINR(amount as number)}</span>
-                </div>
-              ))}
-              {result.deductions && result.deductions.length > 0 && (
-                <div className="flex justify-between text-rose-400 pt-1.5 border-t border-white/10 font-mono">
-                  <span>Deductions</span>
-                  <span className="font-bold">-{formatCurrencyINR(result.deductions.reduce((acc, d) => acc + d.amount, 0))}</span>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
+      <div className="groups">
       {!isPreSales && (
-        <TileGroup title="Revenue & orders">
-          <Tile label="Revenue" value={formatCurrencyINR(sales)} sub={`${rangeLabel(from, to)}`} />
+        <TileGroup title="Revenue and orders">
+          <Tile label="Revenue" value={formatCurrencyINR(sales)} sub={rangeLabel(from, to)} />
           <Tile label="Orders" value={formatNumberINR(orders, 0)} />
           <Tile label="Average order value" value={orders > 0 ? formatCurrencyINR(Math.round(sales / orders)) : '-'} />
           <Tile label="Avg revenue / selling day" value={salesDays > 0 ? formatCurrencyINR(Math.round(sales / salesDays)) : '-'} sub={`${salesDays} selling day${salesDays === 1 ? '' : 's'}`} />
@@ -145,7 +115,7 @@ export function HomeTab({ agentRecord, plan, isPreSales, getIdToken }: HomeTabPr
         </TileGroup>
       )}
 
-      <TileGroup title={isPreSales ? 'Incentive (whole cycle)' : 'Target & incentive (whole cycle)'}>
+      <TileGroup title={isPreSales ? 'Incentive' : 'Target and incentive'}>
         {!isPreSales && plan && (
           <>
             <Tile label="Assigned target" value={formatCurrencyINR(plan.target)} />
@@ -157,7 +127,7 @@ export function HomeTab({ agentRecord, plan, isPreSales, getIdToken }: HomeTabPr
         <Tile label="Projected incentive" value={formatCurrencyINR(result?.total ?? 0)} sub="From the cycle's run-rate" />
       </TileGroup>
 
-      <TileGroup title={isPreSales ? 'Calls & talk time' : 'Calls & talk time'}>
+      <TileGroup title="Calls and talk time">
         {isPreSales ? (
           <>
             <Tile label="Inbound calls" value={formatNumberINR(inbound, 0)} />
@@ -177,12 +147,12 @@ export function HomeTab({ agentRecord, plan, isPreSales, getIdToken }: HomeTabPr
 
       {!isPreSales && (
         <TileGroup title="Store visits">
-          <Tile label="Visits attributed" value={formatNumberINR(visits, 0)} sub={`${rangeLabel(from, to)}`} />
+          <Tile label="Visits attributed" value={formatNumberINR(visits, 0)} sub={rangeLabel(from, to)} />
           <Tile label="Visits / day" value={worked > 0 ? num1(visits / worked) : '-'} />
         </TileGroup>
       )}
 
-      <TileGroup title="Quality (whole cycle)">
+      <TileGroup title="Quality">
         <Tile
           label="Quality score"
           value={quality && quality.audits > 0 ? `${(Math.round(quality.score * 100) / 100).toFixed(2)}%` : '-'}
@@ -191,9 +161,9 @@ export function HomeTab({ agentRecord, plan, isPreSales, getIdToken }: HomeTabPr
         />
       </TileGroup>
 
-      <TileGroup title="Breaks & adherence">
+      <TileGroup title="Breaks and adherence">
         {breaksError ? (
-          <div className="col-span-full text-xs text-slate-400 dark:text-slate-500">{breaksError}</div>
+          <Tile label="Break data" value="Not loaded" sub={breaksError} />
         ) : (
           <>
             <Tile label="Adherence" value={adherence === null ? '-' : `${adherence.toFixed(1)}%`} sub={haveBreaks ? `${brk.days - brk.daysOver} of ${brk.days} days within every limit` : 'No break data in range'} />
@@ -206,6 +176,7 @@ export function HomeTab({ agentRecord, plan, isPreSales, getIdToken }: HomeTabPr
           </>
         )}
       </TileGroup>
+      </div>
     </div>
   );
 }

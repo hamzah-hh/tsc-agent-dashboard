@@ -3,7 +3,7 @@ import { AgentRecord } from '../shared/types';
 import { AGENT_BREAK_COLUMNS, breakAverages, hms, overLimit } from '../shared/teamOps';
 import { useAgentBreaks } from '../utils/useAgentBreaks';
 import { AgentBreaksSection } from './AgentBreaksSection';
-import { CARD, Tile, TILE_GRID, rangeLabel } from './MetricTile';
+import { Tile, rangeLabel } from './MetricTile';
 import { DateRangeFilter, inDateRange, useDateRange } from './DateRangeFilter';
 
 interface BreaksAdherenceTabProps {
@@ -44,7 +44,7 @@ export function BreaksAdherenceTab({ agentRecord, getIdToken }: BreaksAdherenceT
 
   const summary =
     breakDays && breakDays.length > 0 ? (
-      <div className={TILE_GRID}>
+      <dl className="rows rows-wide">
         <Tile
           label="Adherence"
           value={adherence === null ? '-' : `${adherence.toFixed(1)}%`}
@@ -65,15 +65,15 @@ export function BreaksAdherenceTab({ agentRecord, getIdToken }: BreaksAdherenceT
             />
           );
         })}
-      </div>
+      </dl>
     ) : null;
 
   return (
-    <div className="space-y-6">
-      <div className={`${CARD} !p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3`}>
+    <div className="stack">
+      <div className="pagehead">
         <div>
-          <h2 className="text-base font-bold text-slate-950 dark:text-fg">Breaks &amp; Adherence</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <h2 className="section-title">Breaks and adherence</h2>
+          <p>
             Staffed duration, breaks, idle time and ACW for {rangeLabel(from, to)}. Adherence is the share of worked days with no break limit crossed.
           </p>
         </div>

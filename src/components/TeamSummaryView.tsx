@@ -823,7 +823,7 @@ export function TargetsSection({
 
 function SectionHeader({ icon, title, note, action }: { icon: React.ReactNode; title: string; note: string; action?: React.ReactNode }) {
   return (
-    <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3">
+    <div className="panel-head panel-head-inset">
       <div>
         <h3 className="text-sm font-bold text-slate-950 dark:text-white flex items-center gap-2">
           {icon}

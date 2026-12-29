@@ -204,7 +204,7 @@ export function CohortReportView({ getIdToken }: CohortReportViewProps) {
     copyState === 'busy'
       ? 'Copying...'
       : copyState === 'copied'
-      ? 'Copied!'
+      ? 'Copied'
       : copyState === 'saved'
       ? 'Saved as PNG'
       : copyState === 'error'
@@ -435,7 +435,7 @@ function AprilAttributionSection({
     }
     setTimeout(() => setCopyState('idle'), 2500);
   };
-  const copyLabel = { idle: 'Copy as PNG', busy: 'Copying...', copied: 'Copied!', saved: 'Saved as PNG', error: 'Copy failed' }[copyState];
+  const copyLabel = { idle: 'Copy as PNG', busy: 'Copying...', copied: 'Copied', saved: 'Saved as PNG', error: 'Copy failed' }[copyState];
 
   return (
     <div className="space-y-4">
@@ -453,7 +453,6 @@ function AprilAttributionSection({
           <ExportCsvButton
             filename={`april_onwards_attribution_${base.from}_to_${base.to}`}
             disabled={!rows?.length}
-            className={`${smallBtn} inline-flex items-center gap-1 disabled:opacity-60`}
             getRows={() => cohortCsvRows(periods, tables)}
           />
           <button onClick={copyPng} disabled={copyState === 'busy' || !rows?.length} className={`${smallBtn} inline-flex items-center gap-1 disabled:opacity-60`} title="Copy these tables as one image">

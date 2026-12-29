@@ -37,7 +37,7 @@ Source of truth for performance data is a **Google Sheet**. An Apps Script pushe
 
 ## 3. Stack and architecture
 
-- **Frontend:** React 19, Vite 8, Tailwind v4, Recharts, lucide-react. Dark-first theme with a light switch. Views are lazy loaded.
+- **Frontend:** React 19, Vite 8, plain CSS in `src/design.css` (Tailwind v4 only for older pages, see the 29 Dec entry), Recharts, lucide-react. Light and dark themes. Views are lazy loaded.
 - **API:** Express. All routes are in `server-routes.ts` plus `server-roster.ts`. Used by `server.ts`, by the Vite dev server (`vite-api-plugin.ts`) and by Vercel (`api/_source.ts`).
 - **Hosting:** Vercel, region `sin1`, one function `api/index.js`, 60 s max (`vercel.json`).
 - **`api/index.js` is a committed bundle.** After changing any server or shared code run `npm run build:api` and commit it. CI fails if it differs.
@@ -311,6 +311,16 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **29 Dec (approved by the owner after a sandbox test, pushed to `main`)** **New look in The Sleep Company's branding, light and dark.** The owner does not want Tailwind, so new work uses **named classes in `src/design.css`**. No package was added.
+  - **Look:** white and navy `#1a2b58` with the site's sky blue `#c1ecfb` as the one accent (night navy surfaces in dark), Montserrat, one logo in the header, one highlighted card per page. All colours are variables at the top of `design.css`; change them there. The mattress-grid meter (`ClassMeter`) shows how much of the target is reached and where each class starts.
+  - **Fully rebuilt in plain CSS:** header, sign-in and error cards (`App`), agent and staff page shells with a shared tab bar (`Tabs`), Home, Overview, Actual, Targets & Goals, both simulators (`SimField`), Leaderboard, Team Revenue, Day on day, Calls, Breaks, Raw data, staff Leaderboards, date filter, data status line, notices, sortable headings, CSV button, and the headers of Admin and Sync status.
+  - **Still on Tailwind classes, recoloured by `src/index.css`:** Team, Summary and targets, Business Overview, Roster (all parts), Trainings, Admin forms, the Sync status table, Cohort report, push and swap-code cards. They keep their old layout. Tailwind can only be removed when these are converted.
+  - **Merged:** the class table appeared twice on Targets (cards, and a slab table with All / Revenue / KPI / Rider filter buttons). It is now one table and the filter buttons are gone. `MilestoneLadder.tsx` is deleted (`ClassMeter` replaced it). The staff podium is one row of the top three; confetti on clicking rank 1 stays.
+  - **Wording:** capitals, exclamation marks and lines like "Payout Privacy Protected" became plain sentences; "MTD" is "Month to date" on the date filter. CSV contents are unchanged.
+  - **Small fix:** Day on day opened for a TL or manager with a caller's name showing but figures of 0, because nobody was selected yet. The list now says "Choose a caller".
+  - **Not touched:** calculations, API, `api/index.js`, database, sync.
+  - **Sandbox seed:** `scripts/sandbox.ts` now also has targets, orders in all four channels and store visits, so classes and channel splits show.
+  - **Tested in the sandbox:** agents Sara, Ravi (HO), Karan (Store, no sales) and Tina (Pre Sales), TLs Hari and Tara, manager, admin, trainer, and signed out. A script checked the tabs for text contrast (4.5:1) and for content running off a 390 px screen. 54/54 calculation tests, 712/712 server checks, type check and build pass. **Not tested:** a real phone, notifications, real Google sign-in, live data, the private Cohort report.
 - **28 Dec** **Clean-up of unused code** (owner asked for the Ponytail plugin, `DietrichGebert/ponytail` 5.4.0, and a junk removal with it). No feature, rule, payout, API or database change.
   - **Packages removed:** `@google/genai` (left from the coaching removal), `autoprefixer` (no PostCSS config; Tailwind v4 does this itself), `@neon/env` (nothing imports it). 31 packages fewer in `node_modules`; no other version changed. `@neon/config` stays: `neon.ts` uses it.
   - **File removed:** `src/shared/firestore-error.ts` (nothing imported it; the browser no longer reads Firestore).

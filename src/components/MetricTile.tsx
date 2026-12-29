@@ -1,10 +1,7 @@
 import React from 'react';
 
-/** The card every agent-view section sits in. */
-export const CARD = 'bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-xs';
-
-/** A responsive grid for a row of tiles. */
-export const TILE_GRID = 'grid grid-cols-2 md:grid-cols-4 xl:grid-cols-5 gap-3 mb-5';
+/** The card every section sits in. */
+export const CARD = 'panel';
 
 /** "14 Nov" for a YYYY-MM-DD day. */
 export const monthDay = (d: string) =>
@@ -13,29 +10,38 @@ export const monthDay = (d: string) =>
 /** "1 Nov to 14 Nov", or "all days" while no range is set. */
 export const rangeLabel = (from: string, to: string) => (from && to ? `${monthDay(from)} to ${monthDay(to)}` : 'all days');
 
-/** One headline number, red when it misses its target or limit. */
+/** One figure in a list of figures (a <dl className="rows">), red when it misses its target or limit. */
 export function Tile({ label, value, sub, red }: { label: string; value: string; sub?: string; red?: boolean }) {
   return (
-    <div
-      className={`rounded-xl border p-4 ${
-        red
-          ? 'border-rose-300 bg-rose-50 dark:border-rose-500/40 dark:bg-rose-500/10'
-          : 'border-slate-200 bg-slate-50/70 dark:border-line dark:bg-raised'
-      }`}
-    >
-      <p className="text-[10px] uppercase tracking-wide font-bold text-slate-500 dark:text-slate-400 leading-tight">{label}</p>
-      <p className={`mt-1 text-2xl font-black font-mono tabular-nums ${red ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-fg'}`}>{value}</p>
-      {sub && <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{sub}</p>}
+    <div className={red ? 'is-missed' : undefined}>
+      <dt>
+        {label}
+        {sub && <small>{sub}</small>}
+      </dt>
+      <dd>{value}</dd>
     </div>
   );
 }
 
-/** A titled group of tiles. */
+/** A titled card of figures. */
 export function TileGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section>
-      <h3 className="text-[11px] uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400 mb-2">{title}</h3>
-      <div className={TILE_GRID}>{children}</div>
+    <section className="panel">
+      <div className="panel-head">
+        <h3>{title}</h3>
+      </div>
+      <dl className="rows">{children}</dl>
     </section>
+  );
+}
+
+/** A headline figure in a row of them (a <dl className="facts">). */
+export function Fact({ label, value, note }: { label: string; value: React.ReactNode; note?: string }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+      {note && <dd className="facts-note">{note}</dd>}
+    </div>
   );
 }

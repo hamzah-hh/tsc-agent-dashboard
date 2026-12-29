@@ -228,7 +228,7 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
       if (res.ok) {
         setAppConfig({ ...appConfig, managers: updated });
         setNewManagerInput('');
-        setManagerSaveMsg({ type: 'ok', text: `Granted Manager access to ${emailToAdd}!` });
+        setManagerSaveMsg({ type: 'ok', text: `${emailToAdd} now has Manager access` });
       } else {
         const d = await res.json();
         setManagerSaveMsg({ type: 'error', text: d.error || 'Failed to update managers' });
@@ -760,43 +760,25 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
 
   return (
     <div className="space-y-8 pb-16">
-      {/* Header Info */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm text-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="pagehead">
         <div>
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-6 h-6 text-emerald-400" />
-            <h1 className="text-xl font-bold tracking-tight">Admin tools</h1>
-          </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Logged in as <span className="text-slate-200 font-mono">{userEmail}</span>
-            {cycle && (
-              <>
-                {' '}| Active Cycle: <span className="font-semibold text-emerald-300">{cycle.name}</span> (
-                {cycle.startDate} to {cycle.endDate})
-              </>
-            )}
+          <h2 className="section-title">Admin tools</h2>
+          <p>
+            Signed in as {userEmail}
+            {cycle && `. ${cycle.name}, ${cycle.startDate} to ${cycle.endDate}`}
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          {testMode ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-950 text-amber-300 border border-amber-800">
-              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-              Test Mode: ON
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-950 text-emerald-300 border border-emerald-800">
-              <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-              LIVE
-            </span>
-          )}
+        <div className="actions">
+          <span className={`tag ${testMode ? '' : 'tag-good'}`}>{testMode ? 'Test mode' : 'Live'}</span>
           <button
+            type="button"
             onClick={() => {
               loadConfigAndLogs();
               loadReadiness();
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg transition"
+            className="btn"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${logsLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`icon ${logsLoading ? 'icon-spin' : ''}`} aria-hidden />
             Refresh
           </button>
         </div>
@@ -1111,7 +1093,7 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
                     className="w-full text-xs px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-line-strong focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono text-slate-800 dark:text-fg bg-white dark:bg-panel"
                   />
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 wrap-row">
                   <button
                     onClick={handleFetchGoogleSheet}
                     disabled={sheetsFetching || !googleSheetUrl}

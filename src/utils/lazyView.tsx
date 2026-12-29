@@ -11,7 +11,7 @@ export function lazyView<P extends object>(
   const Inner = lazy(() => loader().then((m) => ({ default: m[name] as ComponentType<any> })));
   return function LazyView(props: P) {
     return (
-      <Suspense fallback={<div className="py-16 text-center text-xs text-slate-500 dark:text-slate-400">Loading...</div>}>
+      <Suspense fallback={<div className="section-loading">Loading...</div>}>
         <Inner {...props} />
       </Suspense>
     );

@@ -6,7 +6,7 @@ import { DateRangeFilter, inDateRange, useDateRange } from './DateRangeFilter';
 import { useSort } from '../utils/useSort';
 import { ExportCsvButton } from './ExportCsvButton';
 import { csvName, csvStamp } from '../utils/csv';
-import { RefreshCw, CheckCircle, XCircle, ExternalLink, FileSpreadsheet } from 'lucide-react';
+import { RefreshCw, CheckCircle, XCircle, ExternalLink } from 'lucide-react';
 
 const istDay = (iso: string) => new Date(new Date(iso).getTime() + 5.5 * 3600e3).toISOString().slice(0, 10);
 
@@ -57,14 +57,14 @@ export function SyncStatus({ getIdToken }: SyncStatusProps) {
   // green = ok and lastDataDate within 2 days (in IST)
   // yellow = ok but older
   // red = error (or no logs)
-  let latestDotColor = 'bg-slate-300';
-  let latestDotStatusText = 'No logs available';
+  let latestTone = '';
+  let latestText = 'No logs available';
 
   if (logs.length > 0) {
     const latest = logs[0];
     if (latest.result === 'error') {
-      latestDotColor = 'bg-rose-500';
-      latestDotStatusText = 'Last sync failed';
+      latestTone = 'is-missed-text';
+      latestText = 'Last sync failed';
     } else {
       // Check lastDataDate within 2 days in IST
       const nowIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
@@ -75,15 +75,15 @@ export function SyncStatus({ getIdToken }: SyncStatusProps) {
         const lastDateMs = new Date(latest.lastDataDate + 'T00:00:00Z').getTime();
         const daysDiff = Math.round((todayMs - lastDateMs) / (1000 * 60 * 60 * 24));
         if (daysDiff <= 2) {
-          latestDotColor = 'bg-emerald-500';
-          latestDotStatusText = `Healthy (up to ${latest.lastDataDate})`;
+          latestTone = 'is-good-text';
+          latestText = `Healthy (up to ${latest.lastDataDate})`;
         } else {
-          latestDotColor = 'bg-amber-500';
-          latestDotStatusText = `Delayed (last date ${latest.lastDataDate}, >2 days ago)`;
+          latestTone = 'is-missed-text';
+          latestText = `Delayed (last date ${latest.lastDataDate}, >2 days ago)`;
         }
       } else {
-        latestDotColor = 'bg-emerald-500';
-        latestDotStatusText = 'Sync successful';
+        latestTone = 'is-good-text';
+        latestText = 'Sync successful';
       }
     }
   }
@@ -106,24 +106,12 @@ export function SyncStatus({ getIdToken }: SyncStatusProps) {
 
   return (
     <div className="space-y-6">
-      {/* Top Summary Banner */}
-      <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="pagehead">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className={`w-3 h-3 rounded-full ${latestDotColor} shadow-xs shrink-0`} />
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              Data Sync Status
-            </h2>
-            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono">
-              {latestDotStatusText}
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Audit history of the last 30 sync operations from Google Apps Script, Excel batch imports, and test runners.
-          </p>
+          <h2 className="section-title">Sync status</h2>
+          <p><span className={latestTone}>{latestText}</span>. The last 30 syncs from the sheet, Excel imports and test runs.</p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="actions">
           <DateRangeFilter from={from} to={to} min={minDay} max={maxDay} onChange={setRange} />
           <ExportCsvButton
             filename={csvName('sync_log', csvStamp())}
@@ -143,46 +131,27 @@ export function SyncStatus({ getIdToken }: SyncStatusProps) {
                 (l.warnings || []).join(' | '),
               ]),
             ]}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs transition disabled:opacity-50"
           />
-          <button
-            onClick={() => fetchLogs(true)}
-            disabled={refreshing}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs transition"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-amber-500' : ''}`} />
-            Refresh Status
+          <button type="button" onClick={() => fetchLogs(true)} disabled={refreshing} className="btn">
+            <RefreshCw className={`icon ${refreshing ? 'icon-spin' : ''}`} aria-hidden />
+            Refresh
           </button>
         </div>
       </div>
 
-      {/* Linked Google Sheet Source Banner */}
-      <div className="bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300">
-            <FileSpreadsheet className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-              <span>Primary Source Spreadsheet</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold bg-emerald-200/60 dark:bg-emerald-800 text-emerald-900 dark:text-emerald-100">
-                Connected
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate max-w-md sm:max-w-xl">
-              1cyAdyup2UontNJecjnZYdS4ndBq8qZtX9JJ5qiuq8mk
-            </p>
-          </div>
+      <div className="panel panel-row">
+        <div>
+          <strong>Main Google Sheet</strong> <span className="tag tag-good">Connected</span>
+          <p className="sheet-id">1cyAdyup2UontNJecjnZYdS4ndBq8qZtX9JJ5qiuq8mk</p>
         </div>
-
         <a
           href="https://docs.google.com/spreadsheets/d/1cyAdyup2UontNJecjnZYdS4ndBq8qZtX9JJ5qiuq8mk/edit?usp=sharing"
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold shadow-xs transition shrink-0"
+          className="btn"
         >
-          <span>Open Google Sheet</span>
-          <ExternalLink className="w-3.5 h-3.5" />
+          Open the sheet
+          <ExternalLink className="icon" aria-hidden />
         </a>
       </div>
 

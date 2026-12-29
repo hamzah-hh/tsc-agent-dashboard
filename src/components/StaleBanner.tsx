@@ -22,17 +22,14 @@ interface StaleBannerProps {
 export function StaleBanner({ date, label = 'Data last updated on' }: StaleBannerProps) {
   if (!date || daysOld(date) <= 2) return null;
   return (
-    <div
-      role="status"
-      className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-300 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-3 shadow-xs"
-    >
-      <div className="flex items-center gap-2">
-        <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-        <span>
+    <div role="status" className="notice notice-warning">
+      <AlertCircle className="icon" aria-hidden />
+      <p>
+        <strong>
           {label} {date.slice(0, 10)}.
-        </span>
-      </div>
-      <span className="text-[11px] text-amber-700 dark:text-amber-400 font-mono hidden sm:inline">Sync pending from Ops sheet</span>
+        </strong>{' '}
+        Sync pending from Ops sheet.
+      </p>
     </div>
   );
 }

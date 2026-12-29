@@ -14,7 +14,6 @@ interface AgentBreaksSectionProps {
   summary?: React.ReactNode;
 }
 
-const RED = 'text-red-600 dark:text-red-400 font-semibold';
 
 /** The agent's own Breaks tab days, newest first; a value past its daily limit is red. */
 export function AgentBreaksSection({ days, error, agentName, summary }: AgentBreaksSectionProps) {
@@ -33,11 +32,12 @@ export function AgentBreaksSection({ days, error, agentName, summary }: AgentBre
   const rows = sort.sorted;
 
   return (
-    <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-xs">
-      <div className="flex flex-wrap items-center justify-between mb-1 gap-2">
-        <span className="text-xs uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400">
-          Day on Day: Breaks & Adherence
-        </span>
+    <div className="panel">
+      <div className="panel-head">
+        <div>
+          <h3>Day by day</h3>
+          <p>Daily limits: Bio 20m, First 15m, Lunch 30m, Last 15m, Total break 1h 20m, Idle + ACW 30.6% of staffed time. Red is over the limit.</p>
+        </div>
         <ExportCsvButton
           filename={csvName('breaks', agentName, csvStamp())}
           disabled={!days || days.length === 0}
@@ -51,37 +51,34 @@ export function AgentBreaksSection({ days, error, agentName, summary }: AgentBre
           ]}
         />
       </div>
-      <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-4">
-        Red means over the daily limit: Bio 20m, First 15m, Lunch 30m, Last 15m, Total break 1h 20m, Idle + ACW 30.6% of staffed time.
-      </p>
       {summary}
       {error ? (
-        <div className="h-24 flex items-center justify-center text-xs text-slate-400 dark:text-slate-500">{error}</div>
+        <div className="empty">{error}</div>
       ) : days === null ? (
-        <div className="h-24 flex items-center justify-center text-xs text-slate-400 dark:text-slate-500">Loading...</div>
+        <div className="empty">Loading...</div>
       ) : days.length === 0 ? (
-        <div className="h-24 flex items-center justify-center text-xs text-slate-400 dark:text-slate-500">No break data in this date range</div>
+        <div className="empty">No break data in this date range</div>
       ) : (
-        <div className="overflow-x-auto max-h-96 overflow-y-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="sticky top-0 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400">
+        <div className="sheet-scroll sheet-tall">
+          <table className="sheet">
+            <thead>
               <tr>
-                <SortTh sort={sort} k="date" className="py-2 pr-3 font-semibold">Date</SortTh>
-                <SortTh sort={sort} k="day" className="py-2 pr-3 font-semibold">Day</SortTh>
+                <SortTh sort={sort} k="date">Date</SortTh>
+                <SortTh sort={sort} k="day">Day</SortTh>
                 {BREAK_COLUMNS.map((c) => (
-                  <SortTh key={c.key} sort={sort} k={c.key} right className="py-2 pr-3 font-semibold text-right">{c.label}</SortTh>
+                  <SortTh key={c.key} sort={sort} k={c.key} right>{c.label}</SortTh>
                 ))}
               </tr>
             </thead>
             <tbody>
               {rows.map((d) => (
-                <tr key={d.date} className="border-t border-slate-100 dark:border-slate-800">
-                  <td className="py-1.5 pr-3 font-mono">{d.date}</td>
-                  <td className="py-1.5 pr-3">{d.dayType === 0.5 ? 'Half Day' : 'Full Day'}</td>
+                <tr key={d.date}>
+                  <td>{d.date}</td>
+                  <td>{d.dayType === 0.5 ? 'Half Day' : 'Full Day'}</td>
                   {BREAK_COLUMNS.map((c) => {
                     const v = valueOf(d, c.key);
                     return (
-                      <td key={c.key} className={`py-1.5 pr-3 text-right tabular-nums ${isRed(c, v) ? RED : ''}`}>
+                      <td key={c.key} className={isRed(c, v) ? 'is-missed-text' : undefined}>
                         {show(c.key, v)}
                       </td>
                     );

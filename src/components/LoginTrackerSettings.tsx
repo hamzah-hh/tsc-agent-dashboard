@@ -109,7 +109,7 @@ export function LoginTrackerSettings({
       }
 
       const json = await res.json();
-      setSaveMsg({ type: 'ok', text: 'Login limits updated and enforced successfully!' });
+      setSaveMsg({ type: 'ok', text: 'Login limits saved' });
       if (onConfigUpdated && json.config) {
         onConfigUpdated(json.config);
       }

@@ -4,19 +4,8 @@ import { SortTh } from './SortTh';
 import { useSort } from '../utils/useSort';
 import { RawOrderRecord, RawVisitRecord } from '../shared/types';
 import { formatCurrencyINR } from '../shared/incentive';
-import {
-  FileSpreadsheet,
-  ShoppingBag,
-  Store,
-  Search,
-  RotateCcw,
-  Download,
-  Filter,
-  Users,
-  MapPin,
-  ShieldCheck,
-  CheckCircle2,
-} from 'lucide-react';
+import { AlertCircle, Download, RefreshCw } from 'lucide-react';
+import { Fact } from './MetricTile';
 import { soundFx } from '../utils/audio';
 
 interface RawDataViewProps {
@@ -249,420 +238,238 @@ export function RawDataView({
   });
   const isStaff = userRole === 'superAdmin' || userRole === 'manager' || userRole === 'tl';
 
+  const orderTotal = orders.reduce((a, o) => a + (o.orderValue || 0), 0);
+  const total = activeTab === 'orders' ? orders.length : visits.length;
+  const caller = (name: string | undefined, email: string, fallback?: string) => (
+    <td>
+      {name || email}
+      {name ? <small>{email}</small> : fallback && <small>{fallback}</small>}
+    </td>
+  );
+
   return (
-    <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 text-white relative overflow-hidden shadow-xl">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div>
-            <div className="flex items-center gap-2 mb-2 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30">
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                Raw Transaction Master
-              </span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-mono text-slate-300 bg-slate-800/80 border border-slate-700">
-                <ShieldCheck className="w-3 h-3 text-emerald-400" />
-                {targetAgentEmail
-                  ? `Filtered to Caller: ${targetAgentName || targetAgentEmail}`
-                  : userRole === 'agent'
-                  ? 'Scoped to Your Official Account'
-                  : userRole === 'tl'
-                  ? 'Scoped to Your Team'
-                  : 'Company-Wide Master View'}
-              </span>
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-              Raw Orders & Attributed Visits
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl leading-relaxed">
-              {userRole === 'agent'
-                ? 'Direct transaction-level audit logs for your orders and attributed customer store visits.'
-                : userRole === 'tl'
-                ? 'Complete transaction ledger for all callers in your team. Filter by caller or search order IDs.'
-                : 'Master transaction ledger across all locations and callers synchronized with the central sheet.'}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={exportCSV}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-900 dark:bg-accent hover:bg-brand-800 dark:hover:bg-accent-hover text-white dark:text-on-accent text-xs font-bold shadow-md shadow-amber-500/20 transition"
-              title="Download filtered dataset as CSV"
-            >
-              <Download className="w-4 h-4" />
-              Export CSV
-            </button>
-            <button
-              onClick={() => {
-                soundFx.playPop();
-                fetchData(true);
-              }}
-              disabled={refreshing}
-              className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
-              title="Refresh Raw Data"
-            >
-              <RotateCcw className={`w-4 h-4 ${refreshing ? 'animate-spin text-amber-400' : ''}`} />
-            </button>
-          </div>
+    <div className="stack">
+      <div className="pagehead">
+        <div>
+          <h2 className="section-title">Raw orders and visits</h2>
+          <p>
+            {targetAgentEmail
+              ? `Orders and store visits credited to ${targetAgentName || targetAgentEmail}`
+              : userRole === 'agent'
+              ? 'Every order and store visit credited to you'
+              : userRole === 'tl'
+              ? 'Every order and store visit credited to your team'
+              : 'Every order and store visit, all locations and callers'}
+          </p>
         </div>
-
-        {/* Tab Switcher & Filters */}
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 pt-6 border-t border-slate-800">
-          <div className="inline-flex p-1 rounded-xl bg-slate-950 border border-slate-800">
-            <button
-              onClick={() => {
-                soundFx.playPop();
-                setActiveTab('orders');
-              }}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition ${
-                activeTab === 'orders'
-                  ? 'bg-amber-500 text-slate-950 shadow-sm'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              Raw Orders
-              <span
-                className={`ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono ${
-                  activeTab === 'orders' ? 'bg-slate-950/20 text-slate-950 dark:text-fg' : 'bg-slate-800 text-slate-300'
-                }`}
-              >
-                {rangeOn ? orders.length : summary.totalOrders}
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                soundFx.playPop();
-                setActiveTab('visits');
-              }}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition ${
-                activeTab === 'visits'
-                  ? 'bg-amber-500 text-slate-950 shadow-sm'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Store className="w-3.5 h-3.5" />
-              Attributed Visits
-              <span
-                className={`ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono ${
-                  activeTab === 'visits' ? 'bg-slate-950/20 text-slate-950 dark:text-fg' : 'bg-slate-800 text-slate-300'
-                }`}
-              >
-                {rangeOn ? visits.length : summary.totalVisits}
-              </span>
-            </button>
-          </div>
-
-          {/* Quick Filters */}
-          <div className="flex flex-wrap items-center gap-3">
-            <DateRangeFilter onDark from={from} to={to} min={minDate} max={maxDate} onChange={setRange} />
-            {/* Location filter for Manager / Super Admin */}
-            {(userRole === 'superAdmin' || userRole === 'manager') && (
-              <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-200">
-                <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                <select
-                  value={selectedLocation}
-                  onChange={(e) => setSelectedLocation(e.target.value)}
-                  className="bg-transparent text-xs text-white focus:outline-none cursor-pointer"
-                >
-                  <option value="all" className="bg-slate-900">All Locations</option>
-                  <option value="Dighe" className="bg-slate-900">Dighe</option>
-                  <option value="Andheri" className="bg-slate-900">Andheri</option>
-                  <option value="Bangalore" className="bg-slate-900">Bangalore</option>
-                </select>
-              </div>
-            )}
-
-            {/* Agent filter for Staff (TL, Manager, Super Admin) */}
-            {isStaff && !lockAgent && allowedAgents.length > 0 && (
-              <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-200">
-                <Users className="w-3.5 h-3.5 text-slate-400" />
-                <select
-                  value={selectedAgent}
-                  onChange={(e) => setSelectedAgent(e.target.value)}
-                  className="bg-transparent text-xs text-white focus:outline-none cursor-pointer max-w-[180px] truncate"
-                >
-                  <option value="all" className="bg-slate-900">
-                    {userRole === 'tl' ? 'All My Team Callers' : 'All Callers'}
-                  </option>
-                  {allowedAgents.map((a) => (
-                    <option key={a.officialEmail} value={a.officialEmail} className="bg-slate-900">
-                      {a.name || a.officialEmail}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* Category filter for Orders */}
-            {activeTab === 'orders' && (
-              <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-200">
-                <Filter className="w-3.5 h-3.5 text-slate-400" />
-                <select
-                  value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="bg-transparent text-xs text-white focus:outline-none cursor-pointer"
-                >
-                  <option value="all" className="bg-slate-900">All Channels</option>
-                  <option value="Shopify" className="bg-slate-900">1. Shopify</option>
-                  <option value="Another Number" className="bg-slate-900">2. Alt Number</option>
-                  <option value="Marketplace" className="bg-slate-900">3. Marketplace</option>
-                  <option value="POS" className="bg-slate-900">4. POS OC ALT</option>
-                </select>
-              </div>
-            )}
-
-            {/* Search form */}
-            <form onSubmit={handleSearchSubmit} className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={activeTab === 'orders' ? 'Search Order ID, Phone, Caller...' : 'Search Phone, Caller, Location...'}
-                className="bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 w-48 sm:w-60"
-              />
-            </form>
-          </div>
-        </div>
-      </div>
-
-      {/* Metric Stat Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl bg-white dark:bg-panel border border-slate-200 dark:border-line shadow-xs">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
-            <span className="text-[11px] uppercase font-bold">Total Orders</span>
-            <ShoppingBag className="w-4 h-4 text-amber-500" />
-          </div>
-          <span className="text-2xl font-black text-slate-900 dark:text-fg font-mono">
-            {rangeOn ? orders.length : summary.totalOrders}
-          </span>
-          <span className="text-[11px] text-slate-400 block mt-0.5">Matching current view</span>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white dark:bg-panel border border-slate-200 dark:border-line shadow-xs">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
-            <span className="text-[11px] uppercase font-bold">Total Order Value</span>
-            <FileSpreadsheet className="w-4 h-4 text-indigo-500" />
-          </div>
-          <span className="text-2xl font-black text-slate-900 dark:text-fg font-mono">
-            {formatCurrencyINR(rangeOn ? orders.reduce((a, o) => a + (o.orderValue || 0), 0) : summary.totalRevenue)}
-          </span>
-          <span className="text-[11px] text-slate-400 block mt-0.5">Gross revenue sum</span>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white dark:bg-panel border border-slate-200 dark:border-line shadow-xs">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
-            <span className="text-[11px] uppercase font-bold">Average Order Value</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-          </div>
-          <span className="text-2xl font-black text-slate-900 dark:text-fg font-mono">
-            {formatCurrencyINR(rangeOn ? (orders.length ? orders.reduce((a, o) => a + (o.orderValue || 0), 0) / orders.length : 0) : summary.aov)}
-          </span>
-          <span className="text-[11px] text-slate-400 block mt-0.5">Avg across orders</span>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white dark:bg-panel border border-slate-200 dark:border-line shadow-xs">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-1">
-            <span className="text-[11px] uppercase font-bold">Attributed Visits</span>
-            <Store className="w-4 h-4 text-purple-500" />
-          </div>
-          <span className="text-2xl font-black text-slate-900 dark:text-fg font-mono">
-            {rangeOn ? visits.length : summary.totalVisits}
-          </span>
-          <span className="text-[11px] text-slate-400 block mt-0.5">Store footfalls credited</span>
+        <div className="actions">
+          <button type="button" onClick={exportCSV} className="btn">
+            <Download className="icon" aria-hidden />
+            Export CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playPop();
+              fetchData(true);
+            }}
+            disabled={refreshing}
+            className="btn"
+            aria-label="Refresh raw data"
+          >
+            <RefreshCw className={`icon ${refreshing ? 'icon-spin' : ''}`} aria-hidden />
+            <span className="btn-label">Refresh</span>
+          </button>
         </div>
       </div>
 
       {/* The last raw-data fill failed: say so instead of showing zeros as if there were no orders. */}
       {syncStatus && !syncStatus.ok && (
-        <div className="mb-4 rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-400">
-          <p className="font-bold">Raw orders and visits could not be loaded from the Google Sheet.</p>
-          <p className="mt-1 break-words">
+        <div className="notice notice-danger">
+          <AlertCircle className="icon" aria-hidden />
+          <p>
+            <strong>Raw orders and visits could not be loaded from the Google Sheet.</strong>{' '}
             {syncStatus.error || 'Ask the Super Admin to check the Raw_Revenue and Raw_Visit sync.'}
+            {syncStatus.at && ` Last attempt: ${new Date(syncStatus.at).toLocaleString('en-IN')}`}
           </p>
-          {syncStatus.at && (
-            <p className="mt-1 text-rose-500">Last attempt: {new Date(syncStatus.at).toLocaleString('en-IN')}</p>
-          )}
         </div>
       )}
 
-      {/* Main Table Card */}
-      <div className="bg-white dark:bg-panel border border-slate-200 dark:border-line rounded-2xl shadow-xs overflow-hidden">
+      <div className="panel">
+        <dl className="facts">
+          <Fact label="Orders" value={rangeOn ? orders.length : summary.totalOrders} />
+          <Fact label="Order value" value={formatCurrencyINR(rangeOn ? orderTotal : summary.totalRevenue)} />
+          <Fact label="Average order value" value={formatCurrencyINR(rangeOn ? (orders.length ? orderTotal / orders.length : 0) : summary.aov)} />
+          <Fact label="Store visits" value={rangeOn ? visits.length : summary.totalVisits} />
+        </dl>
+      </div>
+
+      <div className="panel">
+        <div className="panel-head">
+          <div className="segments">
+            {([['orders', 'Orders', rangeOn ? orders.length : summary.totalOrders], ['visits', 'Visits', rangeOn ? visits.length : summary.totalVisits]] as const).map(([id, label, n]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={activeTab === id}
+                onClick={() => {
+                  soundFx.playPop();
+                  setActiveTab(id);
+                }}
+              >
+                {label} ({n})
+              </button>
+            ))}
+          </div>
+          <DateRangeFilter from={from} to={to} min={minDate} max={maxDate} onChange={setRange} />
+        </div>
+        <div className="actions filters">
+          {(userRole === 'superAdmin' || userRole === 'manager') && (
+            <select className="input" aria-label="Location" value={selectedLocation} onChange={(e) => setSelectedLocation(e.target.value)}>
+              <option value="all">All locations</option>
+              <option value="Dighe">Dighe</option>
+              <option value="Andheri">Andheri</option>
+              <option value="Bangalore">Bangalore</option>
+            </select>
+          )}
+          {isStaff && !lockAgent && allowedAgents.length > 0 && (
+            <select className="input" aria-label="Caller" value={selectedAgent} onChange={(e) => setSelectedAgent(e.target.value)}>
+              <option value="all">{userRole === 'tl' ? 'All my callers' : 'All callers'}</option>
+              {allowedAgents.map((a) => (
+                <option key={a.officialEmail} value={a.officialEmail}>
+                  {a.name || a.officialEmail}
+                </option>
+              ))}
+            </select>
+          )}
+          {activeTab === 'orders' && (
+            <select className="input" aria-label="Channel" value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)}>
+              <option value="all">All channels</option>
+              <option value="Shopify">Shopify</option>
+              <option value="Another Number">Alternate number</option>
+              <option value="Marketplace">Marketplace</option>
+              <option value="POS">POS OC</option>
+            </select>
+          )}
+          <form onSubmit={handleSearchSubmit}>
+            <input
+              type="search"
+              className="input"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={activeTab === 'orders' ? 'Order ID, phone or caller' : 'Phone, caller or location'}
+              aria-label="Search"
+            />
+          </form>
+        </div>
+
         {loading ? (
-          <div className="py-24 text-center">
-            <div className="w-8 h-8 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 font-mono">Loading transaction master...</p>
-          </div>
+          <div className="empty">Loading orders and visits...</div>
         ) : error ? (
-          <div className="p-10 text-center">
-            <p className="text-xs text-rose-600 dark:text-rose-400 font-semibold mb-3">{error}</p>
-            <button
-              onClick={() => fetchData()}
-              className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
-            >
-              Retry
-            </button>
+          <div className="empty">
+            <p>{error}</p>
+            <div className="actions">
+              <button type="button" onClick={() => fetchData()} className="btn btn-primary">
+                Try again
+              </button>
+            </div>
           </div>
-        ) : activeTab === 'orders' ? (
-          /* ORDERS TABLE */
-          orders.length === 0 ? (
-            <div className="py-16 text-center text-slate-500 dark:text-slate-400">
-              <ShoppingBag className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-              <p className="text-sm font-bold text-slate-700 dark:text-fg-2">No orders found</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Try resetting your filters or search keywords.</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-raised border-b border-slate-200 dark:border-line text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold">
-                    <SortTh sort={orderSort} k="orderId" className="py-3 px-4">Order ID</SortTh>
-                    <SortTh sort={orderSort} k="date" className="py-3 px-3">Date</SortTh>
-                    <SortTh sort={orderSort} k="caller" className="py-3 px-4">Caller</SortTh>
-                    <SortTh sort={orderSort} k="location" className="py-3 px-3">Location</SortTh>
-                    <SortTh sort={orderSort} k="category" className="py-3 px-3">Category</SortTh>
-                    <SortTh sort={orderSort} k="channel" className="py-3 px-3">Channel</SortTh>
-                    <SortTh sort={orderSort} k="phone" className="py-3 px-3 font-mono">Phone</SortTh>
-                    <SortTh sort={orderSort} k="cohort" className="py-3 px-3">Talk Cohort</SortTh>
-                    <SortTh sort={orderSort} k="value" right className="py-3 px-4 text-right font-black">Order Value</SortTh>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-line">
-                  {orderSort.sorted.slice(0, shown).map((o, i) => (
-                    // One order can be credited to several agents, so the Order ID alone is not a unique key
-                    <tr key={`${o.orderId}|${o.agentEmail}|${i}`} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-fg whitespace-nowrap">
-                        {o.orderId}
-                      </td>
-                      <td className="py-3 px-3 text-slate-600 dark:text-fg-2 font-mono whitespace-nowrap">
-                        {o.date}
-                        {o.orderTime && o.orderTime !== o.date && (
-                          <span className="text-[10px] text-slate-400 block font-mono">
-                            {o.orderTime.split(' ')[1] || ''}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span className="font-semibold text-slate-900 dark:text-fg block">{o.agentName || o.agentEmail}</span>
-                        <span className="text-[10px] text-slate-400 block">{o.agentName ? o.agentEmail : o.agentCategory}</span>
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-fg-2">
-                          <MapPin className="w-3 h-3 text-slate-400" />
-                          {o.location}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                            o.category.includes('Shopify')
-                              ? 'bg-indigo-100 dark:bg-indigo-500/15 text-indigo-800 dark:text-indigo-400'
-                              : o.category.includes('Another Number') || o.category.includes('Alt')
-                              ? 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-400'
-                              : o.category.includes('Marketplace')
-                              ? 'bg-purple-100 dark:bg-purple-500/15 text-purple-800 dark:text-purple-400'
-                              : 'bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-400'
-                          }`}
-                        >
-                          {o.category}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-slate-600 dark:text-fg-2 whitespace-nowrap">{o.channel}</td>
-                      <td className="py-3 px-3 font-mono text-slate-600 dark:text-fg-2 whitespace-nowrap">
-                        {o.orderPhone}
-                      </td>
-                      <td className="py-3 px-3 text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                        {o.talkTimeCohort}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono font-black text-slate-900 dark:text-fg whitespace-nowrap">
-                        {formatCurrencyINR(o.orderValue)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {orders.length > shown && (
-                <div className="flex flex-wrap items-center justify-center gap-3 py-3 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-line">
-                  <span>Showing {shown} of {orders.length}</span>
-                  <button type="button" onClick={() => setShown((n) => n + PAGE)} className="font-semibold text-accent hover:underline">Show 100 more</button>
-                  <button type="button" onClick={() => setShown(orders.length)} className="font-semibold text-accent hover:underline">Show all</button>
-                </div>
-              )}
-            </div>
-          )
+        ) : total === 0 ? (
+          <div className="empty">
+            <h3>{activeTab === 'orders' ? 'No orders found' : 'No visits found'}</h3>
+            <p>Try other filters, dates or search words</p>
+          </div>
         ) : (
-          /* VISITS TABLE */
-          visits.length === 0 ? (
-            <div className="py-16 text-center text-slate-500 dark:text-slate-400">
-              <Store className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-              <p className="text-sm font-bold text-slate-700 dark:text-fg-2">No attributed visits found</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Try resetting your filters or search keywords.</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-raised border-b border-slate-200 dark:border-line text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold">
-                    <SortTh sort={visitSort} k="when" className="py-3 px-4">Date &amp; Time</SortTh>
-                    <SortTh sort={visitSort} k="caller" className="py-3 px-4">Caller</SortTh>
-                    <SortTh sort={visitSort} k="type" className="py-3 px-3">Type</SortTh>
-                    <SortTh sort={visitSort} k="location" className="py-3 px-3">Location</SortTh>
-                    <SortTh sort={visitSort} k="phone" className="py-3 px-3 font-mono">Customer Phone</SortTh>
-                    <SortTh sort={visitSort} k="talk" right className="py-3 px-3 text-right">Talk Before Visit</SortTh>
-                    <SortTh sort={visitSort} k="source" className="py-3 px-3">Source</SortTh>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-line">
-                  {visitSort.sorted.slice(0, shown).map((v, i) => {
-                    const [visitDay, visitTime] = (v.visitDateTime || v.date).split(' ');
-                    return (
-                      <tr key={`${v.id}|${i}`} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3 px-4 font-mono whitespace-nowrap">
-                          <span className="font-bold text-slate-900 dark:text-fg block">{visitDay}</span>
-                          {visitTime && <span className="text-[10px] text-slate-400 block">{visitTime}</span>}
+          <>
+            <div className="sheet-scroll">
+              {activeTab === 'orders' ? (
+                <table className="sheet">
+                  <thead>
+                    <tr>
+                      <SortTh sort={orderSort} k="orderId">Order ID</SortTh>
+                      <SortTh sort={orderSort} k="date">Date</SortTh>
+                      <SortTh sort={orderSort} k="caller">Caller</SortTh>
+                      <SortTh sort={orderSort} k="location">Location</SortTh>
+                      <SortTh sort={orderSort} k="category">Category</SortTh>
+                      <SortTh sort={orderSort} k="channel">Channel</SortTh>
+                      <SortTh sort={orderSort} k="phone">Phone</SortTh>
+                      <SortTh sort={orderSort} k="cohort">Talk cohort</SortTh>
+                      <SortTh sort={orderSort} k="value" right>Order value</SortTh>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orderSort.sorted.slice(0, shown).map((o, i) => (
+                      // One order can be credited to several agents, so the Order ID alone is not a unique key
+                      <tr key={`${o.orderId}|${o.agentEmail}|${i}`}>
+                        <td>{o.orderId}</td>
+                        <td>
+                          {o.date}
+                          {o.orderTime && o.orderTime !== o.date && <small>{o.orderTime.split(' ')[1] || ''}</small>}
                         </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <span className="font-semibold text-slate-900 dark:text-fg block">{v.agentName || v.agentEmail}</span>
-                          {v.agentName && <span className="text-[10px] text-slate-400 block">{v.agentEmail}</span>}
+                        {caller(o.agentName, o.agentEmail, o.agentCategory)}
+                        <td>{o.location}</td>
+                        <td>{o.category}</td>
+                        <td>{o.channel}</td>
+                        <td>{o.orderPhone}</td>
+                        <td>{o.talkTimeCohort}</td>
+                        <td>
+                          <strong>{formatCurrencyINR(o.orderValue)}</strong>
                         </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                              v.type === 'HO' ? 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-400' : 'bg-blue-100 dark:bg-blue-500/15 text-blue-800 dark:text-blue-400'
-                            }`}
-                          >
-                            {v.type === 'HO' ? 'HO Caller' : 'Store Caller'}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-fg-2">
-                            <MapPin className="w-3 h-3 text-slate-400" />
-                            {v.location}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 font-mono text-slate-600 dark:text-fg-2 whitespace-nowrap">{v.phoneNumber}</td>
-                        <td className="py-3 px-3 text-right font-mono whitespace-nowrap">
-                          <span className="font-bold text-slate-900 dark:text-fg">
-                            {Math.floor(v.talkTimeSeconds / 60)}m {v.talkTimeSeconds % 60}s
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-slate-600 dark:text-fg-2 whitespace-nowrap">{v.visitSource}</td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              {visits.length > shown && (
-                <div className="flex flex-wrap items-center justify-center gap-3 py-3 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-line">
-                  <span>Showing {shown} of {visits.length}</span>
-                  <button type="button" onClick={() => setShown((n) => n + PAGE)} className="font-semibold text-accent hover:underline">Show 100 more</button>
-                  <button type="button" onClick={() => setShown(visits.length)} className="font-semibold text-accent hover:underline">Show all</button>
-                </div>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <table className="sheet">
+                  <thead>
+                    <tr>
+                      <SortTh sort={visitSort} k="when">Date</SortTh>
+                      <SortTh sort={visitSort} k="caller">Caller</SortTh>
+                      <SortTh sort={visitSort} k="type">Type</SortTh>
+                      <SortTh sort={visitSort} k="location">Location</SortTh>
+                      <SortTh sort={visitSort} k="phone">Customer phone</SortTh>
+                      <SortTh sort={visitSort} k="talk" right>Talk before visit</SortTh>
+                      <SortTh sort={visitSort} k="source">Source</SortTh>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visitSort.sorted.slice(0, shown).map((v, i) => {
+                      const [visitDay, visitTime] = (v.visitDateTime || v.date).split(' ');
+                      return (
+                        <tr key={`${v.id}|${i}`}>
+                          <td>
+                            {visitDay}
+                            {visitTime && <small>{visitTime}</small>}
+                          </td>
+                          {caller(v.agentName, v.agentEmail)}
+                          <td>{v.type === 'HO' ? 'HO caller' : 'Store caller'}</td>
+                          <td>{v.location}</td>
+                          <td>{v.phoneNumber}</td>
+                          <td>
+                            {Math.floor(v.talkTimeSeconds / 60)}m {v.talkTimeSeconds % 60}s
+                          </td>
+                          <td>{v.visitSource}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               )}
             </div>
-          )
+            {total > shown && (
+              <div className="panel-foot actions">
+                <span>
+                  Showing {shown} of {total}
+                </span>
+                <button type="button" onClick={() => setShown((n) => n + PAGE)} className="link">
+                  Show 100 more
+                </button>
+                <button type="button" onClick={() => setShown(total)} className="link">
+                  Show all
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

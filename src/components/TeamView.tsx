@@ -638,7 +638,7 @@ export function TeamView({
       <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
         {/* Controls Bar: Location Filter & Search */}
         <div className="p-4 border-b border-slate-200/90 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="flex items-center gap-3 w-full sm:w-auto wrap-row">
             {/* Location filter for manager & superAdmin */}
             {userRole !== 'tl' && (
               <div className="flex items-center gap-1.5">
