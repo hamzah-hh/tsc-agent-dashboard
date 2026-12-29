@@ -311,7 +311,7 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
-- **29 Dec (branch `remove-tailwind`, NOT pushed: waits for the owner's sandbox test)** **Tailwind is gone.** The pages the redesign had left on Tailwind now use the named classes in `src/design.css`, the only stylesheet.
+- **29 Dec (approved by the owner, pushed to `main`)** **Tailwind is gone.** The pages the redesign had left on Tailwind now use the named classes in `src/design.css`, the only stylesheet.
   - **Pages rebuilt:** Team, Summary and targets, Business Overview, Roster (agent, TL, calendar, shift planner, swaps, swap codes, settings), Trainings (agent and trainer), Sync status, all Admin forms, Cohort report, push cards. Sections, order, features and CSV contents are the same.
   - **Removed:** packages `tailwindcss` and `@tailwindcss/vite`, `src/index.css`, and the plugin in `vite.config.ts` and `scripts/sandbox.ts`. The rules worth keeping (table alignment, scrollbars) moved to `design.css`, which now also has its own small element reset.
   - **`design.css` "Shared pieces":** `row`, `stack`, `cols-2..4`, `well`, `note`, `tag-good/warn/bad/info`, `dialog`, `days`/`day` (calendars), `sheet`/`sheet-dense` (tables), `option` (two-line button), `choice` (PKT answer). Reuse these before adding a class.
