@@ -10,7 +10,7 @@ export async function elementToPng(node: HTMLElement, options: { background: str
   const { toBlob } = await import('html-to-image');
   // The widest content inside, including what is only reachable by side scrolling on screen
   const width = Math.ceil(
-    Math.max(node.scrollWidth, ...Array.from(node.querySelectorAll('table')).map((t) => t.scrollWidth + 16))
+    Math.max(node.scrollWidth, ...Array.from(node.querySelectorAll('table')).map((t) => t.scrollWidth + 50)) // 50 = the card's padding and border
   );
 
   const holder = document.createElement('div');

@@ -1,4 +1,3 @@
-import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
@@ -6,7 +5,7 @@ import {apiServerPlugin} from './vite-api-plugin';
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss(), apiServerPlugin()],
+    plugins: [react(), apiServerPlugin()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

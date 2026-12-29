@@ -26,16 +26,11 @@ interface CohortReportViewProps {
   getIdToken: () => Promise<string>;
 }
 
-const card = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs';
-// Proportional digits (tabular-nums) keep the numbers narrow
-const td = 'py-1.5 px-1.5 text-right tabular-nums whitespace-nowrap text-[11px]';
-const input = 'border border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-white rounded-lg px-2 py-1.5 text-xs';
-const smallBtn = 'px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800';
 
 const money = (n: number | null) => (n === null ? '-' : formatNumberINR(Math.round(n)));
 const pct = (g: number | null) => (g === null ? '-' : `${(g * 100).toFixed(1)}%`);
 const growthClass = (g: number | null) =>
-  g === null ? 'text-slate-400' : g < 0 ? 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40' : 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40';
+  g === null ? 'muted' : g < 0 ? 'is-bad-cell' : 'is-good-cell';
 
 const fmtDay = (d: string, withYear = true) =>
   new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC' });
@@ -146,19 +141,19 @@ export function CohortReportView({ getIdToken }: CohortReportViewProps) {
 
   const tables = useMemo(() => periods.map((p) => cohortTableForPeriod(rows, p)), [rows, periods]);
 
-  if (loading) return <div className={`${card} p-10 text-center text-xs text-slate-500 dark:text-slate-400`}>Loading the report...</div>;
+  if (loading) return <div className="panel empty">Loading the report...</div>;
   if (error) {
     return (
-      <div className={`${card} p-10 text-center`}>
-        <p className="text-xs text-rose-600 dark:text-rose-400 font-semibold mb-3">{error}</p>
-        <button onClick={load} className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">
+      <div className="panel center">
+        <p className="is-missed-text space-below">{error}</p>
+        <button onClick={load} className="btn btn-primary">
           Retry
         </button>
       </div>
     );
   }
   if (!rows.length || periods.length === 0) {
-    return <div className={`${card} p-10 text-center text-xs text-slate-500 dark:text-slate-400`}>No data yet. It arrives with the next sync of the Anirban_Ref tab.</div>;
+    return <div className="panel empty">No data yet. It arrives with the next sync of the Anirban_Ref tab.</div>;
   }
 
   const base = periods[0];
@@ -179,9 +174,8 @@ export function CohortReportView({ getIdToken }: CohortReportViewProps) {
     if (!tablesRef.current) return;
     setCopyState('busy');
     try {
-      const dark = document.documentElement.classList.contains('dark');
       // An off-screen full-width copy without scroll boxes: no scrollbars, nothing cut off
-      const blob = await elementToPng(tablesRef.current, { background: dark ? '#0c0e13' : '#f6f7fa' });
+      const blob = await elementToPng(tablesRef.current, { background: getComputedStyle(document.documentElement).backgroundColor });
       try {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
         setCopyState('copied');
@@ -211,57 +205,57 @@ export function CohortReportView({ getIdToken }: CohortReportViewProps) {
       ? 'Copy failed'
       : 'Copy as PNG';
   const copyButton = (
-    <button onClick={copyPng} disabled={copyState === 'busy'} className={`${smallBtn} inline-flex items-center gap-1 disabled:opacity-60`} title="Copy all tables as one image">
-      <Copy className="w-3.5 h-3.5" /> {copyLabel}
+    <button onClick={copyPng} disabled={copyState === 'busy'} className="btn" title="Copy all tables as one image">
+      <Copy className="icon" /> {copyLabel}
     </button>
   );
 
   return (
-    <div className="space-y-6">
+    <div className="stack">
       {collapsed ? (
-        <div className="flex justify-end items-center gap-2 -mb-3">
+        <div className="row end">
           {copyButton}
           <button
             onClick={() => toggleCollapsed(false)}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="link"
             title="Show the report title and date filters"
           >
-            <ChevronDown className="w-3 h-3" /> Filters
+            <ChevronDown className="icon" /> Filters
           </button>
         </div>
       ) : (
-      <div className={`${card} p-5 space-y-4`}>
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+      <div className="panel stack">
+        <div className="row between">
           <div>
-            <h2 className="text-lg font-bold text-slate-950 dark:text-white flex items-center gap-2">
-              Talk Time Cohort Report <Lock className="w-4 h-4 text-slate-400" />
+            <h2 className="row">
+              Talk Time Cohort Report <Lock className="icon" />
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="note">
               Private report. Cohorts are cumulative (each row counts that talk time and longer). Data {fmtDay(firstDate)} to {fmtDay(latestDate)}, updated{' '}
               {updatedAt ? new Date(updatedAt).toLocaleString('en-IN') : '-'}.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="row">
             {copyButton}
-            <button onClick={() => toggleCollapsed(true)} className={`${smallBtn} inline-flex items-center gap-1`} title="Hide the title and filters (for a clean screenshot)">
-              <ChevronUp className="w-3.5 h-3.5" /> Hide
+            <button onClick={() => toggleCollapsed(true)} className="btn" title="Hide the title and filters (for a clean screenshot)">
+              <ChevronUp className="icon" /> Hide
             </button>
-            <button onClick={() => setPeriods(defaults())} className={smallBtn} title="This month to date vs the same days last month">
+            <button onClick={() => setPeriods(defaults())} className="btn" title="This month to date vs the same days last month">
               Reset: MTD vs SDLM
             </button>
-            <button onClick={downloadCsv} className="p-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300" title="Download CSV">
-              <Download className="w-3.5 h-3.5" />
+            <button onClick={downloadCsv} className="btn" title="Download CSV">
+              <Download className="icon" />
             </button>
-            <button onClick={load} className="p-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300" title="Reload">
-              <RefreshCw className="w-3.5 h-3.5" />
+            <button onClick={load} className="btn" title="Reload">
+              <RefreshCw className="icon" />
             </button>
           </div>
         </div>
 
-        <div className="space-y-2">
+        <div className="stack-tight">
           {periods.map((p, i) => (
-            <div key={i} className="flex flex-wrap items-center gap-2 text-xs">
-              <span className={`w-28 font-semibold ${i === 0 ? 'text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-300'}`}>
+            <div key={i} className="row">
+              <span className="strong">
                 {i === 0 ? 'Base period' : `Comparison ${i}`}
               </span>
               <input
@@ -270,21 +264,21 @@ export function CohortReportView({ getIdToken }: CohortReportViewProps) {
                 min={firstDate}
                 max={p.to}
                 onChange={(e) => e.target.value && setPeriod(i, { ...p, from: e.target.value })}
-                className={input}
+                className="input"
                 aria-label={`${i === 0 ? 'Base' : `Comparison ${i}`} from`}
               />
-              <span className="text-slate-400">to</span>
+              <span className="muted">to</span>
               <input
                 type="date"
                 value={p.to}
                 min={p.from}
                 max={latestDate}
                 onChange={(e) => e.target.value && setPeriod(i, { ...p, to: e.target.value })}
-                className={input}
+                className="input"
                 aria-label={`${i === 0 ? 'Base' : `Comparison ${i}`} to`}
               />
               {i === 0 ? (
-                <button onClick={() => setPeriod(0, monthToDate(latestDate))} className={smallBtn}>
+                <button onClick={() => setPeriod(0, monthToDate(latestDate))} className="btn">
                   Month to date
                 </button>
               ) : (
@@ -292,7 +286,7 @@ export function CohortReportView({ getIdToken }: CohortReportViewProps) {
                   <select
                     value=""
                     onChange={(e) => e.target.value && setPeriod(i, sameDaysMonthsBack(base, Number(e.target.value)))}
-                    className={input}
+                    className="input"
                     aria-label="Same days of an earlier month"
                   >
                     <option value="">Same days of...</option>
@@ -302,16 +296,16 @@ export function CohortReportView({ getIdToken }: CohortReportViewProps) {
                       </option>
                     ))}
                   </select>
-                  {periodTag(base, p) && <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">{periodTag(base, p)}</span>}
-                  <button onClick={() => setPeriods((ps) => ps.filter((_, j) => j !== i))} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400" aria-label={`Remove comparison ${i}`}>
-                    <X className="w-3.5 h-3.5" />
+                  {periodTag(base, p) && <span className="strong">{periodTag(base, p)}</span>}
+                  <button onClick={() => setPeriods((ps) => ps.filter((_, j) => j !== i))} className="btn btn-icon" aria-label={`Remove comparison ${i}`}>
+                    <X className="icon" />
                   </button>
                 </>
               )}
             </div>
           ))}
-          <button onClick={addComparison} className={`${smallBtn} inline-flex items-center gap-1`}>
-            <Plus className="w-3.5 h-3.5" /> Add comparison
+          <button onClick={addComparison} className="btn">
+            <Plus className="icon" /> Add comparison
           </button>
         </div>
       </div>
@@ -319,7 +313,7 @@ export function CohortReportView({ getIdToken }: CohortReportViewProps) {
 
       {/* Every table has the same columns at the same widths, so they line up. The base table carries the
           growth against each comparison; the comparison tables keep those column slots empty. */}
-      <div ref={tablesRef} className="space-y-4 p-1">
+      <div ref={tablesRef} className="stack">
         <CohortTable
           title={`Base: ${periodText(base)}`}
           table={tables[0]}
@@ -400,9 +394,9 @@ function AprilAttributionSection({
 
   if (!open) {
     return (
-      <div className="flex justify-center">
-        <button onClick={show} className={`${smallBtn} inline-flex items-center gap-1.5 px-4 py-2`}>
-          <ChevronDown className="w-3.5 h-3.5" /> View April_Onwards Attribution
+      <div className="row center-row">
+        <button onClick={show} className="btn">
+          <ChevronDown className="icon" /> View April_Onwards Attribution
         </button>
       </div>
     );
@@ -415,8 +409,7 @@ function AprilAttributionSection({
     if (!ref.current) return;
     setCopyState('busy');
     try {
-      const dark = document.documentElement.classList.contains('dark');
-      const blob = await elementToPng(ref.current, { background: dark ? '#0c0e13' : '#f6f7fa' });
+      const blob = await elementToPng(ref.current, { background: getComputedStyle(document.documentElement).backgroundColor });
       try {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
         setCopyState('copied');
@@ -438,48 +431,48 @@ function AprilAttributionSection({
   const copyLabel = { idle: 'Copy as PNG', busy: 'Copying...', copied: 'Copied', saved: 'Saved as PNG', error: 'Copy failed' }[copyState];
 
   return (
-    <div className="space-y-4">
-      <div className={`${card} p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-3`}>
+    <div className="stack">
+      <div className="panel row between">
         <div>
-          <h2 className="text-lg font-bold text-slate-950 dark:text-white flex items-center gap-2">
-            April Onwards Attribution <Lock className="w-4 h-4 text-slate-400" />
+          <h2 className="row">
+            April Onwards Attribution <Lock className="icon" />
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="note">
             The same cohort tables on the April onwards attribution (sheet Anirban_Cohort_Reportv2), for the periods chosen above. Updated{' '}
             {updatedAt ? new Date(updatedAt).toLocaleString('en-IN') : '-'}.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="row">
           <ExportCsvButton
             filename={`april_onwards_attribution_${base.from}_to_${base.to}`}
             disabled={!rows?.length}
             getRows={() => cohortCsvRows(periods, tables)}
           />
-          <button onClick={copyPng} disabled={copyState === 'busy' || !rows?.length} className={`${smallBtn} inline-flex items-center gap-1 disabled:opacity-60`} title="Copy these tables as one image">
-            <Copy className="w-3.5 h-3.5" /> {copyLabel}
+          <button onClick={copyPng} disabled={copyState === 'busy' || !rows?.length} className="btn" title="Copy these tables as one image">
+            <Copy className="icon" /> {copyLabel}
           </button>
-          <button onClick={load} disabled={loading} className="p-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-60" title="Reload">
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <button onClick={load} disabled={loading} className="btn" title="Reload">
+            <RefreshCw className={`icon ${loading ? 'icon-spin' : ''}`} />
           </button>
-          <button onClick={() => setOpen(false)} className={`${smallBtn} inline-flex items-center gap-1`}>
-            <ChevronUp className="w-3.5 h-3.5" /> Hide
+          <button onClick={() => setOpen(false)} className="btn">
+            <ChevronUp className="icon" /> Hide
           </button>
         </div>
       </div>
 
       {loading && rows === null ? (
-        <div className={`${card} p-10 text-center text-xs text-slate-500 dark:text-slate-400`}>Loading the report...</div>
+        <div className="panel empty">Loading the report...</div>
       ) : error ? (
-        <div className={`${card} p-10 text-center`}>
-          <p className="text-xs text-rose-600 dark:text-rose-400 font-semibold mb-3">{error}</p>
-          <button onClick={load} className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">
+        <div className="panel center">
+          <p className="is-missed-text space-below">{error}</p>
+          <button onClick={load} className="btn btn-primary">
             Retry
           </button>
         </div>
       ) : !rows?.length ? (
-        <div className={`${card} p-10 text-center text-xs text-slate-500 dark:text-slate-400`}>No data yet. It arrives with the next sync of the Anirban_Cohort_Reportv2 tab.</div>
+        <div className="panel empty">No data yet. It arrives with the next sync of the Anirban_Cohort_Reportv2 tab.</div>
       ) : (
-        <div ref={ref} className="space-y-4 p-1">
+        <div ref={ref} className="stack">
           <CohortTable
             title={`April onwards, Base: ${periodText(base)}`}
             table={tables[0]}
@@ -505,12 +498,7 @@ function AprilAttributionSection({
   );
 }
 
-const thGroup = 'pt-2 pb-1 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 text-center whitespace-nowrap border-b border-slate-200 dark:border-slate-700';
-const thSub = 'pb-2 pt-1 px-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 text-right whitespace-nowrap';
 // Headers of the company tables wrap onto two lines instead of forcing the table wide
-const thWrap = 'pb-2 pt-2 px-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 text-right leading-tight align-bottom';
-const sep = 'border-l border-slate-200 dark:border-slate-700';
-const growthSep = 'border-l-2 border-slate-300 dark:border-slate-600';
 
 export function CohortTable({
   title,
@@ -531,32 +519,32 @@ export function CohortTable({
 }) {
   const groups = Array.from({ length: slots }, (_, i) => growthAgainst[i] || null);
   return (
-    <section className={`${card} overflow-hidden`}>
-      <h3 className="px-4 py-2.5 text-sm font-bold text-slate-950 dark:text-white border-b border-slate-200 dark:border-slate-800">{title}</h3>
-      <div className="overflow-x-auto" data-scroll-box="true">
+    <section className="panel">
+      <h3>{title}</h3>
+      <div className="sheet-scroll" data-scroll-box="true">
         {/* Fixed layout and the same columns in every table: the columns line up from table to table */}
-        <table className="w-full text-xs border-collapse table-fixed" style={{ minWidth: `${1180 + slots * 260}px` }}>
+        <table className="sheet-dense" style={{ minWidth: `${1180 + slots * 260}px` }}>
           <colgroup>
             <col style={{ width: '11rem' }} />
             {Array.from({ length: COHORT_CATEGORIES.length * 2 + 3 + slots * 3 }, (_, i) => (
               <col key={i} />
             ))}
           </colgroup>
-          <thead className="bg-slate-50 dark:bg-slate-800/60">
+          <thead>
             <tr>
-              <th rowSpan={2} className="py-2 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 text-left align-bottom">
+              <th rowSpan={2}>
                 Talk Time Cohort
               </th>
               {COHORT_CATEGORIES.map((c) => (
-                <th key={c.key} colSpan={2} className={`${thGroup} ${sep}`}>
+                <th key={c.key} colSpan={2} className="th-group col-line">
                   {c.label}
                 </th>
               ))}
-              <th colSpan={3} className={`${thGroup} ${sep}`}>
+              <th colSpan={3} className="th-group col-line">
                 Total
               </th>
               {groups.map((g, i) => (
-                <th key={i} colSpan={3} className={`${thGroup} ${growthSep}`}>
+                <th key={i} colSpan={3} className="th-group col-line-strong">
                   {g ? `Growth vs ${g.label}` : ''}
                 </th>
               ))}
@@ -565,23 +553,23 @@ export function CohortTable({
               {COHORT_CATEGORIES.map((c, i) => (
                 <React.Fragment key={c.key}>
                   {/* first cell of this header row (the cohort column spans both rows): keep it centred */}
-                  <th className={`${thSub} ${sep} ${i === 0 ? 'cell-center' : ''}`}>Orders</th>
-                  <th className={thSub}>Revenue</th>
+                  <th className={`col-line ${i === 0 ? 'cell-center' : ''}`}>Orders</th>
+                  <th>Revenue</th>
                 </React.Fragment>
               ))}
-              <th className={`${thSub} ${sep}`}>Orders</th>
-              <th className={thSub}>Revenue</th>
-              <th className={thSub}>AOV</th>
+              <th className="col-line">Orders</th>
+              <th>Revenue</th>
+              <th>AOV</th>
               {groups.map((g, i) => (
                 <React.Fragment key={i}>
-                  <th className={`${thSub} ${growthSep}`}>{g ? 'Orders' : ''}</th>
-                  <th className={thSub}>{g ? 'Revenue' : ''}</th>
-                  <th className={thSub}>{g ? 'AOV' : ''}</th>
+                  <th className="col-line-strong">{g ? 'Orders' : ''}</th>
+                  <th>{g ? 'Revenue' : ''}</th>
+                  <th>{g ? 'AOV' : ''}</th>
                 </React.Fragment>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          <tbody>
             {table.map((r) => {
               const on = picked === r.cohort;
               return (
@@ -589,26 +577,26 @@ export function CohortTable({
                   key={r.cohort}
                   onClick={() => onPick(on ? null : r.cohort)}
                   title="Click to highlight this cohort in every table"
-                  className={`cursor-pointer ${on ? 'bg-amber-100 dark:bg-amber-900/40 outline outline-2 outline-amber-400 -outline-offset-2' : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'}`}
+                  className={`is-link ${on ? 'is-picked' : ''}`}
                 >
-                  <td className={`py-1.5 px-2 text-[11px] font-semibold whitespace-nowrap truncate ${on ? 'text-amber-900 dark:text-amber-200' : 'text-slate-900 dark:text-white'}`}>
+                  <td className={`truncate ${on ? 'is-warn-text' : 'strong'}`}>
                     {r.cohort}
                   </td>
                   {COHORT_CATEGORIES.map((c) => (
                     <React.Fragment key={c.key}>
-                      <td className={`${td} ${sep}`}>{formatNumberINR(r.byCategory[c.key].orders)}</td>
-                      <td className={td}>{money(r.byCategory[c.key].revenue)}</td>
+                      <td className="col-line">{formatNumberINR(r.byCategory[c.key].orders)}</td>
+                      <td>{money(r.byCategory[c.key].revenue)}</td>
                     </React.Fragment>
                   ))}
-                  <td className={`${td} ${sep} font-bold text-slate-900 dark:text-white`}>{formatNumberINR(r.orders)}</td>
-                  <td className={`${td} font-bold text-slate-900 dark:text-white`}>{money(r.revenue)}</td>
-                  <td className={td}>{money(r.aov)}</td>
+                  <td className="strong col-line">{formatNumberINR(r.orders)}</td>
+                  <td className="strong">{money(r.revenue)}</td>
+                  <td>{money(r.aov)}</td>
                   {groups.map((g, gi) => {
-                    if (!g) return <td key={gi} colSpan={3} className={growthSep} />;
+                    if (!g) return <td key={gi} colSpan={3} className="col-line-strong" />;
                     const o = g.table.find((x) => x.cohort === r.cohort);
                     const vals = [growth(r.orders, o?.orders ?? null), growth(r.revenue, o?.revenue ?? null), growth(r.aov, o?.aov ?? null)];
                     return vals.map((v, i) => (
-                      <td key={`${gi}-${i}`} className={`${td} ${growthClass(v)} ${i === 0 ? growthSep : ''}`}>
+                      <td key={`${gi}-${i}`} className={`${growthClass(v)} ${i === 0 ? 'col-line-strong' : ''}`}>
                         {pct(v)}
                       </td>
                     ));
@@ -642,7 +630,7 @@ function CompanySection({
 }) {
   if (company.length === 0) {
     return (
-      <section className={`${card} p-5 text-xs text-slate-500 dark:text-slate-400`}>
+      <section className="panel note">
         No company revenue yet. It arrives with the next sync of the Company_DOD tab (paste the updated Code.gs first).
       </section>
     );
@@ -671,11 +659,11 @@ function CompanySection({
 
   return (
     <>
-      <section className={`${card} overflow-hidden`}>
-        <h3 className="px-4 py-2.5 text-sm font-bold text-slate-950 dark:text-white border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+      <section className="panel">
+        <h3 className="row between">
           <span>
             Company Revenue
-            <span className="ml-2 text-[11px] font-normal text-slate-500 dark:text-slate-400">
+            <span className="note">
               Company_DOD tab, {fmtDay(first)} to {fmtDay(last)}
               {outside ? '; a period reaching outside these dates is partly empty' : ''}
             </span>
@@ -692,35 +680,35 @@ function CompanySection({
             ]}
           />
         </h3>
-        <div className="overflow-x-auto" data-scroll-box="true">
-          <table className="w-full text-xs border-collapse table-fixed" style={{ minWidth: '760px' }}>
-            <thead className="bg-slate-50 dark:bg-slate-800/60">
+        <div className="sheet-scroll" data-scroll-box="true">
+          <table className="sheet-dense" style={{ minWidth: '760px' }}>
+            <thead>
               <tr>
-                <th className="py-2 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 text-left w-64">Period</th>
-                <th className={thWrap}>Days</th>
-                <th className={thWrap}>Orders</th>
-                <th className={thWrap}>Revenue</th>
-                <th className={thWrap}>AOV</th>
-                <th className={`${thWrap} ${growthSep}`}>Base orders vs this</th>
-                <th className={thWrap}>Base revenue vs this</th>
-                <th className={thWrap}>Base AOV vs this</th>
+                <th>Period</th>
+                <th className="wrap-text">Days</th>
+                <th className="wrap-text">Orders</th>
+                <th className="wrap-text">Revenue</th>
+                <th className="wrap-text">AOV</th>
+                <th className="wrap-text col-line-strong">Base orders vs this</th>
+                <th className="wrap-text">Base revenue vs this</th>
+                <th className="wrap-text">Base AOV vs this</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody>
               {periods.map((p, i) => {
                 const t = totals[i];
                 const g = i === 0 ? [null, null, null] : [growth(totals[0].orders, t.orders), growth(totals[0].revenue, t.revenue), growth(totals[0].aov, t.aov)];
                 return (
                   <tr key={i}>
-                    <td className="py-1.5 px-2 text-[11px] font-semibold text-slate-900 dark:text-white leading-tight break-words">
+                    <td className="strong wrap-text">
                       {tags[i]}: {periodText(p)}
                     </td>
-                    <td className={td}>{t.days}</td>
-                    <td className={td}>{formatNumberINR(t.orders)}</td>
-                    <td className={`${td} font-bold text-slate-900 dark:text-white`}>{money(t.revenue)}</td>
-                    <td className={td}>{money(t.aov)}</td>
+                    <td>{t.days}</td>
+                    <td>{formatNumberINR(t.orders)}</td>
+                    <td className="strong">{money(t.revenue)}</td>
+                    <td>{money(t.aov)}</td>
                     {g.map((v, k) => (
-                      <td key={k} className={`${td} ${growthClass(v)} ${k === 0 ? growthSep : ''}`}>
+                      <td key={k} className={`${growthClass(v)} ${k === 0 ? 'col-line-strong' : ''}`}>
                         {pct(v)}
                       </td>
                     ))}
@@ -732,11 +720,11 @@ function CompanySection({
         </div>
       </section>
 
-      <section className={`${card} overflow-hidden`}>
-        <h3 className="px-4 py-2.5 text-sm font-bold text-slate-950 dark:text-white border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+      <section className="panel">
+        <h3 className="row between">
           <span>
             Attributed Revenue
-            <span className="ml-2 text-[11px] font-normal text-slate-500 dark:text-slate-400">
+            <span className="note">
               cumulative revenue of orders with 10 seconds or more of talk time, against the Company_DOD revenue
             </span>
           </span>
@@ -757,39 +745,39 @@ function CompanySection({
             ]}
           />
         </h3>
-        <div className="overflow-x-auto" data-scroll-box="true">
-          <table className="w-full text-xs border-collapse table-fixed" style={{ minWidth: `${220 + periods.length * 150 + comps.length * 130}px` }}>
+        <div className="sheet-scroll" data-scroll-box="true">
+          <table className="sheet-dense" style={{ minWidth: `${220 + periods.length * 150 + comps.length * 130}px` }}>
             <colgroup>
               <col style={{ width: '15rem' }} />
               {Array.from({ length: periods.length + comps.length }, (_, i) => (
                 <col key={i} />
               ))}
             </colgroup>
-            <thead className="bg-slate-50 dark:bg-slate-800/60">
+            <thead>
               <tr>
-                <th className="py-2 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 text-left align-bottom">Metric</th>
+                <th>Metric</th>
                 {periods.map((p, i) => (
-                  <th key={i} className={`${thWrap} ${i === 0 ? sep : ''} text-center leading-tight`}>
-                    <span className="block font-semibold text-slate-700 dark:text-slate-200">{tags[i]}</span>
+                  <th key={i} className="wrap-text">
+                    <span className="strong line">{tags[i]}</span>
                     {periodText(p)}
                   </th>
                 ))}
                 {comps.map((_, i) => (
-                  <th key={i} className={`${thWrap} ${i === 0 ? growthSep : sep} text-center leading-tight`}>
-                    <span className="block font-semibold text-slate-700 dark:text-slate-200">Base vs {tags[i + 1]}</span>
+                  <th key={i} className={`wrap-text ${i === 0 ? 'col-line-strong' : 'col-line'}`}>
+                    <span className="strong line">Base vs {tags[i + 1]}</span>
                     change
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody>
               {metrics.map((m) => {
                 const vals = m.values;
                 return (
-                  <tr key={m.label} className={m.percent ? 'bg-slate-50/60 dark:bg-slate-800/30' : ''}>
-                    <td className={`py-1.5 px-2 text-[11px] font-semibold leading-tight break-words ${m.percent ? 'text-indigo-700 dark:text-indigo-300' : 'text-slate-900 dark:text-white'}`}>{m.label}</td>
+                  <tr key={m.label} className={m.percent ? 'is-soft' : undefined}>
+                    <td className="strong wrap-text">{m.label}</td>
                     {vals.map((v, i) => (
-                      <td key={i} className={`${td} ${i === 0 ? sep : ''} font-bold text-slate-900 dark:text-white`}>
+                      <td key={i} className="strong">
                         {m.percent ? (v === null ? '-' : `${v.toFixed(2)}%`) : money(v)}
                       </td>
                     ))}
@@ -798,7 +786,7 @@ function CompanySection({
                       const other = vals[i + 1];
                       const change = m.percent ? (base !== null && other !== null ? base - other : null) : growth(base, other);
                       return (
-                        <td key={i} className={`${td} ${growthClass(change)} ${i === 0 ? growthSep : sep}`}>
+                        <td key={i} className={`${growthClass(change)} ${i === 0 ? 'col-line-strong' : 'col-line'}`}>
                           {m.percent ? pp(change) : pct(change)}
                         </td>
                       );
@@ -817,13 +805,13 @@ function CompanySection({
 const ach = (actual: number, projection: number) => (projection > 0 ? (actual / projection) * 100 : null);
 const pctText = (v: number | null) => (v === null ? '-' : `${v.toFixed(1)}%`);
 const achClass = (v: number | null) =>
-  v === null ? 'text-slate-400' : v >= 100 ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40' : v >= 85 ? 'text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40' : 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40';
+  v === null ? 'muted' : v >= 100 ? 'is-good-cell' : v >= 85 ? 'is-warn-cell' : 'is-bad-cell';
 
 type Rag = 'g' | 'a' | 'r';
 const ragClass: Record<Rag, string> = {
-  g: 'text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/50',
-  a: 'text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/50',
-  r: 'text-rose-800 dark:text-rose-300 bg-rose-100 dark:bg-rose-950/50',
+  g: 'is-good-cell',
+  a: 'is-warn-cell',
+  r: 'is-bad-cell',
 };
 /** Ranks the values best first and splits them in thirds: top third green, middle amber, bottom third red. */
 function ragByRank(values: Array<number | null>): Array<Rag | null> {
@@ -856,7 +844,7 @@ function DiwaliSection({ days, period, periods, onPick }: { days: DiwaliDay[]; p
   const [showAhead, setShowAhead] = useState(false);
   if (days.length === 0) {
     return (
-      <section className={`${card} p-5 text-xs text-slate-500 dark:text-slate-400`}>
+      <section className="panel note">
         No projection yet. It arrives with the next sync of the monthly sheet's Projection_&lt;Month&gt;&lt;Year&gt; tab, such as
         Projection_December2026 (paste the latest Code.gs first).
       </section>
@@ -886,16 +874,16 @@ function DiwaliSection({ days, period, periods, onPick }: { days: DiwaliDay[]; p
     { label: 'Needed per day to reach full', value: money(needPerDay), sub: projPerDay === null ? undefined : `projected avg ${money(projPerDay)}` },
   ];
   return (
-    <section className={`${card} overflow-hidden`}>
-      <h3 className="px-4 py-2.5 text-sm font-bold text-slate-950 dark:text-white border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-        <span className="flex items-center gap-2 flex-wrap">
+    <section className="panel">
+      <h3 className="row between">
+        <span className="row">
           {period} Projection
           {periods.length > 1 && (
             <select
               aria-label="Projection period"
               value={period}
               onChange={(e) => onPick(e.target.value)}
-              className="text-xs font-semibold rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5"
+              className="input"
             >
               {periods.map((p) => (
                 <option key={p} value={p}>
@@ -904,7 +892,7 @@ function DiwaliSection({ days, period, periods, onPick }: { days: DiwaliDay[]; p
               ))}
             </select>
           )}
-          <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">achievement = actual / projection</span>
+          <span className="note">achievement = actual / projection</span>
         </span>
         <ExportCsvButton
           filename={`${period.replace(/\s+/g, '').toLowerCase()}_projection`}
@@ -919,32 +907,32 @@ function DiwaliSection({ days, period, periods, onPick }: { days: DiwaliDay[]; p
           ]}
         />
       </h3>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3">
+      <div className="cols-4">
         {tiles.map((x) => (
-          <div key={x.label} className={`rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 ${x.cls || ''}`}>
-            <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400 leading-tight">{x.label}</div>
-            <div className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">{x.value}</div>
-            {x.sub && <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">{x.sub}</div>}
+          <div key={x.label} className={`well ${x.cls || ''}`}>
+            <div className="note">{x.label}</div>
+            <div className="strong">{x.value}</div>
+            {x.sub && <div className="note">{x.sub}</div>}
           </div>
         ))}
       </div>
-      <div className="overflow-x-auto" data-scroll-box="true">
-        <table className="w-full text-xs border-collapse table-fixed" style={{ minWidth: '900px' }}>
-          <thead className="bg-slate-50 dark:bg-slate-800/60">
+      <div className="sheet-scroll" data-scroll-box="true">
+        <table className="sheet-dense" style={{ minWidth: '900px' }}>
+          <thead>
             <tr>
-              <th className="py-2 px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200 text-left w-28">Date</th>
-              <th className={thWrap}>Week flag</th>
-              <th className={thWrap}>Sale %</th>
-              <th className={thWrap}>Company projection</th>
-              <th className={thWrap}>Company actual</th>
-              <th className={thWrap}>Achievement</th>
-              <th className={thWrap}>Attributed revenue</th>
-              <th className={thWrap}>Attributed %</th>
-              <th className={thWrap}>3 min revenue</th>
-              <th className={thWrap}>3 min %</th>
+              <th>Date</th>
+              <th className="wrap-text">Week flag</th>
+              <th className="wrap-text">Sale %</th>
+              <th className="wrap-text">Company projection</th>
+              <th className="wrap-text">Company actual</th>
+              <th className="wrap-text">Achievement</th>
+              <th className="wrap-text">Attributed revenue</th>
+              <th className="wrap-text">Attributed %</th>
+              <th className="wrap-text">3 min revenue</th>
+              <th className="wrap-text">3 min %</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          <tbody>
             {days.map((d, i) => {
               const big = d.salePct !== null && Math.round(d.salePct * 100) === 45;
               const played = d.actual > 0;
@@ -953,12 +941,12 @@ function DiwaliSection({ days, period, periods, onPick }: { days: DiwaliDay[]; p
               const toggle =
                 i === firstAhead ? (
                   <tr key="ahead-toggle">
-                    <td colSpan={10} className="p-0">
+                    <td colSpan={10}>
                       <button
                         onClick={() => setShowAhead((v) => !v)}
-                        className="w-full flex items-center justify-center gap-1 py-1.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                        className="link"
                       >
-                        {showAhead ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                        {showAhead ? <ChevronUp className="icon" /> : <ChevronDown className="icon" />}
                         {showAhead ? 'Hide' : 'Show'} {aheadCount} upcoming day(s) without data
                       </button>
                     </td>
@@ -968,44 +956,44 @@ function DiwaliSection({ days, period, periods, onPick }: { days: DiwaliDay[]; p
               return (
                 <React.Fragment key={d.date}>
                 {toggle}
-                <tr className={`${played ? '' : 'text-slate-400'} ${big ? 'bg-indigo-50 dark:bg-indigo-950/30 ' : ''}`}>
-                  <td className="py-1.5 px-2 text-[11px] font-semibold whitespace-nowrap text-slate-900 dark:text-white">
-                    {fmtDay(d.date, false)} <span className="font-normal text-slate-500 dark:text-slate-400">{d.dow}</span>
+                <tr className={`${played ? '' : 'muted'} ${big ? 'is-soft' : ''}`}>
+                  <td className="strong">
+                    {fmtDay(d.date, false)} <span className="muted">{d.dow}</span>
                   </td>
-                  <td className={td}>{d.weekFlag}</td>
-                  <td className={td}>
+                  <td>{d.weekFlag}</td>
+                  <td>
                     {d.salePct === null ? (
                       '-'
                     ) : big ? (
-                      <span className="inline-block px-1.5 py-0.5 rounded-md bg-indigo-600 text-white font-bold">{Math.round(d.salePct * 100)}%</span>
+                      <span className="tag tag-info">{Math.round(d.salePct * 100)}%</span>
                     ) : (
                       `${Math.round(d.salePct * 100)}%`
                     )}
                   </td>
-                  <td className={td}>{money(d.projection)}</td>
-                  <td className={`${td} font-bold`}>{played ? money(d.actual) : '-'}</td>
-                  <td className={`${td} ${achClass(a)}`}>{pctText(a)}</td>
-                  <td className={td}>{played ? money(d.attributed) : '-'}</td>
-                  <td className={`${td} font-semibold ${attrRag[i] ? ragClass[attrRag[i]!] : ''}`}>{played ? pctText(attrShare[i]) : '-'}</td>
-                  <td className={td}>{played ? money(d.threeMin) : '-'}</td>
-                  <td className={`${td} font-semibold ${threeRag[i] ? ragClass[threeRag[i]!] : ''}`}>{played ? pctText(threeShare[i]) : '-'}</td>
+                  <td>{money(d.projection)}</td>
+                  <td className="strong">{played ? money(d.actual) : '-'}</td>
+                  <td className={achClass(a)}>{pctText(a)}</td>
+                  <td>{played ? money(d.attributed) : '-'}</td>
+                  <td className={`strong ${attrRag[i] ? ragClass[attrRag[i]!] : ''}`}>{played ? pctText(attrShare[i]) : '-'}</td>
+                  <td>{played ? money(d.threeMin) : '-'}</td>
+                  <td className={`strong ${threeRag[i] ? ragClass[threeRag[i]!] : ''}`}>{played ? pctText(threeShare[i]) : '-'}</td>
                 </tr>
                 </React.Fragment>
               );
             })}
           </tbody>
-          <tfoot className="bg-slate-50 dark:bg-slate-800/60 font-bold">
+          <tfoot>
             <tr>
-              <td className="py-1.5 px-2 text-[11px] text-slate-900 dark:text-white">Played days</td>
-              <td className={td} />
-              <td className={td} />
-              <td className={td}>{money(t.projectionToDate)}</td>
-              <td className={td}>{money(t.actual)}</td>
-              <td className={`${td} ${achClass(achieved)}`}>{pctText(achieved)}</td>
-              <td className={td}>{money(t.attributed)}</td>
-              <td className={td}>{pctText(ach(t.attributed, t.actual))}</td>
-              <td className={td}>{money(t.threeMin)}</td>
-              <td className={td}>{pctText(ach(t.threeMin, t.actual))}</td>
+              <td>Played days</td>
+              <td />
+              <td />
+              <td>{money(t.projectionToDate)}</td>
+              <td>{money(t.actual)}</td>
+              <td className={achClass(achieved)}>{pctText(achieved)}</td>
+              <td>{money(t.attributed)}</td>
+              <td>{pctText(ach(t.attributed, t.actual))}</td>
+              <td>{money(t.threeMin)}</td>
+              <td>{pctText(ach(t.threeMin, t.actual))}</td>
             </tr>
           </tfoot>
         </table>

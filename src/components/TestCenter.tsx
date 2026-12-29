@@ -759,7 +759,7 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
   });
 
   return (
-    <div className="space-y-8 pb-16">
+    <div className="stack">
       <div className="pagehead">
         <div>
           <h2 className="section-title">Admin tools</h2>
@@ -785,63 +785,63 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
       </div>
 
       {/* Go-live readiness and the Live / Test switch */}
-      <div className="bg-white dark:bg-panel border border-slate-200 dark:border-line rounded-xl p-6 shadow-sm">
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-2">
-            <Rocket className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            <h2 className="text-base font-bold text-slate-900 dark:text-fg">Go-live readiness</h2>
+      <div className="panel">
+        <div className="row between space-below">
+          <div className="row">
+            <Rocket className="icon" />
+            <h2>Go-live readiness</h2>
           </div>
           <button
             onClick={loadReadiness}
             disabled={readinessLoading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-hover hover:bg-slate-200 text-slate-700 dark:text-fg-2 text-xs font-semibold rounded-lg transition disabled:opacity-50"
+            className="btn"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${readinessLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`icon ${readinessLoading ? 'icon-spin' : ''}`} />
             Re-check
           </button>
         </div>
-        <p className="text-xs text-slate-600 dark:text-fg-2 mb-4">
-          Everything the app can check about itself. Fix every <strong className="text-rose-700 dark:text-rose-400">red</strong> row
-          before real agents log in; <strong className="text-amber-700 dark:text-amber-400">yellow</strong> rows need a look. Secrets are
+        <p className="note space-below">
+          Everything the app can check about itself. Fix every <strong className="is-missed-text">red</strong> row
+          before real agents log in; <strong className="is-warn-text">yellow</strong> rows need a look. Secrets are
           never shown here, only whether they are set.
         </p>
 
         {readinessError && (
-          <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-500/10 text-rose-800 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30 text-xs mb-3">{readinessError}</div>
+          <div className="notice notice-block notice-danger space-below">{readinessError}</div>
         )}
         {!readiness && !readinessError && (
-          <div className="text-xs text-slate-500 dark:text-slate-400 py-4">{readinessLoading ? 'Checking...' : 'No result yet.'}</div>
+          <div className="note">{readinessLoading ? 'Checking...' : 'No result yet.'}</div>
         )}
         {readiness && (
-          <ul className="divide-y divide-slate-100 dark:divide-line border border-slate-200 dark:border-line rounded-lg overflow-hidden">
+          <ul className="divided">
             {readiness.checks.map((c) => (
-              <li key={c.id} className="flex items-start gap-3 px-4 py-2.5 text-xs bg-white dark:bg-panel">
+              <li key={c.id} className="row top">
                 {c.status === 'ok' ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="icon is-good-text" />
                 ) : c.status === 'warn' ? (
-                  <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                  <AlertTriangle className="icon is-warn-text" />
                 ) : (
-                  <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                  <XCircle className="icon is-missed-text" />
                 )}
                 <div>
-                  <div className="font-semibold text-slate-900 dark:text-fg">{c.label}</div>
-                  <div className={c.status === 'fail' ? 'text-rose-700 dark:text-rose-400' : 'text-slate-600 dark:text-fg-2'}>{c.detail}</div>
+                  <div className="strong">{c.label}</div>
+                  <div className={c.status === 'fail' ? 'is-missed-text' : ''}>{c.detail}</div>
                 </div>
               </li>
             ))}
           </ul>
         )}
 
-        <div className="mt-5 pt-4 border-t border-slate-200 dark:border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs text-slate-600 dark:text-fg-2">
+        <div className="row between rule-above space-above">
+          <div>
             {testMode ? (
               <>
-                <strong className="text-slate-900 dark:text-fg">Test mode is ON.</strong> Demo users are visible to everyone.
+                <strong>Test mode is ON.</strong> Demo users are visible to everyone.
                 When the checks above are green and the real roster is loaded, switch to Live.
               </>
             ) : (
               <>
-                <strong className="text-slate-900 dark:text-fg">The app is LIVE.</strong> Demo users are hidden from everyone
+                <strong>The app is LIVE.</strong> Demo users are hidden from everyone
                 except you. Switch back to Test mode only if you need the demo tools again.
               </>
             )}
@@ -849,62 +849,60 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
           <button
             onClick={() => switchMode(!testMode)}
             disabled={modeSaving}
-            className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 text-white text-xs font-semibold rounded-lg shadow-sm transition disabled:opacity-50 shrink-0 ${
-              testMode ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-slate-700 hover:bg-slate-800'
-            }`}
+            className="btn btn-primary"
           >
             {modeSaving ? (
               <>
-                <RefreshCw className="w-4 h-4 animate-spin" /> Saving...
+                <RefreshCw className="icon icon-spin" /> Saving...
               </>
             ) : testMode ? (
               <>
-                <Rocket className="w-4 h-4" /> Go Live (switch test mode off)
+                <Rocket className="icon" /> Go Live (switch test mode off)
               </>
             ) : (
               <>
-                <TestTube className="w-4 h-4" /> Back to Test mode
+                <TestTube className="icon" /> Back to Test mode
               </>
             )}
           </button>
         </div>
         {modeMsg && (
-          <div className={`mt-3 text-xs font-medium ${modeMsg.type === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+          <div className={`space-above ${modeMsg.type === 'ok' ? 'is-good-text' : 'is-missed-text'}`}>
             {modeMsg.text}
           </div>
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="cols-2">
         {/* Section 1: Health Check */}
-        <div className="bg-white dark:bg-panel border border-slate-200 dark:border-line rounded-xl p-6 shadow-sm flex flex-col justify-between">
+        <div className="panel stack-tight">
           <div>
-            <div className="flex items-center gap-2 mb-2">
-              <Activity className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-              <h2 className="text-base font-bold text-slate-900 dark:text-fg">System Health Check</h2>
+            <div className="row space-below">
+              <Activity className="icon" />
+              <h2>System Health Check</h2>
             </div>
-            <p className="text-xs text-slate-600 dark:text-fg-2 mb-4">
-              Runs <code className="bg-slate-100 dark:bg-hover px-1 py-0.5 rounded text-indigo-700 dark:text-indigo-400">/api/health</code>: the server writes a timestamp to <code className="bg-slate-100 dark:bg-hover px-1 py-0.5 rounded">health/ping</code> in Firestore and reads it back. If it fails, the message says why.
+            <p className="note space-below">
+              Runs <code>/api/health</code>: the server writes a timestamp to <code>health/ping</code> in Firestore and reads it back. If it fails, the message says why.
             </p>
 
             {healthStatus.result && (
               <div
-                className={`p-3.5 rounded-lg text-xs font-medium flex items-start gap-2.5 mb-4 ${
+                className={`notice notice-block row top space-below ${
                   healthStatus.result === 'ok'
-                    ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30'
-                    : 'bg-rose-50 dark:bg-rose-500/10 text-rose-800 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30'
+                    ? 'notice-good'
+                    : 'notice-danger'
                 }`}
               >
                 {healthStatus.result === 'ok' ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="icon is-good-text" />
                 ) : (
-                  <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                  <XCircle className="icon is-missed-text" />
                 )}
                 <div>
-                  <div className="font-semibold uppercase tracking-wider text-[11px]">
+                  <div className="note">
                     Status: {healthStatus.result}
                   </div>
-                  <div className="mt-0.5 text-slate-700 dark:text-fg-2">{healthStatus.message}</div>
+                  <div>{healthStatus.message}</div>
                 </div>
               </div>
             )}
@@ -913,91 +911,91 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
           <button
             onClick={runHealthCheck}
             disabled={healthStatus.loading}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition"
+            className="btn btn-primary btn-wide"
           >
             {healthStatus.loading ? (
               <>
-                <RefreshCw className="w-4 h-4 animate-spin" /> Verifying Health...
+                <RefreshCw className="icon icon-spin" /> Verifying Health...
               </>
             ) : (
               <>
-                <Play className="w-4 h-4" /> Run Health Check
+                <Play className="icon" /> Run Health Check
               </>
             )}
           </button>
         </div>
 
         {/* Section 2: Calculation Engine Tests */}
-        <div className="bg-white dark:bg-panel border border-slate-200 dark:border-line rounded-xl p-6 shadow-sm flex flex-col justify-between">
+        <div className="panel stack-tight">
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <Flame className="w-5 h-5 text-amber-500" />
-                <h2 className="text-base font-bold text-slate-900 dark:text-fg">Calculation Engine Tests</h2>
+            <div className="row between space-below">
+              <div className="row">
+                <Flame className="icon" />
+                <h2>Calculation Engine Tests</h2>
               </div>
               {testsRan && (
                 <span
-                  className={`text-xs font-bold px-2.5 py-1 rounded-full ${
+                  className={`tag ${
                     passedTestsCount === testCases.length
-                      ? 'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30'
-                      : 'bg-rose-100 dark:bg-rose-500/15 text-rose-800 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30'
+                      ? 'tag-good'
+                      : 'tag-bad'
                   }`}
                 >
                   {passedTestsCount} of {testCases.length} passed
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-600 dark:text-fg-2 mb-4">
+            <p className="note space-below">
               Validates all {testCases.length} incentive test cases (HO, Store and Pre Sales) directly in the browser using the pure TypeScript calculation engine.
             </p>
           </div>
 
           <button
             onClick={runCalculationTests}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-sm transition"
+            className="btn btn-primary btn-wide"
           >
-            <Play className="w-4 h-4" /> Run All {testCases.length} Test Cases
+            <Play className="icon" /> Run All {testCases.length} Test Cases
           </button>
         </div>
       </div>
 
       {/* Test cases results table */}
       {testsRan && (
-        <div className="bg-white dark:bg-panel border border-slate-200 dark:border-line rounded-xl overflow-hidden shadow-sm">
-          <div className="px-5 py-4 border-b border-slate-200 dark:border-line bg-slate-50 dark:bg-raised flex items-center justify-between">
-            <h3 className="text-xs font-bold text-slate-800 dark:text-fg uppercase tracking-wider">
+        <div className="panel">
+          <div className="row between rule-below">
+            <h3>
               Calculation Test Results
             </h3>
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+            <span className="strong">
               Total {testResults.length} cases
             </span>
           </div>
-          <div className="overflow-x-auto max-h-96">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-100 dark:bg-hover text-slate-600 dark:text-fg-2 sticky top-0 border-b border-slate-200 dark:border-line">
+          <div className="sheet-scroll scroll-y">
+            <table className="sheet">
+              <thead>
                 <tr>
-                  <SortTh sort={testSort} k="id" className="py-2.5 px-4 font-semibold w-12">#</SortTh>
-                  <SortTh sort={testSort} k="description" className="py-2.5 px-4 font-semibold">Test Specification</SortTh>
-                  <SortTh sort={testSort} k="expected" className="py-2.5 px-4 font-semibold">Expected</SortTh>
-                  <SortTh sort={testSort} k="actual" className="py-2.5 px-4 font-semibold">Actual</SortTh>
-                  <SortTh sort={testSort} k="result" className="py-2.5 px-4 font-semibold text-center w-24">Result</SortTh>
+                  <SortTh sort={testSort} k="id">#</SortTh>
+                  <SortTh sort={testSort} k="description">Test Specification</SortTh>
+                  <SortTh sort={testSort} k="expected">Expected</SortTh>
+                  <SortTh sort={testSort} k="actual">Actual</SortTh>
+                  <SortTh sort={testSort} k="result">Result</SortTh>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-line font-mono text-[11px]">
+              <tbody>
                 {testSort.sorted.map((t) => (
-                  <tr key={t.id} className={t.passed ? 'hover:bg-slate-50' : 'bg-rose-50/50 dark:bg-rose-500/10'}>
-                    <td className="py-2 px-4 text-slate-500 dark:text-slate-400 font-sans font-bold">{t.id}</td>
-                    <td className="py-2 px-4 text-slate-800 dark:text-fg font-sans">{t.description}</td>
-                    <td className="py-2 px-4 text-slate-600 dark:text-fg-2">{t.expected}</td>
-                    <td className="py-2 px-4 text-slate-900 dark:text-fg">{t.actual}</td>
-                    <td className="py-2 px-4 text-center">
+                  <tr key={t.id} className={t.passed ? undefined : 'is-failed'}>
+                    <td className="strong">{t.id}</td>
+                    <td>{t.description}</td>
+                    <td>{t.expected}</td>
+                    <td>{t.actual}</td>
+                    <td>
                       {t.passed ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-2 py-0.5 rounded font-sans font-semibold text-[10px]">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> PASS
+                        <span className="tag tag-good">
+                          <CheckCircle2 className="icon is-good-text" /> PASS
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 px-2 py-0.5 rounded font-sans font-semibold text-[10px]">
-                          <XCircle className="w-3 h-3 text-rose-600 dark:text-rose-400" /> FAIL
+                        <span className="tag tag-bad">
+                          <XCircle className="icon is-missed-text" /> FAIL
                         </span>
                       )}
                     </td>
@@ -1010,112 +1008,104 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
       )}
 
       {/* Section 3: Data Import & Google Sheets Integration */}
-      <div className="bg-white dark:bg-panel border border-slate-200 dark:border-line rounded-xl p-6 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <div className="flex items-center gap-2">
-            <FileSpreadsheet className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+      <div className="panel">
+        <div className="row between space-below">
+          <div className="row">
+            <FileSpreadsheet className="icon" />
             <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-fg">Sync Cycle Data</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Connect Google Sheets directly or upload a spreadsheet file (.xlsx)</p>
+              <h2>Sync Cycle Data</h2>
+              <p className="note">Connect Google Sheets directly or upload a spreadsheet file (.xlsx)</p>
             </div>
           </div>
 
           {/* Tab selector */}
-          <div className="flex items-center bg-slate-100 dark:bg-hover p-1 rounded-lg border border-slate-200 dark:border-line text-xs font-semibold">
+          <div className="segments" role="group" aria-label="Where the data comes from">
             <button
               onClick={() => setActiveImportTab('googleSheets')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md transition ${
-                activeImportTab === 'googleSheets'
-                  ? 'bg-white dark:bg-panel text-emerald-700 dark:text-emerald-400 shadow-sm'
-                  : 'text-slate-600 dark:text-fg-2 hover:text-slate-900'
-              }`}
+              aria-pressed={activeImportTab === 'googleSheets'}
             >
-              <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <Globe className="icon" />
               <span>Google Sheets Live</span>
             </button>
             <button
               onClick={() => setActiveImportTab('fileUpload')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md transition ${
-                activeImportTab === 'fileUpload'
-                  ? 'bg-white dark:bg-panel text-slate-800 dark:text-fg shadow-sm'
-                  : 'text-slate-600 dark:text-fg-2 hover:text-slate-900'
-              }`}
+              aria-pressed={activeImportTab === 'fileUpload'}
             >
-              <Upload className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+              <Upload className="icon" />
               <span>Upload .xlsx File</span>
             </button>
           </div>
         </div>
 
         {activeImportTab === 'googleSheets' ? (
-          <div className="space-y-4">
-            <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100/80 dark:border-emerald-500/30">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-xs font-bold text-emerald-900 dark:text-emerald-400">Direct Google Sheets API Connection</span>
+          <div className="stack">
+            <div className="notice notice-block notice-good">
+              <div className="row between space-below">
+                <div className="row">
+                  <span className="dot dot-good" />
+                  <span className="is-good-text">Direct Google Sheets API Connection</span>
                 </div>
                 {hasSheetsToken ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-500/30">
-                    <CheckCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span className="tag tag-good">
+                    <CheckCircle className="icon is-good-text" />
                     Google Sheets Authorized
                   </span>
                 ) : (
                   <button
                     onClick={handleAuthorizeSheets}
                     disabled={sheetsConnectLoading}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-white dark:bg-panel hover:bg-emerald-50 text-emerald-700 dark:text-emerald-400 text-xs font-semibold rounded-lg border border-emerald-300 dark:border-emerald-500/30 shadow-sm transition disabled:opacity-50"
+                    className="btn"
                   >
                     {sheetsConnectLoading ? (
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <RefreshCw className="icon icon-spin" />
                     ) : (
-                      <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <Globe className="icon" />
                     )}
                     Authorize Google Sheets Access
                   </button>
                 )}
               </div>
 
-              <p className="text-xs text-slate-600 dark:text-fg-2 leading-relaxed mb-4">
+              <p className="note space-below">
                 Enter your Google Sheet URL or Spreadsheet ID. The dashboard will automatically read tabs{' '}
-                <span className="font-semibold text-slate-800 dark:text-fg">MainSheet</span> (performance),{' '}
-                <span className="font-semibold text-slate-800 dark:text-fg">D-1_QualityAudit_Summary</span> (quality), and{' '}
-                <span className="font-semibold text-slate-800 dark:text-fg">Revenue</span> (channel breakdown) and sync them into your dashboard.
+                <span className="strong">MainSheet</span> (performance),{' '}
+                <span className="strong">D-1_QualityAudit_Summary</span> (quality), and{' '}
+                <span className="strong">Revenue</span> (channel breakdown) and sync them into your dashboard.
               </p>
 
-              <div className="flex flex-col sm:flex-row gap-2">
-                <div className="flex-1 relative">
+              <div className="row">
+                <div className="grow">
                   <input
                     type="text"
                     value={googleSheetUrl}
                     onChange={(e) => setGoogleSheetUrl(e.target.value)}
                     placeholder="https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs.../edit"
-                    className="w-full text-xs px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-line-strong focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono text-slate-800 dark:text-fg bg-white dark:bg-panel"
+                    className="input input-wide"
                   />
                 </div>
-                <div className="flex items-center gap-2 wrap-row">
+                <div className="row">
                   <button
                     onClick={handleFetchGoogleSheet}
                     disabled={sheetsFetching || !googleSheetUrl}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition shrink-0"
+                    className="btn btn-primary"
                   >
                     {sheetsFetching ? (
                       <>
-                        <RefreshCw className="w-4 h-4 animate-spin" /> Fetching Sheets...
+                        <RefreshCw className="icon icon-spin" /> Fetching Sheets...
                       </>
                     ) : (
                       <>
-                        <DownloadCloud className="w-4 h-4" /> Fetch from Google Sheet
+                        <DownloadCloud className="icon" /> Fetch from Google Sheet
                       </>
                     )}
                   </button>
                   <button
                     onClick={saveDefaultSheetUrl}
                     disabled={savingDefaultUrl || !googleSheetUrl}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-white dark:bg-panel hover:bg-slate-50 text-slate-700 dark:text-fg-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-line-strong shadow-sm transition shrink-0"
+                    className="btn"
                     title="Save as default sheet URL for this dashboard"
                   >
-                    {savingDefaultUrl ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Link className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />}
+                    {savingDefaultUrl ? <RefreshCw className="icon icon-spin" /> : <Link className="icon" />}
                     <span>Save Default</span>
                   </button>
                   {googleSheetUrl && (
@@ -1123,10 +1113,10 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
                       href={googleSheetUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-400 text-xs font-semibold rounded-lg border border-emerald-300 dark:border-emerald-500/30 shadow-sm transition shrink-0"
+                      className="btn"
                       title="Open Google Sheet in new tab"
                     >
-                      <ExternalLink className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <ExternalLink className="icon" />
                       <span>Open Sheet</span>
                     </a>
                   )}
@@ -1134,63 +1124,63 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
               </div>
 
               {sheetFetchError && (
-                <div className="mt-3 p-3 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-400 flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                <div className="notice notice-block notice-danger row top space-above">
+                  <AlertTriangle className="icon is-missed-text" />
                   <div>{sheetFetchError}</div>
                 </div>
               )}
 
               {sheetFetchResult && (
-                <div className="mt-4 p-3 bg-white dark:bg-panel rounded-lg border border-emerald-200 dark:border-emerald-500/30 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800 dark:text-fg flex items-center gap-1.5">
-                      <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <div className="panel stack-tight space-above">
+                  <div className="row between">
+                    <span className="row strong">
+                      <FileSpreadsheet className="icon" />
                       {sheetFetchResult.spreadsheetTitle}
                     </span>
-                    <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-500/30 font-semibold">
+                    <span className="tag tag-good">
                       {sheetFetchResult.sheetsFound.length} tabs found
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 text-xs">
-                    <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-raised border border-slate-200 dark:border-line">
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Main Performance Tab</div>
-                      <div className="font-bold text-slate-800 dark:text-fg text-sm mt-0.5">{sheetFetchResult.mainRows.length} rows</div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">Tab: {sheetFetchResult.mainSheetName}</div>
+                  <div className="cols-3">
+                    <div className="well">
+                      <div className="note">Main Performance Tab</div>
+                      <div className="strong">{sheetFetchResult.mainRows.length} rows</div>
+                      <div className="note">Tab: {sheetFetchResult.mainSheetName}</div>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-raised border border-slate-200 dark:border-line">
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Quality Audit Tab</div>
-                      <div className="font-bold text-slate-800 dark:text-fg text-sm mt-0.5">
+                    <div className="well">
+                      <div className="note">Quality Audit Tab</div>
+                      <div className="strong">
                         {sheetFetchResult.qualityRows.length} rows
                       </div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+                      <div className="note">
                         Tab: {sheetFetchResult.qualitySheetName || 'Not detected'}
                       </div>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-raised border border-slate-200 dark:border-line">
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Revenue Tab</div>
-                      <div className="font-bold text-slate-800 dark:text-fg text-sm mt-0.5">
+                    <div className="well">
+                      <div className="note">Revenue Tab</div>
+                      <div className="strong">
                         {sheetFetchResult.revenueRows.length} rows
                       </div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+                      <div className="note">
                         Tab: {sheetFetchResult.revenueSheetName || 'Calculated from Main'}
                       </div>
                     </div>
                   </div>
 
-                  <div className="pt-2 flex justify-end">
+                  <div className="row end">
                     <button
                       onClick={submitImport}
                       disabled={importStatus.loading}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow transition"
+                      className="btn btn-primary"
                     >
                       {importStatus.loading ? (
                         <>
-                          <RefreshCw className="w-4 h-4 animate-spin" /> Syncing to Dashboard...
+                          <RefreshCw className="icon icon-spin" /> Syncing to Dashboard...
                         </>
                       ) : (
                         <>
-                          <CheckCircle2 className="w-4 h-4" /> Sync Google Sheet to Dashboard Now
+                          <CheckCircle2 className="icon" /> Sync Google Sheet to Dashboard Now
                         </>
                       )}
                     </button>
@@ -1201,44 +1191,44 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
           </div>
         ) : (
           <div>
-            <p className="text-xs text-slate-600 dark:text-fg-2 mb-4">
-              Upload an Excel workbook (.xlsx) in the clean layout (<span className="font-semibold text-slate-800 dark:text-fg">Agents, Orders, Visits, Dialer, PreSales, Quality</span>), or the old one with <span className="font-semibold text-slate-800 dark:text-fg">MainSheet</span>, optional <span className="font-semibold text-slate-800 dark:text-fg">D-1_QualityAudit_Summary</span>, and optional <span className="font-semibold text-slate-800 dark:text-fg">Revenue</span>.
+            <p className="note space-below">
+              Upload an Excel workbook (.xlsx) in the clean layout (<span className="strong">Agents, Orders, Visits, Dialer, PreSales, Quality</span>), or the old one with <span className="strong">MainSheet</span>, optional <span className="strong">D-1_QualityAudit_Summary</span>, and optional <span className="strong">Revenue</span>.
             </p>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-              <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-fg-2 mb-1">
+            <div className="cols-3">
+              <div>
+                <label className="field-label">
                   Select .xlsx File
                 </label>
                 <input
                   type="file"
                   accept=".xlsx,.xls"
                   onChange={handleFileUpload}
-                  className="block w-full text-xs text-slate-700 dark:text-fg-2 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-800 hover:file:bg-slate-200 border border-slate-300 dark:border-line-strong rounded-lg cursor-pointer p-1"
+                  className="input input-wide"
                 />
               </div>
 
               <button
                 onClick={submitImport}
                 disabled={!fileStats || importStatus.loading}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition"
+                className="btn btn-primary"
               >
                 {importStatus.loading ? (
                   <>
-                    <RefreshCw className="w-4 h-4 animate-spin" /> Importing...
+                    <RefreshCw className="icon icon-spin" /> Importing...
                   </>
                 ) : (
                   <>
-                    <Upload className="w-4 h-4" /> Process & Import File
+                    <Upload className="icon" /> Process & Import File
                   </>
                 )}
               </button>
             </div>
 
             {fileStats && selectedFile && (
-              <div className="mt-4 p-3 bg-slate-50 dark:bg-raised border border-slate-200 dark:border-line rounded-lg flex items-center justify-between text-xs text-slate-700 dark:text-fg-2">
+              <div className="well row between space-above">
                 <div>
-                  <span className="font-semibold">Selected:</span> {selectedFile.name} (
+                  <span className="strong">Selected:</span> {selectedFile.name} (
                   {fileStats.cleanTabs
                     ? Object.entries(fileStats.cleanTabs)
                         .map(([k, rows]) => `${rows.length} ${k.replace('Rows', '')}`)
@@ -1253,34 +1243,34 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
 
         {importStatus.result && (
           <div
-            className={`mt-4 p-4 rounded-lg text-xs ${
+            className={`notice notice-block space-above ${
               importStatus.result === 'ok'
-                ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30'
-                : 'bg-rose-50 dark:bg-rose-500/10 text-rose-800 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30'
+                ? 'notice-good'
+                : 'notice-danger'
             }`}
           >
-            <div className="font-bold flex items-center gap-2">
+            <div className="row strong">
               {importStatus.result === 'ok' ? (
                 <>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Sync Succeeded! Dashboard Updated.
+                  <CheckCircle2 className="icon is-good-text" /> Sync Succeeded! Dashboard Updated.
                 </>
               ) : (
                 <>
-                  <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" /> Sync Error
+                  <XCircle className="icon is-missed-text" /> Sync Error
                 </>
               )}
             </div>
             {importStatus.summary && (
-              <div className="mt-2 space-y-1">
+              <div className="stack-tight space-above">
                 <div>
                   <strong>Processed Rows:</strong> {importStatus.summary.rows} |{' '}
                   <strong>Agents:</strong> {importStatus.summary.agents} |{' '}
                   <strong>Last Data Date:</strong> {importStatus.summary.lastDataDate || 'N/A'}
                 </div>
                 {importStatus.summary.warnings?.length > 0 && (
-                  <div className="text-amber-800 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 p-2 rounded border border-amber-200 dark:border-amber-500/30 mt-2">
-                    <span className="font-semibold">Warnings ({importStatus.summary.warnings.length}):</span>
-                    <ul className="list-disc list-inside mt-1 space-y-0.5">
+                  <div className="notice notice-block notice-warning space-above">
+                    <span className="strong">Warnings ({importStatus.summary.warnings.length}):</span>
+                    <ul className="stack-tight bullets">
                       {importStatus.summary.warnings.map((w: string, i: number) => (
                         <li key={i}>{w}</li>
                       ))}
@@ -1289,59 +1279,59 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
                 )}
               </div>
             )}
-            {importStatus.error && <div className="mt-1 font-mono text-[11px]">{importStatus.error}</div>}
+            {importStatus.error && <div className="note">{importStatus.error}</div>}
           </div>
         )}
       </div>
 
       {/* Section: Live Google Sheets Sync (Apps Script) */}
-      <div className="bg-white dark:bg-panel border border-slate-200 dark:border-line rounded-xl p-6 shadow-sm space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Link className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-            <h2 className="text-base font-bold text-slate-900 dark:text-fg">Link Live Google Sheet (Automated Daily Sync)</h2>
+      <div className="panel stack">
+        <div className="row between">
+          <div className="row">
+            <Link className="icon" />
+            <h2>Link Live Google Sheet (Automated Daily Sync)</h2>
           </div>
-          <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/30">
+          <span className="tag tag-info">
             Webhook API
           </span>
         </div>
 
-        <p className="text-xs text-slate-600 dark:text-fg-2">
+        <p className="note">
           Sync your Google Sheet directly into the dashboard with a 2-minute Apps Script. It updates caller performance, recalibrates leaderboard rankings, and refreshes the team view every night automatically.
         </p>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-          <div className="bg-slate-50 dark:bg-raised border border-slate-200 dark:border-line rounded-lg p-3">
-            <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 font-mono block mb-1">
+        <div className="cols-2">
+          <div className="well">
+            <span className="note line">
               Dashboard Webhook URL
             </span>
-            <code className="text-xs font-mono font-bold text-slate-900 dark:text-fg select-all break-all">
+            <code className="select-all">
               {window.location.origin}/api/sync
             </code>
           </div>
-          <div className="bg-slate-50 dark:bg-raised border border-slate-200 dark:border-line rounded-lg p-3">
-            <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 font-mono block mb-1">
+          <div className="well">
+            <span className="note line">
               Sync Secret Header (X-Sync-Key)
             </span>
-            <code className="text-xs font-mono font-bold text-indigo-700 dark:text-indigo-400 select-all">
+            <code className="select-all">
               CHANGE_ME_TO_24_OR_MORE_RANDOM_CHARACTERS
             </code>
           </div>
         </div>
 
         {/* 3-Step Setup Instructions */}
-        <div className="border border-slate-200 dark:border-line rounded-lg p-4 bg-slate-50/60 dark:bg-raised/60 space-y-3">
-          <span className="text-xs font-bold text-slate-800 dark:text-fg uppercase tracking-wider block">
+        <div className="well stack-tight">
+          <span className="note line">
             Setup Instructions (3 Simple Steps)
           </span>
-          <ol className="text-xs text-slate-700 dark:text-fg-2 space-y-2 list-decimal list-inside font-medium">
+          <ol className="stack-tight bullets">
             <li>
               Open your Google Sheet{' '}
               <a
                 href="https://docs.google.com/spreadsheets/d/1cyAdyup2UontNJecjnZYdS4ndBq8qZtX9JJ5qiuq8mk/edit?usp=sharing"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-emerald-700 dark:text-emerald-400 underline font-semibold hover:text-emerald-900 inline-flex items-center gap-1"
+                className="link"
               >
                 (Open Sheet ↗)
               </a>{' '}
@@ -1351,16 +1341,16 @@ export const TestCenter: React.FC<TestCenterProps> = ({ userEmail, getIdToken, t
               Delete any existing code in the script editor, paste the script below, and click <strong>Save</strong> (disk icon).
             </li>
             <li>
-              Click the <strong>Triggers</strong> icon (clock on the left) &rarr; <strong>Add Trigger</strong> &rarr; Run <code className="bg-slate-200 dark:bg-line px-1 py-0.5 rounded font-mono">syncDataToDashboard</code> &rarr; select <strong>Time-driven</strong> &rarr; <strong>Day timer</strong> (e.g. 2:00 AM – 3:00 AM IST).
+              Click the <strong>Triggers</strong> icon (clock on the left) &rarr; <strong>Add Trigger</strong> &rarr; Run <code>syncDataToDashboard</code> &rarr; select <strong>Time-driven</strong> &rarr; <strong>Day timer</strong> (e.g. 2:00 AM – 3:00 AM IST).
             </li>
           </ol>
         </div>
 
         {/* Copyable Script Box */}
-        <div className="relative">
-          <div className="flex items-center justify-between bg-slate-800 text-slate-200 px-4 py-2 rounded-t-lg text-xs font-mono">
-            <span className="flex items-center gap-1.5 font-bold">
-              <Code className="w-3.5 h-3.5 text-amber-400" /> Google Apps Script Code
+        <div>
+          <div className="well row between">
+            <span className="row strong">
+              <Code className="icon" /> Google Apps Script Code
             </span>
             <button
               onClick={() => {
@@ -1460,20 +1450,20 @@ function getRowsAsObjects(sheet) {
                 setCopiedScript(true);
                 setTimeout(() => setCopiedScript(false), 2500);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-slate-700 hover:bg-slate-600 text-white font-sans text-xs font-semibold transition"
+              className="well row strong"
             >
               {copiedScript ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-emerald-400" /> Copied!
+                  <Check className="icon is-good-text" /> Copied!
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5" /> Copy Code
+                  <Copy className="icon" /> Copy Code
                 </>
               )}
             </button>
           </div>
-          <pre className="p-4 bg-slate-900 text-slate-300 font-mono text-[11px] rounded-b-lg overflow-x-auto max-h-60 leading-relaxed border border-slate-800">
+          <pre>
 {`const DASHBOARD_SYNC_URL = "https://tsc-agent-db.ai.studio/api/sync";
 const SYNC_KEY = "CHANGE_ME_TO_24_OR_MORE_RANDOM_CHARACTERS";
 
@@ -1572,18 +1562,18 @@ function getRowsAsObjects(sheet) {
 
       {/* Section 4: Demo users (test mode only) */}
       {testMode && (
-      <div className="bg-white dark:bg-panel border border-slate-200 dark:border-line rounded-xl p-6 shadow-sm">
-        <div className="flex items-center gap-2 mb-2">
-          <Database className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-          <h2 className="text-base font-bold text-slate-900 dark:text-fg">Demo Users (3)</h2>
+      <div className="panel">
+        <div className="row space-below">
+          <Database className="icon" />
+          <h2>Demo Users (3)</h2>
         </div>
-        <p className="text-xs text-slate-600 dark:text-fg-2 mb-4">
-          Creates exactly <strong>3 demo users</strong>: 1 HO Caller (Dighe), 1 Store Caller (Andheri) and 1 Pre Sales agent (Dighe), with sample data from the cycle start up to the chosen date. All are marked <code className="bg-slate-100 dark:bg-hover px-1 py-0.5 rounded text-blue-700 dark:text-blue-400">isTest = true</code>: once test mode is off they stay out of leaderboards and team totals, and <strong>Clear All Test Data</strong> removes them. A blank login email gets a placeholder that nobody can sign in with; you can still open that demo user from the Team view.
+        <p className="note space-below">
+          Creates exactly <strong>3 demo users</strong>: 1 HO Caller (Dighe), 1 Store Caller (Andheri) and 1 Pre Sales agent (Dighe), with sample data from the cycle start up to the chosen date. All are marked <code>isTest = true</code>: once test mode is off they stay out of leaderboards and team totals, and <strong>Clear All Test Data</strong> removes them. A blank login email gets a placeholder that nobody can sign in with; you can still open that demo user from the Team view.
         </p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
+        <div className="cols-3 space-below">
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 dark:text-fg-2 mb-1">
+            <label className="field-label">
               HO Caller demo login email (Dighe)
             </label>
             <input
@@ -1591,12 +1581,12 @@ function getRowsAsObjects(sheet) {
               value={dummyForm.hoEmail}
               onChange={(e) => setDummyForm({ ...dummyForm, hoEmail: e.target.value })}
               placeholder="personal Gmail"
-              className="w-full text-xs border border-slate-300 dark:border-line-strong rounded-lg px-3 py-2 text-slate-800 dark:text-fg"
+              className="input input-wide"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 dark:text-fg-2 mb-1">
+            <label className="field-label">
               Store Caller demo login email (Andheri)
             </label>
             <input
@@ -1604,12 +1594,12 @@ function getRowsAsObjects(sheet) {
               value={dummyForm.storeEmail}
               onChange={(e) => setDummyForm({ ...dummyForm, storeEmail: e.target.value })}
               placeholder="personal Gmail"
-              className="w-full text-xs border border-slate-300 dark:border-line-strong rounded-lg px-3 py-2 text-slate-800 dark:text-fg"
+              className="input input-wide"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 dark:text-fg-2 mb-1">
+            <label className="field-label">
               Pre Sales demo login email (Dighe (Pre Sales))
             </label>
             <input
@@ -1617,121 +1607,121 @@ function getRowsAsObjects(sheet) {
               value={dummyForm.preSalesEmail}
               onChange={(e) => setDummyForm({ ...dummyForm, preSalesEmail: e.target.value })}
               placeholder="personal Gmail"
-              className="w-full text-xs border border-slate-300 dark:border-line-strong rounded-lg px-3 py-2 text-slate-800 dark:text-fg"
+              className="input input-wide"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 dark:text-fg-2 mb-1">
+            <label className="field-label">
               Dighe TL login email (optional)
             </label>
             <input
               type="email"
               value={dummyForm.tlDigheEmail}
               onChange={(e) => setDummyForm({ ...dummyForm, tlDigheEmail: e.target.value })}
-              className="w-full text-xs border border-slate-300 dark:border-line-strong rounded-lg px-3 py-2 text-slate-800 dark:text-fg"
+              className="input input-wide"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 dark:text-fg-2 mb-1">
+            <label className="field-label">
               Andheri TL login email (optional)
             </label>
             <input
               type="email"
               value={dummyForm.tlAndheriEmail}
               onChange={(e) => setDummyForm({ ...dummyForm, tlAndheriEmail: e.target.value })}
-              className="w-full text-xs border border-slate-300 dark:border-line-strong rounded-lg px-3 py-2 text-slate-800 dark:text-fg"
+              className="input input-wide"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 dark:text-fg-2 mb-1">
+            <label className="field-label">
               Test Manager login email (optional)
             </label>
             <input
               type="email"
               value={dummyForm.managerEmail}
               onChange={(e) => setDummyForm({ ...dummyForm, managerEmail: e.target.value })}
-              className="w-full text-xs border border-slate-300 dark:border-line-strong rounded-lg px-3 py-2 text-slate-800 dark:text-fg"
+              className="input input-wide"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 dark:text-fg-2 mb-1">
+            <label className="field-label">
               Data Up To (YYYY-MM-DD)
             </label>
             <input
               type="date"
               value={dummyForm.dataUpTo}
               onChange={(e) => setDummyForm({ ...dummyForm, dataUpTo: e.target.value })}
-              className="w-full text-xs border border-slate-300 dark:border-line-strong rounded-lg px-3 py-2 text-slate-800 dark:text-fg"
+              className="input input-wide"
             />
           </div>
 
-          <div className="flex items-end">
+          <div className="row bottom">
             <button
               onClick={() => createDemoUsers()}
               disabled={dummyStatus.loading}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition"
+              className="btn btn-primary btn-wide"
             >
               {dummyStatus.loading ? (
                 <>
-                  <RefreshCw className="w-4 h-4 animate-spin" /> Working...
+                  <RefreshCw className="icon icon-spin" /> Working...
                 </>
               ) : (
                 <>
-                  <Database className="w-4 h-4" /> Create 3 Demo Users
+                  <Database className="icon" /> Create 3 Demo Users
                 </>
               )}
             </button>
           </div>
 
-          <div className="flex items-end">
+          <div className="row bottom">
             <button
               onClick={resetDemoData}
               disabled={dummyStatus.loading}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition"
+              className="btn btn-primary btn-wide"
             >
-              <Trash2 className="w-4 h-4" /> Reset: Clear Test Data + Create 3
+              <Trash2 className="icon" /> Reset: Clear Test Data + Create 3
             </button>
           </div>
         </div>
 
         {dummyStatus.result && (
           <div
-            className={`p-4 rounded-lg text-xs ${
+            className={`notice notice-block ${
               dummyStatus.result === 'ok'
-                ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30'
-                : 'bg-rose-50 dark:bg-rose-500/10 text-rose-800 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30'
+                ? 'notice-good'
+                : 'notice-danger'
             }`}
           >
-            <div className="font-bold flex items-center gap-2">
+            <div className="row strong">
               {dummyStatus.result === 'ok' ? (
                 <>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Demo users created successfully!
+                  <CheckCircle2 className="icon is-good-text" /> Demo users created successfully!
                 </>
               ) : (
                 <>
-                  <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" /> Demo user creation failed
+                  <XCircle className="icon is-missed-text" /> Demo user creation failed
                 </>
               )}
             </div>
             {dummyStatus.summary && (
-              <div className="mt-2 text-slate-700 dark:text-fg-2">
+              <div className="space-above">
                 {dummyStatus.result === 'ok' ? (
                   <>
                     Created <strong>{dummyStatus.summary.agents ?? 3}</strong> demo users (HO Caller, Store Caller, Pre Sales) and their access records.
                   </>
                 ) : (
-                  <span className="font-mono text-[11px]">
+                  <span className="note">
                     {dummyStatus.summary.error ||
                       (dummyStatus.summary.warnings && dummyStatus.summary.warnings.join('; ')) ||
                       'Unknown error'}
                   </span>
                 )}
                 {dummyStatus.result === 'ok' && dummyStatus.summary.warnings?.length > 0 && (
-                  <div className="mt-2 text-amber-800 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 p-2 rounded border border-amber-200 dark:border-amber-500/30">
+                  <div className="notice notice-block notice-warning space-above">
                     {dummyStatus.summary.warnings.join('; ')}
                   </div>
                 )}
@@ -1744,36 +1734,36 @@ function getRowsAsObjects(sheet) {
 
       {/* Section 6: Clear Test Data (test mode only) */}
       {testMode && (
-      <div className="bg-white dark:bg-panel border border-rose-200 dark:border-rose-500/30 rounded-xl p-6 shadow-sm">
-        <div className="flex items-center justify-between">
+      <div className="panel">
+        <div className="row between">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <Trash2 className="w-5 h-5 text-rose-600 dark:text-rose-400" />
-              <h2 className="text-base font-bold text-slate-900 dark:text-fg">Clear Test Data</h2>
+            <div className="row">
+              <Trash2 className="icon is-missed-text" />
+              <h2>Clear Test Data</h2>
             </div>
-            <p className="text-xs text-slate-600 dark:text-fg-2">
-              Deletes all agent records, access accounts, and leaderboards entries where <code className="bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 px-1 py-0.5 rounded font-mono">isTest == true</code> in the active cycle. Real imported agents remain untouched.
+            <p className="note">
+              Deletes all agent records, access accounts, and leaderboards entries where <code>isTest == true</code> in the active cycle. Real imported agents remain untouched.
             </p>
           </div>
           <button
             onClick={clearTestData}
             disabled={clearStatus.loading}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm transition"
+            className="btn btn-danger"
           >
             {clearStatus.loading ? (
               <>
-                <RefreshCw className="w-4 h-4 animate-spin" /> Clearing...
+                <RefreshCw className="icon icon-spin" /> Clearing...
               </>
             ) : (
               <>
-                <Trash2 className="w-4 h-4" /> Clear All Test Data
+                <Trash2 className="icon" /> Clear All Test Data
               </>
             )}
           </button>
         </div>
 
         {clearStatus.result && (
-          <div className="mt-4 p-3 bg-slate-50 dark:bg-raised border border-slate-200 dark:border-line rounded-lg text-xs font-medium text-slate-700 dark:text-fg-2">
+          <div className="well space-above">
             {clearStatus.result}
           </div>
         )}
@@ -1781,30 +1771,30 @@ function getRowsAsObjects(sheet) {
       )}
 
       {/* Roles & access management */}
-      <div className="bg-white dark:bg-panel border border-slate-200 dark:border-line rounded-xl p-6 shadow-sm space-y-4">
-        <div className="flex items-center gap-2 mb-1">
-          <ShieldAlert className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-          <h2 className="text-base font-bold text-slate-900 dark:text-fg">
+      <div className="panel stack">
+        <div className="row">
+          <ShieldAlert className="icon" />
+          <h2>
             Roles & Access (Super Admin & Manager accounts)
           </h2>
         </div>
-        <p className="text-xs text-slate-600 dark:text-fg-2">
-          Configure which Google accounts have <strong>Super Admin</strong> (full system & test control) or <strong>Manager</strong> (cross-location team overview & 3 leaderboards) privileges in <code className="bg-slate-100 dark:bg-hover px-1 py-0.5 rounded text-indigo-700 dark:text-indigo-400">config/app</code>.
+        <p className="note">
+          Configure which Google accounts have <strong>Super Admin</strong> (full system & test control) or <strong>Manager</strong> (cross-location team overview & 3 leaderboards) privileges in <code>config/app</code>.
         </p>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+        <div className="cols-2">
           {/* Super Admins */}
-          <div className="bg-slate-50 dark:bg-raised border border-slate-200 dark:border-line rounded-lg p-4">
-            <span className="text-xs font-bold text-slate-800 dark:text-fg uppercase tracking-wider block mb-2">
+          <div className="well">
+            <span className="note line">
               Super Admins ({appConfig?.superAdmins?.length || 0})
             </span>
-            <div className="flex flex-wrap gap-2">
+            <div className="row">
               {appConfig?.superAdmins?.map((email) => (
                 <span
                   key={email}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-100 dark:bg-indigo-500/15 text-indigo-900 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/30 rounded-md text-xs font-medium font-mono"
+                  className="tag tag-info"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                  <ShieldCheck className="icon" />
                   {email}
                 </span>
               ))}
@@ -1812,26 +1802,26 @@ function getRowsAsObjects(sheet) {
           </div>
 
           {/* Managers */}
-          <div className="bg-slate-50 dark:bg-raised border border-slate-200 dark:border-line rounded-lg p-4">
-            <span className="text-xs font-bold text-slate-800 dark:text-fg uppercase tracking-wider block mb-2">
+          <div className="well">
+            <span className="note line">
               Managers ({appConfig?.managers?.length || 0})
             </span>
-            <div className="flex flex-wrap gap-2 mb-3">
+            <div className="row space-below">
               {(!appConfig?.managers || appConfig.managers.length === 0) ? (
-                <span className="text-xs text-slate-400 italic">No managers configured.</span>
+                <span className="note">No managers configured.</span>
               ) : (
                 appConfig.managers.map((email) => (
                   <span
                     key={email}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-100 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 rounded-md text-xs font-medium font-mono"
+                    className="tag tag-good"
                   >
-                    <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <UserCheck className="icon" />
                     {email}
                     <button
                       onClick={() => handleRemoveManager(email)}
                       disabled={savingManagers}
                       title={`Revoke Manager role from ${email}`}
-                      className="text-emerald-700 dark:text-emerald-400 hover:text-rose-600 font-bold ml-1 transition"
+                      className="link"
                     >
                       ×
                     </button>
@@ -1841,18 +1831,18 @@ function getRowsAsObjects(sheet) {
             </div>
 
             {/* Add Manager Form */}
-            <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-line">
+            <div className="row rule-above">
               <input
                 type="email"
                 placeholder="Add manager email (e.g. testmanager.tsc@gmail.com)"
                 value={newManagerInput}
                 onChange={(e) => setNewManagerInput(e.target.value)}
-                className="flex-1 text-xs border border-slate-300 dark:border-line-strong rounded-lg px-3 py-1.5 text-slate-800 dark:text-fg bg-white dark:bg-panel"
+                className="input input-wide"
               />
               <button
                 onClick={handleAddManager}
                 disabled={savingManagers || !newManagerInput.trim()}
-                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-xs transition"
+                className="btn btn-primary"
               >
                 {savingManagers ? 'Saving...' : 'Grant Manager'}
               </button>
@@ -1860,8 +1850,8 @@ function getRowsAsObjects(sheet) {
 
             {managerSaveMsg && (
               <div
-                className={`mt-2 text-xs font-medium ${
-                  managerSaveMsg.type === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                className={`space-above ${
+                  managerSaveMsg.type === 'ok' ? 'is-good-text' : 'is-missed-text'
                 }`}
               >
                 {managerSaveMsg.text}
@@ -1892,72 +1882,72 @@ function getRowsAsObjects(sheet) {
       <PushTestSettings getIdToken={getIdToken} />
 
       {/* Section 7: Sync Logs */}
-      <div className="bg-white dark:bg-panel border border-slate-200 dark:border-line rounded-xl overflow-hidden shadow-sm">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-line bg-slate-50 dark:bg-raised flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-slate-600 dark:text-fg-2" />
-            <h3 className="text-xs font-bold text-slate-800 dark:text-fg uppercase tracking-wider">
+      <div className="panel">
+        <div className="row between rule-below">
+          <div className="row">
+            <Clock className="icon" />
+            <h3>
               Sync Logs (Last 30 Records)
             </h3>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="row">
             <DateRangeFilter from={from} to={to} min={minDay} max={maxDay} onChange={setRange} />
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+            <span className="strong">
               {shownLogs.length} of {syncLogs.length} events
             </span>
           </div>
         </div>
 
         {syncLogs.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+          <div className="center note">
             No sync logs recorded yet. Run a dummy generation or upload an .xlsx file to see logs.
           </div>
         ) : (
-          <div className="overflow-x-auto max-h-96">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-100 dark:bg-hover text-slate-600 dark:text-fg-2 sticky top-0 border-b border-slate-200 dark:border-line">
+          <div className="sheet-scroll scroll-y">
+            <table className="sheet">
+              <thead>
                 <tr>
-                  <SortTh sort={logSort} k="time" className="py-2.5 px-4 font-semibold">Timestamp (UTC/IST)</SortTh>
-                  <SortTh sort={logSort} k="source" className="py-2.5 px-4 font-semibold">Source</SortTh>
-                  <SortTh sort={logSort} k="status" className="py-2.5 px-4 font-semibold">Status</SortTh>
-                  <SortTh sort={logSort} k="rows" className="py-2.5 px-4 font-semibold">Rows</SortTh>
-                  <SortTh sort={logSort} k="agents" className="py-2.5 px-4 font-semibold">Agents</SortTh>
-                  <SortTh sort={logSort} k="date" className="py-2.5 px-4 font-semibold">Last Data Date</SortTh>
-                  <th className="py-2.5 px-4 font-semibold">Notes & Warnings</th>
+                  <SortTh sort={logSort} k="time">Timestamp (UTC/IST)</SortTh>
+                  <SortTh sort={logSort} k="source">Source</SortTh>
+                  <SortTh sort={logSort} k="status">Status</SortTh>
+                  <SortTh sort={logSort} k="rows">Rows</SortTh>
+                  <SortTh sort={logSort} k="agents">Agents</SortTh>
+                  <SortTh sort={logSort} k="date">Last Data Date</SortTh>
+                  <th>Notes & Warnings</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-line font-mono text-[11px]">
+              <tbody>
                 {logSort.sorted.map((log: any, idx: number) => (
-                  <tr key={log.id || idx} className="hover:bg-slate-50">
-                    <td className="py-2 px-4 text-slate-600 dark:text-fg-2 whitespace-nowrap">
+                  <tr key={log.id || idx}>
+                    <td>
                       {new Date(log.time).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
                     </td>
-                    <td className="py-2 px-4">
-                      <span className="font-semibold text-slate-700 dark:text-fg-2 bg-slate-100 dark:bg-hover px-2 py-0.5 rounded font-sans text-[10px]">
+                    <td>
+                      <span className="tag">
                         {log.source}
                       </span>
                     </td>
-                    <td className="py-2 px-4">
+                    <td>
                       {log.result === 'ok' ? (
-                        <span className="text-emerald-700 dark:text-emerald-400 font-semibold bg-emerald-50 dark:bg-emerald-500/10 px-2 py-0.5 rounded font-sans text-[10px]">
+                        <span className="tag tag-good">
                           OK
                         </span>
                       ) : (
-                        <span className="text-rose-700 dark:text-rose-400 font-semibold bg-rose-50 dark:bg-rose-500/10 px-2 py-0.5 rounded font-sans text-[10px]">
+                        <span className="tag tag-bad">
                           ERROR
                         </span>
                       )}
                     </td>
-                    <td className="py-2 px-4 text-slate-800 dark:text-fg">{log.rows || 0}</td>
-                    <td className="py-2 px-4 text-slate-800 dark:text-fg">{log.agents || 0}</td>
-                    <td className="py-2 px-4 text-slate-600 dark:text-fg-2">{log.lastDataDate || '-'}</td>
-                    <td className="py-2 px-4 font-sans text-slate-600 dark:text-fg-2 text-[11px]">
-                      {log.error && <div className="text-rose-600 dark:text-rose-400 font-medium">{log.error}</div>}
+                    <td>{log.rows || 0}</td>
+                    <td>{log.agents || 0}</td>
+                    <td>{log.lastDataDate || '-'}</td>
+                    <td>
+                      {log.error && <div className="is-missed-text">{log.error}</div>}
                       {log.warnings?.length > 0 && (
-                        <div className="text-amber-700 dark:text-amber-400">{log.warnings.join('; ')}</div>
+                        <div className="is-warn-text">{log.warnings.join('; ')}</div>
                       )}
                       {!log.error && (!log.warnings || log.warnings.length === 0) && (
-                        <span className="text-slate-400">Clean sync</span>
+                        <span className="muted">Clean sync</span>
                       )}
                     </td>
                   </tr>

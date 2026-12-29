@@ -31,11 +31,7 @@ interface TeamSummaryViewProps {
   getIdToken: () => Promise<string>;
 }
 
-const RED = 'text-rose-600 dark:text-rose-400 font-bold bg-rose-50 dark:bg-rose-950/40';
-const card = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs';
 // Headers wrap ("Avg Unique Connects / Agent / Day" on two lines) so the tables fit without scrolling
-const th = 'py-2 px-2 text-[10px] uppercase tracking-wide leading-tight text-slate-500 dark:text-slate-400 font-bold align-bottom';
-const td = 'py-2 px-2 whitespace-nowrap tabular-nums';
 
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
@@ -59,11 +55,11 @@ function useExclusions() {
 
 function ExcludedNote({ count, onReset }: { count: number; onReset: () => void }) {
   return (
-    <p className="px-5 pb-3 text-[11px] text-slate-500 dark:text-slate-400">
+    <p className="note">
       {count > 0 ? (
         <>
           {count} agent{count > 1 ? 's' : ''} left out of the averages.{' '}
-          <button onClick={onReset} className="font-bold text-indigo-600 dark:text-indigo-300 hover:underline">
+          <button onClick={onReset} className="link">
             Include everyone again
           </button>
         </>
@@ -76,11 +72,11 @@ function ExcludedNote({ count, onReset }: { count: number; onReset: () => void }
 
 function DrillSummary({ items }: { items: Array<{ label: string; value: string; red?: boolean }> }) {
   return (
-    <div className="flex flex-wrap gap-2 px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
+    <div className="row rule-below">
       {items.map((i) => (
-        <div key={i.label} className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5">
-          <p className="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400 font-bold leading-tight">{i.label}</p>
-          <p className={`text-sm font-bold tabular-nums ${i.red ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>{i.value}</p>
+        <div key={i.label} className="panel">
+          <p className="note">{i.label}</p>
+          <p className={i.red ? 'is-missed-text' : 'strong'}>{i.value}</p>
         </div>
       ))}
     </div>
@@ -89,7 +85,7 @@ function DrillSummary({ items }: { items: Array<{ label: string; value: string; 
 
 function breakCell(key: BreakMetric, value: number | null) {
   const text = key === 'idleAcwPct' ? (value === null ? '-' : `${value.toFixed(2)}%`) : hms(value);
-  return <td className={`${td} text-right ${overLimit(key, value) ? RED : 'text-slate-800 dark:text-slate-200'}`}>{text}</td>;
+  return <td className={overLimit(key, value) ? 'is-missed-text' : undefined}>{text}</td>;
 }
 
 type DateRange = { from: string; to: string; min: string; max: string; onChange: (from: string, to: string) => void };
@@ -147,13 +143,13 @@ export function TeamSummaryView({ userRole, getIdToken }: TeamSummaryViewProps) 
   const breaks = useMemo(() => (data?.breaks || []).filter((b) => inRange(b.date)), [data, from, to]);
 
   if (loading) {
-    return <div className={`${card} p-10 text-center text-xs text-slate-500 dark:text-slate-400`}>Loading the team summary...</div>;
+    return <div className="panel empty">Loading the team summary...</div>;
   }
   if (error || !data) {
     return (
-      <div className={`${card} p-10 text-center`}>
-        <p className="text-xs text-rose-600 dark:text-rose-400 font-semibold mb-3">{error}</p>
-        <button onClick={load} className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">
+      <div className="panel center">
+        <p className="is-missed-text space-below">{error}</p>
+        <button onClick={load} className="btn btn-primary">
           Retry
         </button>
       </div>
@@ -179,15 +175,15 @@ export function TeamSummaryView({ userRole, getIdToken }: TeamSummaryViewProps) 
   };
 
   return (
-    <div className="space-y-6">
-      <div className={`${card} p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4`}>
+    <div className="stack">
+      <div className="panel row between">
         <div>
-          <h2 className="text-lg font-bold text-slate-950 dark:text-white">Overall Team Summary and Targets</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <h2>Overall Team Summary and Targets</h2>
+          <p className="note">
             {userRole === 'tl' ? 'Your team' : 'All teams'} · {data.cycle.name} · Dialer, Breaks and Targets tabs of the sheet
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="row">
           {presets.map(([label, f, t]) => (
             <button
               key={label}
@@ -195,20 +191,20 @@ export function TeamSummaryView({ userRole, getIdToken }: TeamSummaryViewProps) 
                 setFrom(f);
                 setTo(t);
               }}
-              className={`px-3 py-1.5 rounded-lg font-semibold border transition ${
+              className={`btn ${
                 from === f && to === t
-                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
-                  : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  ? 'btn-primary'
+                  : ''
               }`}
             >
               {label}
             </button>
           ))}
-          <input type="date" value={from} min={data.cycle.startDate} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className="border border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-white rounded-lg px-2 py-1.5" aria-label="From" />
-          <span className="text-slate-400">to</span>
-          <input type="date" value={to} min={from || undefined} max={data.cycle.endDate} onChange={(e) => setTo(e.target.value)} className="border border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-white rounded-lg px-2 py-1.5" aria-label="To" />
-          <button onClick={load} className="p-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300" title="Reload">
-            <RefreshCw className="w-3.5 h-3.5" />
+          <input type="date" value={from} min={data.cycle.startDate} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className="input" aria-label="From" />
+          <span className="muted">to</span>
+          <input type="date" value={to} min={from || undefined} max={data.cycle.endDate} onChange={(e) => setTo(e.target.value)} className="input" aria-label="To" />
+          <button onClick={load} className="btn" title="Reload">
+            <RefreshCw className="icon" />
           </button>
         </div>
       </div>
@@ -271,13 +267,13 @@ export function ProductivitySection({
   const drillSort = useSort(drillDays, { date: (d) => d.date, day: (d) => d.day, connects: (d) => d.connects, talk: (d) => d.talkSeconds });
 
   return (
-    <section className={card}>
+    <section className="panel">
       <SectionHeader
-        icon={<Gauge className="w-4 h-4 text-indigo-500" />}
+        icon={<Gauge className="icon" />}
         title="Average Productivity"
         note={`Per agent per worked day, from the Dialer tab. Red: below ${PRODUCTIVITY_RULES.minUniqueConnectsPerDay} unique connects or below ${hms(PRODUCTIVITY_RULES.minTalkSecondsPerDay)} talk time (half for a half day).`}
         action={
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="row end">
             <DateRangeFilter {...range} />
             <ExportCsvButton
             filename={csvName('productivity', csvStamp())}
@@ -299,42 +295,42 @@ export function ProductivitySection({
         }
       />
       <ExcludedNote count={excluded.size} onReset={reset} />
-      <div className="overflow-x-auto">
-        <table className="w-full text-xs text-left">
-          <thead className="bg-slate-50 dark:bg-slate-800/60">
+      <div className="sheet-scroll">
+        <table className="sheet">
+          <thead>
             <tr>
-              <SortTh sort={teamSort} k="team" className={th}>Team</SortTh>
-              <SortTh sort={teamSort} k="agents" right className={`${th} text-right`}>Agents</SortTh>
-              <SortTh sort={teamSort} k="agentDays" right className={`${th} text-right`}>Agent-days</SortTh>
-              <SortTh sort={teamSort} k="connects" right className={`${th} text-right`}>Avg Unique Connects / Agent / Day</SortTh>
-              <SortTh sort={teamSort} k="talk" right className={`${th} text-right`}>Avg Talk Time / Agent / Day</SortTh>
-              <SortTh sort={teamSort} k="lowC" right className={`${th} text-right`}>Days Below Connects</SortTh>
-              <SortTh sort={teamSort} k="lowT" right className={`${th} text-right`}>Days Below Talk Time</SortTh>
+              <SortTh sort={teamSort} k="team">Team</SortTh>
+              <SortTh sort={teamSort} k="agents" right>Agents</SortTh>
+              <SortTh sort={teamSort} k="agentDays" right>Agent-days</SortTh>
+              <SortTh sort={teamSort} k="connects" right>Avg Unique Connects / Agent / Day</SortTh>
+              <SortTh sort={teamSort} k="talk" right>Avg Talk Time / Agent / Day</SortTh>
+              <SortTh sort={teamSort} k="lowC" right>Days Below Connects</SortTh>
+              <SortTh sort={teamSort} k="lowT" right>Days Below Talk Time</SortTh>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          <tbody>
             {teamSort.sorted.map((t) => {
               const s = t.s;
               const open = openTeam === t.tl;
               return (
                 <React.Fragment key={t.tl}>
-                  <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer" onClick={() => setOpenTeam(open ? null : t.tl)}>
-                    <td className={`${td} font-semibold text-slate-900 dark:text-white`}>
-                      <span className="inline-flex items-center gap-1.5">
-                        {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                  <tr className="is-link" onClick={() => setOpenTeam(open ? null : t.tl)}>
+                    <td className="strong">
+                      <span className="row">
+                        {open ? <ChevronDown className="icon" /> : <ChevronRight className="icon" />}
                         {t.location} · {t.tl.startsWith('no-tl:') ? 'No TL' : nameFromEmail(t.tl)}
                       </span>
                     </td>
-                    <td className={`${td} text-right`}>{s.agents}</td>
-                    <td className={`${td} text-right`}>{fmt1(s.agentDays)}</td>
-                    <td className={`${td} text-right ${lowConnects(s.avgConnects) ? RED : ''}`}>{fmt1(s.avgConnects)}</td>
-                    <td className={`${td} text-right ${lowTalk(s.avgTalk) ? RED : ''}`}>{hms(s.avgTalk)}</td>
-                    <td className={`${td} text-right`}>{s.daysLowConnects}</td>
-                    <td className={`${td} text-right`}>{s.daysLowTalk}</td>
+                    <td>{s.agents}</td>
+                    <td>{fmt1(s.agentDays)}</td>
+                    <td className={lowConnects(s.avgConnects) ? 'is-missed-text' : undefined}>{fmt1(s.avgConnects)}</td>
+                    <td className={lowTalk(s.avgTalk) ? 'is-missed-text' : undefined}>{hms(s.avgTalk)}</td>
+                    <td>{s.daysLowConnects}</td>
+                    <td>{s.daysLowTalk}</td>
                   </tr>
                   {open && (
                     <tr>
-                      <td colSpan={7} className="bg-slate-50/70 dark:bg-slate-950/40 px-3 py-3">
+                      <td colSpan={7}>
                         <AgentProductivityTable
                           emails={[...t.emails]}
                           days={days}
@@ -350,14 +346,14 @@ export function ProductivitySection({
               );
             })}
             {shown.length > 1 && (
-              <tr className="bg-slate-50 dark:bg-slate-800/60 font-bold">
-                <td className={`${td} text-slate-900 dark:text-white`}>All teams</td>
-                <td className={`${td} text-right`}>{overall.agents}</td>
-                <td className={`${td} text-right`}>{fmt1(overall.agentDays)}</td>
-                <td className={`${td} text-right ${lowConnects(overall.avgConnects) ? RED : ''}`}>{fmt1(overall.avgConnects)}</td>
-                <td className={`${td} text-right ${lowTalk(overall.avgTalk) ? RED : ''}`}>{hms(overall.avgTalk)}</td>
-                <td className={`${td} text-right`}>{overall.daysLowConnects}</td>
-                <td className={`${td} text-right`}>{overall.daysLowTalk}</td>
+              <tr className="is-total">
+                <td>All teams</td>
+                <td>{overall.agents}</td>
+                <td>{fmt1(overall.agentDays)}</td>
+                <td className={lowConnects(overall.avgConnects) ? 'is-missed-text' : undefined}>{fmt1(overall.avgConnects)}</td>
+                <td className={lowTalk(overall.avgTalk) ? 'is-missed-text' : undefined}>{hms(overall.avgTalk)}</td>
+                <td>{overall.daysLowConnects}</td>
+                <td>{overall.daysLowTalk}</td>
               </tr>
             )}
             {shown.length === 0 && <EmptyRow cols={7} text="No Dialer data for this range." />}
@@ -376,29 +372,29 @@ export function ProductivitySection({
               { label: 'Days Below Talk Time', value: String(drillStats.daysLowTalk) },
             ]}
           />
-          <div className="flex justify-end pb-2">
+          <div className="row end">
             <ExportCsvButton
               filename={csvName('dialer_days', agentsByEmail.get(drillAgent)?.name || drillAgent, csvStamp())}
               disabled={drillDays.length === 0}
               getRows={() => [['Date', 'Day Type', 'Unique Connects', 'Talk Time'], ...drillDays.map((d) => [d.date, dayLabel(d.day), d.connects, hms(d.talkSeconds)])]}
             />
           </div>
-          <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50 dark:bg-slate-800/60">
+          <table className="sheet">
+            <thead>
               <tr>
-                <SortTh sort={drillSort} k="date" className={th}>Date</SortTh>
-                <SortTh sort={drillSort} k="day" className={th}>Day Type</SortTh>
-                <SortTh sort={drillSort} k="connects" right className={`${th} text-right`}>Unique Connects</SortTh>
-                <SortTh sort={drillSort} k="talk" right className={`${th} text-right`}>Talk Time</SortTh>
+                <SortTh sort={drillSort} k="date">Date</SortTh>
+                <SortTh sort={drillSort} k="day">Day Type</SortTh>
+                <SortTh sort={drillSort} k="connects" right>Unique Connects</SortTh>
+                <SortTh sort={drillSort} k="talk" right>Talk Time</SortTh>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody>
               {drillSort.sorted.map((d) => (
                 <tr key={d.date}>
-                  <td className={`${td}`}>{d.date}</td>
-                  <td className={td}>{dayLabel(d.day)}</td>
-                  <td className={`${td} text-right ${lowConnects(d.connects, d.day) ? RED : ''}`}>{d.connects}</td>
-                  <td className={`${td} text-right ${lowTalk(d.talkSeconds, d.day) ? RED : ''}`}>{hms(d.talkSeconds)}</td>
+                  <td>{d.date}</td>
+                  <td>{dayLabel(d.day)}</td>
+                  <td className={lowConnects(d.connects, d.day) ? 'is-missed-text' : undefined}>{d.connects}</td>
+                  <td className={lowTalk(d.talkSeconds, d.day) ? 'is-missed-text' : undefined}>{hms(d.talkSeconds)}</td>
                 </tr>
               ))}
               {drillDays.length === 0 && <EmptyRow cols={4} text="No Dialer days in this range." />}
@@ -437,30 +433,30 @@ function AgentProductivityTable({
     lowT: (r) => r.s.daysLowTalk,
   });
   return (
-    <table className="w-full text-xs text-left bg-white dark:bg-slate-900 rounded-xl overflow-hidden">
+    <table className="sheet">
       <thead>
-        <tr className="border-b border-slate-200 dark:border-slate-800">
-          <th className={th} title="Untick to leave an agent out of the averages">Include</th>
-          <SortTh sort={sort} k="name" className={th}>Agent (click for daily data)</SortTh>
-          <SortTh sort={sort} k="days" right className={`${th} text-right`}>Days</SortTh>
-          <SortTh sort={sort} k="connects" right className={`${th} text-right`}>Avg Unique Connects / Day</SortTh>
-          <SortTh sort={sort} k="talk" right className={`${th} text-right`}>Avg Talk Time / Day</SortTh>
-          <SortTh sort={sort} k="lowC" right className={`${th} text-right`}>Days Below Connects</SortTh>
-          <SortTh sort={sort} k="lowT" right className={`${th} text-right`}>Days Below Talk Time</SortTh>
+        <tr>
+          <th title="Untick to leave an agent out of the averages">Include</th>
+          <SortTh sort={sort} k="name">Agent (click for daily data)</SortTh>
+          <SortTh sort={sort} k="days" right>Days</SortTh>
+          <SortTh sort={sort} k="connects" right>Avg Unique Connects / Day</SortTh>
+          <SortTh sort={sort} k="talk" right>Avg Talk Time / Day</SortTh>
+          <SortTh sort={sort} k="lowC" right>Days Below Connects</SortTh>
+          <SortTh sort={sort} k="lowT" right>Days Below Talk Time</SortTh>
         </tr>
       </thead>
-      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+      <tbody>
         {sort.sorted.map(({ email, name, s }) => (
-          <tr key={email} className={`hover:bg-indigo-50/60 dark:hover:bg-slate-800/60 cursor-pointer ${excluded.has(email) ? 'opacity-50' : ''}`} onClick={() => onOpen(email)}>
-            <td className={td} onClick={(e) => e.stopPropagation()}>
-              <input type="checkbox" checked={!excluded.has(email)} onChange={() => onToggle(email)} aria-label={`Include ${name} in the averages`} className="w-3.5 h-3.5 accent-indigo-600" />
+          <tr key={email} className={`is-link ${excluded.has(email) ? 'faded' : ''}`} onClick={() => onOpen(email)}>
+            <td onClick={(e) => e.stopPropagation()}>
+              <input type="checkbox" checked={!excluded.has(email)} onChange={() => onToggle(email)} aria-label={`Include ${name} in the averages`} />
             </td>
-            <td className={`${td} font-semibold text-indigo-700 dark:text-indigo-300 underline-offset-2 hover:underline`}>{name}</td>
-            <td className={`${td} text-right`}>{fmt1(s.agentDays)}</td>
-            <td className={`${td} text-right ${lowConnects(s.avgConnects) ? RED : ''}`}>{fmt1(s.avgConnects)}</td>
-            <td className={`${td} text-right ${lowTalk(s.avgTalk) ? RED : ''}`}>{hms(s.avgTalk)}</td>
-            <td className={`${td} text-right`}>{s.daysLowConnects}</td>
-            <td className={`${td} text-right`}>{s.daysLowTalk}</td>
+            <td className="strong">{name}</td>
+            <td>{fmt1(s.agentDays)}</td>
+            <td className={lowConnects(s.avgConnects) ? 'is-missed-text' : undefined}>{fmt1(s.avgConnects)}</td>
+            <td className={lowTalk(s.avgTalk) ? 'is-missed-text' : undefined}>{hms(s.avgTalk)}</td>
+            <td>{s.daysLowConnects}</td>
+            <td>{s.daysLowTalk}</td>
           </tr>
         ))}
       </tbody>
@@ -491,32 +487,32 @@ function BreaksAgentTable({
     daysOver: (x) => x.avg.daysOver,
   });
   return (
-    <table className="w-full text-xs text-left bg-white dark:bg-slate-900 rounded-xl overflow-hidden">
+    <table className="sheet">
       <thead>
-        <tr className="border-b border-slate-200 dark:border-slate-800">
-          <th className={th} title="Untick to leave an agent out of the averages">Include</th>
-          <SortTh sort={sort} k="name" className={th}>Agent (click for daily data)</SortTh>
-          <SortTh sort={sort} k="days" right className={`${th} text-right`}>Days</SortTh>
+        <tr>
+          <th title="Untick to leave an agent out of the averages">Include</th>
+          <SortTh sort={sort} k="name">Agent (click for daily data)</SortTh>
+          <SortTh sort={sort} k="days" right>Days</SortTh>
           {BREAK_COLUMNS.map((c) => (
-            <SortTh key={c.key} sort={sort} k={c.key} right className={`${th} text-right`}>
+            <SortTh key={c.key} sort={sort} k={c.key} right>
               {c.label}
             </SortTh>
           ))}
-          <SortTh sort={sort} k="daysOver" right className={`${th} text-right`}>Days Over a Limit</SortTh>
+          <SortTh sort={sort} k="daysOver" right>Days Over a Limit</SortTh>
         </tr>
       </thead>
-      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+      <tbody>
         {sort.sorted.map(({ email, name, avg }) => (
-          <tr key={email} className={`hover:bg-amber-50/60 dark:hover:bg-slate-800/60 cursor-pointer ${excluded.has(email) ? 'opacity-50' : ''}`} onClick={() => onOpen(email)}>
-            <td className={td} onClick={(e) => e.stopPropagation()}>
-              <input type="checkbox" checked={!excluded.has(email)} onChange={() => onToggle(email)} aria-label={`Include ${name} in the averages`} className="w-3.5 h-3.5 accent-indigo-600" />
+          <tr key={email} className={`is-link ${excluded.has(email) ? 'faded' : ''}`} onClick={() => onOpen(email)}>
+            <td onClick={(e) => e.stopPropagation()}>
+              <input type="checkbox" checked={!excluded.has(email)} onChange={() => onToggle(email)} aria-label={`Include ${name} in the averages`} />
             </td>
-            <td className={`${td} font-semibold text-indigo-700 dark:text-indigo-300 hover:underline`}>{name}</td>
-            <td className={`${td} text-right`}>{avg.days}</td>
+            <td className="strong">{name}</td>
+            <td>{avg.days}</td>
             {BREAK_COLUMNS.map((c) => (
               <React.Fragment key={c.key}>{breakCell(c.key, avg[c.key])}</React.Fragment>
             ))}
-            <td className={`${td} text-right ${avg.daysOver > 0 ? 'text-rose-600 dark:text-rose-400 font-bold' : ''}`}>{avg.daysOver}</td>
+            <td className={avg.daysOver > 0 ? 'is-missed-text' : ''}>{avg.daysOver}</td>
           </tr>
         ))}
       </tbody>
@@ -567,27 +563,27 @@ export function BreaksSection({
 
   const header = (
     <tr>
-      <SortTh sort={locSort} k="loc" className={th}>Location</SortTh>
-      <SortTh sort={locSort} k="agents" right className={`${th} text-right`}>Agents</SortTh>
-      <SortTh sort={locSort} k="days" right className={`${th} text-right`}>Agent-days</SortTh>
+      <SortTh sort={locSort} k="loc">Location</SortTh>
+      <SortTh sort={locSort} k="agents" right>Agents</SortTh>
+      <SortTh sort={locSort} k="days" right>Agent-days</SortTh>
       {BREAK_COLUMNS.map((c) => (
-        <SortTh key={c.key} sort={locSort} k={c.key} right className={`${th} text-right`}>
+        <SortTh key={c.key} sort={locSort} k={c.key} right>
           {c.label}
         </SortTh>
       ))}
-      <SortTh sort={locSort} k="daysOver" right className={`${th} text-right`}>Days Over a Limit</SortTh>
+      <SortTh sort={locSort} k="daysOver" right>Days Over a Limit</SortTh>
     </tr>
   );
 
   return (
-    <section className={card}>
+    <section className="panel">
       <SectionHeader
-        icon={<Coffee className="w-4 h-4 text-amber-500" />}
+        icon={<Coffee className="icon" />}
         title="Breaks"
         note={`Per agent per day (hh:mm:ss), from the Breaks tab. Red above the daily limit: ${limitNote}.`}
         action={
           hasData ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="row end">
               <DateRangeFilter {...range} />
               <ExportCsvButton
               filename={csvName('breaks', csvStamp())}
@@ -611,37 +607,37 @@ export function BreaksSection({
         }
       />
       {!hasData ? (
-        <p className="px-5 pb-5 text-xs text-slate-500 dark:text-slate-400">
+        <p className="note">
           No Breaks data yet. It arrives with the next sync after the updated Apps Script is pasted into the sheet.
         </p>
       ) : (
         <>
         <ExcludedNote count={excluded.size} onReset={reset} />
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50 dark:bg-slate-800/60">{header}</thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="sheet-scroll">
+          <table className="sheet">
+            <thead>{header}</thead>
+            <tbody>
               {locSort.sorted.map(({ loc, locRows, a }) => {
                 const open = openLoc === loc;
                 return (
                   <React.Fragment key={loc}>
-                    <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer" onClick={() => setOpenLoc(open ? null : loc)}>
-                      <td className={`${td} font-semibold text-slate-900 dark:text-white`}>
-                        <span className="inline-flex items-center gap-1.5">
-                          {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                    <tr className="is-link" onClick={() => setOpenLoc(open ? null : loc)}>
+                      <td className="strong">
+                        <span className="row">
+                          {open ? <ChevronDown className="icon" /> : <ChevronRight className="icon" />}
                           {loc}
                         </span>
                       </td>
-                      <td className={`${td} text-right`}>{a.agents}</td>
-                      <td className={`${td} text-right`}>{a.days}</td>
+                      <td>{a.agents}</td>
+                      <td>{a.days}</td>
                       {BREAK_COLUMNS.map((c) => (
                         <React.Fragment key={c.key}>{breakCell(c.key, a[c.key])}</React.Fragment>
                       ))}
-                      <td className={`${td} text-right`}>{a.daysOver}</td>
+                      <td>{a.daysOver}</td>
                     </tr>
                     {open && (
                       <tr>
-                        <td colSpan={BREAK_COLUMNS.length + 5} className="bg-slate-50/70 dark:bg-slate-950/40 px-3 py-3">
+                        <td colSpan={BREAK_COLUMNS.length + 5}>
                           <BreaksAgentTable
                             locRows={locRows}
                             agentsByEmail={agentsByEmail}
@@ -659,14 +655,14 @@ export function BreaksSection({
                 (() => {
                   const a = breakAverages(activeRows);
                   return (
-                    <tr className="bg-slate-50 dark:bg-slate-800/60 font-bold">
-                      <td className={`${td} text-slate-900 dark:text-white`}>All locations</td>
-                      <td className={`${td} text-right`}>{a.agents}</td>
-                      <td className={`${td} text-right`}>{a.days}</td>
+                    <tr className="is-total">
+                      <td>All locations</td>
+                      <td>{a.agents}</td>
+                      <td>{a.days}</td>
                       {BREAK_COLUMNS.map((c) => (
                         <React.Fragment key={c.key}>{breakCell(c.key, a[c.key])}</React.Fragment>
                       ))}
-                      <td className={`${td} text-right`}>{a.daysOver}</td>
+                      <td>{a.daysOver}</td>
                     </tr>
                   );
                 })()}
@@ -689,7 +685,7 @@ export function BreaksSection({
               ];
             })()}
           />
-          <div className="flex justify-end pb-2">
+          <div className="row end">
             <ExportCsvButton
               filename={csvName('breaks_days', agentsByEmail.get(drillAgent)?.name || drillAgent, csvStamp())}
               disabled={drillRows.length === 0}
@@ -699,23 +695,23 @@ export function BreaksSection({
               ]}
             />
           </div>
-          <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50 dark:bg-slate-800/60">
+          <table className="sheet">
+            <thead>
               <tr>
-                <SortTh sort={drillSort} k="date" className={th}>Date</SortTh>
-                <SortTh sort={drillSort} k="day" className={th}>Day Type</SortTh>
+                <SortTh sort={drillSort} k="date">Date</SortTh>
+                <SortTh sort={drillSort} k="day">Day Type</SortTh>
                 {BREAK_COLUMNS.map((c) => (
-                  <SortTh key={c.key} sort={drillSort} k={c.key} right className={`${th} text-right`}>
+                  <SortTh key={c.key} sort={drillSort} k={c.key} right>
                     {c.label}
                   </SortTh>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody>
               {drillSort.sorted.map((r) => (
                 <tr key={r.date}>
-                  <td className={`${td}`}>{r.date}</td>
-                  <td className={td}>{dayLabel(r.dayType)}</td>
+                  <td>{r.date}</td>
+                  <td>{dayLabel(r.dayType)}</td>
                   {BREAK_COLUMNS.map((c) => (
                     <React.Fragment key={c.key}>
                       {breakCell(c.key, c.key === 'idleAcwPct' ? idleAcwPct(r.idleAcw, r.staffed) : (r as any)[c.key])}
@@ -756,9 +752,9 @@ export function TargetsSection({
   };
 
   return (
-    <section className={card}>
+    <section className="panel">
       <SectionHeader
-        icon={<Target className="w-4 h-4 text-emerald-500" />}
+        icon={<Target className="icon" />}
         title="Period Targets and Achievement"
         note={`${cycle.name}: ${cycle.startDate} to ${cycle.endDate}. Day ${elapsed} of ${totalDays}, ${daysLeft} day(s) left; on pace means at least ${expectedPct.toFixed(1)}% achieved. From the Targets tab.`}
         action={
@@ -777,38 +773,34 @@ export function TargetsSection({
         }
       />
       {targets.length === 0 ? (
-        <p className="px-5 pb-5 text-xs text-slate-500 dark:text-slate-400">No target found for you in the Targets tab yet.</p>
+        <p className="note">No target found for you in the Targets tab yet.</p>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 px-5 pb-5">
+        <div className="cols-3">
           {targets.map((t) => {
             const pct = t.target > 0 ? (t.sales / t.target) * 100 : 0;
             const remaining = Math.max(0, t.target - t.sales);
             const onPace = pct >= expectedPct;
             return (
-              <div key={t.managerEmail} className="rounded-xl border border-slate-200 dark:border-slate-800 p-4">
-                <div className="flex items-start justify-between gap-2">
+              <div key={t.managerEmail} className="well">
+                <div className="row between top">
                   <div>
-                    <p className="text-sm font-bold text-slate-900 dark:text-white">{nameFromEmail(t.managerEmail)}</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{teamOf(t.managerEmail)}</p>
+                    <p className="strong">{nameFromEmail(t.managerEmail)}</p>
+                    <p className="note">{teamOf(t.managerEmail)}</p>
                   </div>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${onPace ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'}`}>
+                  <span className={`tag ${onPace ? 'tag-good' : 'tag-bad'}`}>
                     {onPace ? 'On pace' : 'Behind pace'}
                   </span>
                 </div>
-                <p className={`text-2xl font-black font-mono mt-3 ${onPace ? 'text-slate-900 dark:text-white' : 'text-rose-600 dark:text-rose-400'}`}>{pct.toFixed(1)}%</p>
-                <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 mt-2 relative overflow-hidden" title={`Expected by today: ${expectedPct.toFixed(1)}%`}>
-                  <div className={`h-full rounded-full ${onPace ? 'bg-emerald-500' : 'bg-rose-500'}`} style={{ width: `${Math.min(100, pct)}%` }} />
-                  <div className="absolute top-0 h-full w-0.5 bg-slate-900/60 dark:bg-white/70" style={{ left: `${Math.min(100, expectedPct)}%` }} />
+                <p className={`figure space-above ${onPace ? '' : 'is-missed-text'}`}>{pct.toFixed(1)}%</p>
+                <div className={`pace ${onPace ? '' : 'is-behind'}`} title={`Expected by today: ${expectedPct.toFixed(1)}%`}>
+                  <div style={{ width: `${Math.min(100, pct)}%` }} />
+                  <span style={{ left: `${Math.min(100, expectedPct)}%` }} />
                 </div>
-                <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-3 text-[11px]">
-                  <dt className="text-slate-500 dark:text-slate-400">Sales</dt>
-                  <dd className="text-right font-mono font-semibold text-slate-900 dark:text-white">{formatCurrencyINR(t.sales)}</dd>
-                  <dt className="text-slate-500 dark:text-slate-400">Target</dt>
-                  <dd className="text-right font-mono text-slate-700 dark:text-slate-300">{formatCurrencyINR(t.target)}</dd>
-                  <dt className="text-slate-500 dark:text-slate-400">Remaining</dt>
-                  <dd className="text-right font-mono text-slate-700 dark:text-slate-300">{formatCurrencyINR(remaining)}</dd>
-                  <dt className="text-slate-500 dark:text-slate-400">Needed per day</dt>
-                  <dd className="text-right font-mono text-slate-700 dark:text-slate-300">{daysLeft > 0 ? formatCurrencyINR(remaining / daysLeft) : '-'}</dd>
+                <dl className="rows">
+                  <div><dt>Sales</dt><dd>{formatCurrencyINR(t.sales)}</dd></div>
+                  <div><dt>Target</dt><dd>{formatCurrencyINR(t.target)}</dd></div>
+                  <div><dt>Remaining</dt><dd>{formatCurrencyINR(remaining)}</dd></div>
+                  <div><dt>Needed per day</dt><dd>{daysLeft > 0 ? formatCurrencyINR(remaining / daysLeft) : '-'}</dd></div>
                 </dl>
               </div>
             );
@@ -823,13 +815,13 @@ export function TargetsSection({
 
 function SectionHeader({ icon, title, note, action }: { icon: React.ReactNode; title: string; note: string; action?: React.ReactNode }) {
   return (
-    <div className="panel-head panel-head-inset">
+    <div className="panel-head">
       <div>
-        <h3 className="text-sm font-bold text-slate-950 dark:text-white flex items-center gap-2">
+        <h3 className="row">
           {icon}
           {title}
         </h3>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{note}</p>
+        <p className="note">{note}</p>
       </div>
       {action}
     </div>
@@ -839,7 +831,7 @@ function SectionHeader({ icon, title, note, action }: { icon: React.ReactNode; t
 function EmptyRow({ cols, text }: { cols: number; text: string }) {
   return (
     <tr>
-      <td colSpan={cols} className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+      <td colSpan={cols} className="muted">
         {text}
       </td>
     </tr>
@@ -853,23 +845,23 @@ function DrillDown({ title, subtitle, onClose, children }: { title: string; subt
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-3 sm:p-6" onClick={onClose}>
+    <div className="overlay" onClick={onClose}>
       <div
-        className="bg-white dark:bg-slate-900 w-full sm:max-w-5xl max-h-[85vh] rounded-2xl overflow-hidden shadow-xl flex flex-col"
+        className="dialog stack-tight"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label={`${title}: ${subtitle}`}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="row between rule-below">
           <div>
-            <p className="text-sm font-bold text-slate-900 dark:text-white">{title}</p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">{subtitle}</p>
+            <p className="strong">{title}</p>
+            <p className="note">{subtitle}</p>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Close">
-            <X className="w-4 h-4" />
+          <button onClick={onClose} className="btn btn-icon" aria-label="Close">
+            <X className="icon" />
           </button>
         </div>
-        <div className="overflow-auto">{children}</div>
+        <div className="sheet-scroll stack-tight">{children}</div>
       </div>
     </div>
   );

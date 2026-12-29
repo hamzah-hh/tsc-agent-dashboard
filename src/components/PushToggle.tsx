@@ -103,29 +103,28 @@ export function PushToggle({ getIdToken, className = '' }: { getIdToken: () => P
 
   if (state === 'checking' || state === 'hidden') return null;
 
-  const btn = 'px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-50';
   return (
-    <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-slate-200 dark:border-line bg-slate-50/70 dark:bg-raised px-3 py-2 text-xs ${className}`}>
-      {state === 'on' ? <Bell className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" /> : <BellOff className="w-4 h-4 text-slate-400 shrink-0" />}
-      <span className="text-slate-700 dark:text-fg-2 flex-1 min-w-[12rem]">
+    <div className={`well row ${className}`}>
+      {state === 'on' ? <Bell className="icon is-good-text" /> : <BellOff className="icon" />}
+      <span className="grow">
         {state === 'on' && 'Notifications are on for this device.'}
         {state === 'off' && 'Get roster updates on this device, even when the dashboard is closed.'}
         {state === 'blocked' && 'Notifications are blocked for this site. Allow them in the browser settings, then come back.'}
         {state === 'unsupported' && 'This browser cannot receive notifications.'}
         {state === 'ios-install' && 'On iPhone: tap Share, then "Add to Home Screen", and open the dashboard from there to turn notifications on.'}
-        {note && <span className="block text-slate-500 dark:text-slate-400 mt-0.5">{note}</span>}
+        {note && <span className="muted line">{note}</span>}
       </span>
       {state === 'off' && (
-        <button disabled={busy} onClick={turnOn} className={`${btn} bg-brand-900 text-white dark:bg-accent dark:text-on-accent`}>
+        <button disabled={busy} onClick={turnOn} className="btn btn-primary">
           Turn on
         </button>
       )}
       {state === 'on' && (
         <>
-          <button disabled={busy} onClick={sendTest} className={`${btn} border border-slate-300 dark:border-line text-slate-700 dark:text-fg-2`}>
+          <button disabled={busy} onClick={sendTest} className="btn">
             Send a test
           </button>
-          <button disabled={busy} onClick={turnOff} className={`${btn} text-slate-500 hover:underline`}>
+          <button disabled={busy} onClick={turnOff} className="link">
             Turn off
           </button>
         </>

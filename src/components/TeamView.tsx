@@ -6,14 +6,10 @@ import { StaleBanner } from './StaleBanner';
 import { hms } from '../shared/teamOps';
 import { ExportCsvButton } from './ExportCsvButton';
 import { csvName, csvStamp } from '../utils/csv';
-import {
-  Search,
-  ArrowUpDown,
-  MapPin,
-  ChevronRight,
-  Filter,
-  PhoneIncoming,
-} from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
+import { Fact } from './MetricTile';
+import { SortTh } from './SortTh';
+import type { SortDir } from '../utils/useSort';
 
 interface TeamViewProps {
   userRole: 'superAdmin' | 'manager' | 'tl';
@@ -219,7 +215,6 @@ export function TeamView({
     .pop();
   const revenueAgents = statAgents.filter((a) => a.agentType !== 'PRE_SALES');
   const classNames = classNamesOf(revenueAgents);
-  const classCols = { gridTemplateColumns: `repeat(${classNames.length}, minmax(0, 1fr))` };
   const preSalesCount = statAgents.length - revenueAgents.length;
   const totalAgentsCount = statAgents.length;
   const totalRevenue = revenueAgents.reduce(
@@ -254,15 +249,13 @@ export function TeamView({
   );
 
   const getClassCounts = (agentList: AgentRecord[]) => {
-    const counts: Record<string, number> = { NQ: 0, A: 0, B: 0, C: 0, D: 0 };
+    const counts: Record<string, number> = {};
     agentList.forEach((a) => {
       const c = a.result?.className || 'NQ';
-      if (counts[c] !== undefined) counts[c]++;
+      counts[c] = (counts[c] || 0) + 1;
     });
     return counts;
   };
-
-  const overallClassCounts = getClassCounts(revenueAgents);
 
   // Every row of the table as shown (filters and sort applied) with every column, plus the team row
   const teamCsvRows = (): Array<Array<string | number>> => {
@@ -300,510 +293,194 @@ export function TeamView({
     return [header, ...rows];
   };
 
+  const sort = { sortKey: sortField, dir: (sortAsc ? 'asc' : 'desc') as SortDir, toggle: (k: string) => handleSort(k as SortField) };
+
   // Team row: shown at the top and the bottom of the table
   const teamRow = (
-    <tr>
-                    <td className="py-3 px-4">
-                      Team
-                      <span className="block text-[10px] font-normal text-slate-400">{revenueAgents.length} agents</span>
-                    </td>
-                    <td className="py-3 px-4 text-right tabular-nums">{formatCurrencyINR(totalRevenue)}</td>
-                    <td className="py-3 px-4 text-right tabular-nums">{teamAov === null ? '—' : formatCurrencyINR(teamAov)}</td>
-                    <td className="py-3 px-4 text-right tabular-nums">{formatNumberINR(averageAgentAchievement, 1)}%</td>
-                    <td className="py-3 px-4" />
-                    <td className="py-3 px-4" />
-                    <td className="py-3 px-4 text-center">{teamConnectsPerDay === null ? '—' : formatNumberINR(teamConnectsPerDay, 1)}</td>
-                    <td className="py-3 px-4 text-center">{teamTalkPerDay === null ? '—' : `${Math.round(teamTalkPerDay / 60)}m`}
-                      <span className="block text-[10px] font-normal text-slate-400">{teamTalkPerDay === null ? '' : hms(teamTalkPerDay)}</span>
-                    </td>
-                    <td className="py-3 px-4 text-center">{totalVisits}</td>
-                    <td className="py-3 px-4 text-right tabular-nums">{formatCurrencyINR(totalIncentive)}</td>
-                  </tr>
+    <tr className="is-total">
+      <td>
+        Team
+        <small>{revenueAgents.length} agents</small>
+      </td>
+      <td>{formatCurrencyINR(totalRevenue)}</td>
+      <td>{teamAov === null ? '-' : formatCurrencyINR(teamAov)}</td>
+      <td>{formatNumberINR(averageAgentAchievement, 1)}%</td>
+      <td />
+      <td />
+      <td>{teamConnectsPerDay === null ? '-' : formatNumberINR(teamConnectsPerDay, 1)}</td>
+      <td>
+        {teamTalkPerDay === null ? '-' : `${Math.round(teamTalkPerDay / 60)}m`}
+        <small>{teamTalkPerDay === null ? '' : hms(teamTalkPerDay)}</small>
+      </td>
+      <td>{totalVisits}</td>
+      <td>{formatCurrencyINR(totalIncentive)}</td>
+    </tr>
   );
-  const teamRowTop = (
-    <tr className="bg-amber-50/60 dark:bg-amber-950/20 font-mono font-bold text-slate-900 dark:text-white border-b-2 border-slate-200 dark:border-slate-700">
-                    <td className="py-3 px-4">
-                      Team
-                      <span className="block text-[10px] font-normal text-slate-400">{revenueAgents.length} agents</span>
-                    </td>
-                    <td className="py-3 px-4 text-right tabular-nums">{formatCurrencyINR(totalRevenue)}</td>
-                    <td className="py-3 px-4 text-right tabular-nums">{teamAov === null ? '—' : formatCurrencyINR(teamAov)}</td>
-                    <td className="py-3 px-4 text-right tabular-nums">{formatNumberINR(averageAgentAchievement, 1)}%</td>
-                    <td className="py-3 px-4" />
-                    <td className="py-3 px-4" />
-                    <td className="py-3 px-4 text-center">{teamConnectsPerDay === null ? '—' : formatNumberINR(teamConnectsPerDay, 1)}</td>
-                    <td className="py-3 px-4 text-center">{teamTalkPerDay === null ? '—' : `${Math.round(teamTalkPerDay / 60)}m`}
-                      <span className="block text-[10px] font-normal text-slate-400">{teamTalkPerDay === null ? '' : hms(teamTalkPerDay)}</span>
-                    </td>
-                    <td className="py-3 px-4 text-center">{totalVisits}</td>
-                    <td className="py-3 px-4 text-right tabular-nums">{formatCurrencyINR(totalIncentive)}</td>
-                  </tr>
+
+  const classRow = (label: string, list: AgentRecord[], total = false) => {
+    const counts = getClassCounts(list);
+    return (
+      <tr key={label} className={total ? 'is-total' : undefined}>
+        <td>{label}</td>
+        {classNames.map((c) => (
+          <td key={c} className={counts[c] ? undefined : 'is-zero-text'}>{counts[c] || 0}</td>
+        ))}
+        <td>{list.length}</td>
+      </tr>
+    );
+  };
+
+  const tierRow = (label: string, ranges: string[], tierOf: (a: AgentRecord) => number) => (
+    <tr>
+      <td>{label}</td>
+      {ranges.map((range, t) => (
+        <td key={t}>
+          {preSalesAgents.filter((a) => Math.min(tierOf(a), 3) === t).length}
+          <small>{range}</small>
+        </td>
+      ))}
+    </tr>
   );
 
   return (
-    <div className="space-y-6">
+    <div className="stack">
       {!loading && !error && <StaleBanner date={latestDataDate} />}
 
-      {/* 1. Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Agents */}
-        <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-          <span className="text-xs uppercase tracking-wider font-bold text-slate-400 dark:text-slate-500 font-mono block mb-1">
-            Total Agents
-          </span>
-          <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono">
-            {formatNumberINR(totalAgentsCount)}
-          </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
-            {locationFilter === 'All' ? 'Across active team' : `${locationFilter} branch`}
-          </p>
-        </div>
-
-        {/* Card 2: Total Revenue */}
-        <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-          <span className="text-xs uppercase tracking-wider font-bold text-slate-400 dark:text-slate-500 font-mono block mb-1">
-            Total Revenue
-          </span>
-          <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono">
-            {formatCurrencyINR(totalRevenue)}
-          </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">Sum of team sales</p>
-        </div>
-
-        {/* Total Visits */}
-        <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-          <span className="text-xs uppercase tracking-wider font-bold text-slate-400 dark:text-slate-500 font-mono block mb-1">
-            Total Visits
-          </span>
-          <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono">
-            {formatNumberINR(totalVisits)}
-          </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">Attributed to the team's agents</p>
-        </div>
-
-        {/* Card 3: Average Achievement % */}
-        <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-          <span className="text-xs uppercase tracking-wider font-bold text-slate-400 dark:text-slate-500 font-mono block mb-1">
-            Average Achievement %
-          </span>
-          <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono">
-            {formatNumberINR(averageAgentAchievement, 1)}%
-          </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
-            Average of each agent's individual target %
-          </p>
-        </div>
-
-        {/* Card 4: Total Incentive */}
-        <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-          <span className="text-xs uppercase tracking-wider font-bold text-slate-400 dark:text-slate-500 font-mono block mb-1">
-            Total Incentive
-          </span>
-          <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 font-mono">
-            {formatCurrencyINR(totalIncentive)}
-          </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">Combined payout to date</p>
-        </div>
-
-        {/* Team averages, from the agents' totals */}
-        <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-          <span className="text-xs uppercase tracking-wider font-bold text-slate-400 dark:text-slate-500 font-mono block mb-1">
-            Team AOV
-          </span>
-          <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono">
-            {teamAov === null ? '-' : formatCurrencyINR(teamAov)}
-          </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">Total revenue / total orders</p>
-        </div>
-
-        <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-          <span className="text-xs uppercase tracking-wider font-bold text-slate-400 dark:text-slate-500 font-mono block mb-1">
-            Avg Unique Connects
-          </span>
-          <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono">
-            {teamConnectsPerDay === null ? '-' : formatNumberINR(teamConnectsPerDay, 1)}
-          </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">Per agent per day (unique connected calls / worked days)</p>
-        </div>
-
-        <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-          <span className="text-xs uppercase tracking-wider font-bold text-slate-400 dark:text-slate-500 font-mono block mb-1">
-            Avg Talk Time
-          </span>
-          <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono">
-            {teamTalkPerDay === null ? '-' : hms(teamTalkPerDay)}
-          </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">Per agent per day (hh:mm:ss)</p>
-        </div>
+      <div className="hero">
+        <dl className="facts facts-hero facts-four">
+          <Fact label="Revenue" value={formatCurrencyINR(totalRevenue)} note="Sum of team sales" />
+          <Fact label="Average of target" value={`${formatNumberINR(averageAgentAchievement, 1)}%`} note="Mean of each agent's own target" />
+          <Fact label="Incentive so far" value={formatCurrencyINR(totalIncentive)} note="All agents together" />
+          <Fact label="Agents" value={formatNumberINR(totalAgentsCount)} note={locationFilter === 'All' ? 'In the active team' : `${locationFilter} branch`} />
+          <Fact label="Average order value" value={teamAov === null ? '-' : formatCurrencyINR(teamAov)} note="Revenue divided by orders" />
+          <Fact label="Unique connects" value={teamConnectsPerDay === null ? '-' : formatNumberINR(teamConnectsPerDay, 1)} note="Per agent per worked day" />
+          <Fact label="Talk time" value={teamTalkPerDay === null ? '-' : hms(teamTalkPerDay)} note="Per agent per worked day" />
+          <Fact label="Store visits" value={formatNumberINR(totalVisits)} note="Credited to the team" />
+        </dl>
       </div>
 
-      {/* 2. Class Distribution Card */}
-      <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-xs">
-        <h3 className="text-xs uppercase tracking-wider font-bold text-slate-400 dark:text-slate-500 font-mono mb-4">
-          Class Distribution (NQ, A, B, C, D)
-        </h3>
-
-        {/* Overall or TL view */}
-        <div className="space-y-4">
-          {userRole !== 'tl' ? (
-            // For manager and superAdmin, one row for each location plus overall
-            <div className="space-y-4">
-              {/* Overall Row */}
-              <div>
-                <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200 mb-1.5 font-mono">
-                  <span>
-                    All Locations ({revenueAgents.length} agents
-                    {preSalesCount > 0 ? ` + ${preSalesCount} Pre Sales, not classed` : ''})
-                  </span>
-                </div>
-                <div className="grid gap-2" style={classCols}>
+      <div className="split-even split">
+        <div className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>Agents in each class</h3>
+              {preSalesCount > 0 && <p>{preSalesCount} Pre Sales not classed</p>}
+            </div>
+          </div>
+          <div className="sheet-scroll">
+            <table className="sheet">
+              <thead>
+                <tr>
+                  <th>Location</th>
                   {classNames.map((c) => (
-                    <div
-                      key={c}
-                      className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 text-center"
-                    >
-                      <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 font-mono block">Class {c}</span>
-                      <strong className="text-base font-extrabold text-slate-900 dark:text-white font-mono">
-                        {overallClassCounts[c]}
-                      </strong>
-                    </div>
+                    <th key={c}>{c === 'NQ' ? 'None yet' : c}</th>
                   ))}
-                </div>
-              </div>
-
-              {/* Per Location Rows */}
-              <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-4">
-                <div>
-                  <span className="text-[11px] uppercase font-bold text-slate-400 dark:text-slate-500 font-mono block mb-2">
-                    Revenue Branch Distribution (Dighe, Andheri, Bangalore)
-                  </span>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {revenueLocations.map((loc) => {
-                      const locAgents = agents.filter(
-                        (a) => a.location === loc && a.agentType !== 'PRE_SALES' && countsInStats(a)
-                      );
-                      const counts = getClassCounts(locAgents);
-                      return (
-                        <div
-                          key={loc}
-                          className="bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl p-3"
-                        >
-                          <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200 mb-2">
-                            <span className="flex items-center gap-1">
-                              <MapPin className="w-3 h-3 text-slate-400 dark:text-slate-500" />
-                              {loc}
-                            </span>
-                            <span className="text-slate-500 dark:text-slate-400 font-medium font-mono">
-                              {locAgents.length} agents
-                            </span>
-                          </div>
-                          <div className="grid gap-1 text-center" style={classCols}>
-                            {classNames.map((c) => (
-                              <div key={c} className="bg-white dark:bg-slate-900 rounded-md p-1 border border-slate-200 dark:border-slate-800">
-                                <span className="text-[9px] text-slate-400 dark:text-slate-500 block font-mono">{c}</span>
-                                <strong className="text-xs font-bold text-slate-800 dark:text-slate-200 font-mono">
-                                  {counts[c]}
-                                </strong>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Dedicated Pre Sales Performance Section */}
-                {preSalesAgents.length > 0 && (
-                  <div className="bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-                      <div>
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">
-                          <PhoneIncoming className="w-3.5 h-3.5 text-indigo-500" />
-                          <span>Dighe (Pre Sales) · Inbound Volume &amp; Quality Tiers</span>
-                        </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 font-sans mt-0.5">
-                          Pre Sales callers qualify via Call Volume &amp; Talk Time Tiers with an 85% Quality Score Gate (no revenue classes).
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                          {preSalesAgents.length} Callers
-                        </span>
-                        <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                          {preSalesAgents.filter((a) => a.result?.preSales?.eligible).length} / {preSalesAgents.length} Gate Qualified (≥85%)
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Calls Tiers */}
-                      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-lg p-3">
-                        <span className="text-[10px] uppercase font-bold text-slate-400 dark:text-slate-500 font-mono block mb-2">
-                          Daily Inbound Calls Tiers (Target: 101+ / 116+ / 131+)
-                        </span>
-                        <div className="grid grid-cols-4 gap-1.5 text-center">
-                          <div className="bg-slate-50 dark:bg-slate-950 p-1.5 rounded border border-slate-100 dark:border-slate-800">
-                            <span className="text-[9px] text-slate-400 block font-mono">Below</span>
-                            <span className="text-[9px] text-slate-400 font-sans">&le;100</span>
-                            <strong className="text-xs font-bold text-slate-700 dark:text-slate-300 block font-mono mt-0.5">
-                              {preSalesAgents.filter((a) => (a.result?.preSales?.calls.tier ?? 0) === 0).length}
-                            </strong>
-                          </div>
-                          <div className="bg-slate-50 dark:bg-slate-950 p-1.5 rounded border border-slate-100 dark:border-slate-800">
-                            <span className="text-[9px] text-amber-600 dark:text-amber-400 block font-mono font-bold">Tier 1 (₹500)</span>
-                            <span className="text-[9px] text-slate-400 font-sans">101-115</span>
-                            <strong className="text-xs font-bold text-slate-900 dark:text-white block font-mono mt-0.5">
-                              {preSalesAgents.filter((a) => (a.result?.preSales?.calls.tier ?? 0) === 1).length}
-                            </strong>
-                          </div>
-                          <div className="bg-slate-50 dark:bg-slate-950 p-1.5 rounded border border-slate-100 dark:border-slate-800">
-                            <span className="text-[9px] text-amber-600 dark:text-amber-400 block font-mono font-bold">Tier 2 (₹1k)</span>
-                            <span className="text-[9px] text-slate-400 font-sans">116-130</span>
-                            <strong className="text-xs font-bold text-slate-900 dark:text-white block font-mono mt-0.5">
-                              {preSalesAgents.filter((a) => (a.result?.preSales?.calls.tier ?? 0) === 2).length}
-                            </strong>
-                          </div>
-                          <div className="bg-slate-50 dark:bg-slate-950 p-1.5 rounded border border-slate-100 dark:border-slate-800">
-                            <span className="text-[9px] text-emerald-600 dark:text-emerald-400 block font-mono font-bold">Tier 3 (₹2k)</span>
-                            <span className="text-[9px] text-slate-400 font-sans">131+</span>
-                            <strong className="text-xs font-bold text-slate-900 dark:text-white block font-mono mt-0.5">
-                              {preSalesAgents.filter((a) => (a.result?.preSales?.calls.tier ?? 0) >= 3).length}
-                            </strong>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Talk Time Tiers */}
-                      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-lg p-3">
-                        <span className="text-[10px] uppercase font-bold text-slate-400 dark:text-slate-500 font-mono block mb-2">
-                          Daily Talk Time Tiers (Target: 166s+ / 181s+ / 211s+)
-                        </span>
-                        <div className="grid grid-cols-4 gap-1.5 text-center">
-                          <div className="bg-slate-50 dark:bg-slate-950 p-1.5 rounded border border-slate-100 dark:border-slate-800">
-                            <span className="text-[9px] text-slate-400 block font-mono">Below</span>
-                            <span className="text-[9px] text-slate-400 font-sans">&le;165s</span>
-                            <strong className="text-xs font-bold text-slate-700 dark:text-slate-300 block font-mono mt-0.5">
-                              {preSalesAgents.filter((a) => (a.result?.preSales?.talk.tier ?? 0) === 0).length}
-                            </strong>
-                          </div>
-                          <div className="bg-slate-50 dark:bg-slate-950 p-1.5 rounded border border-slate-100 dark:border-slate-800">
-                            <span className="text-[9px] text-amber-600 dark:text-amber-400 block font-mono font-bold">Tier 1 (₹500)</span>
-                            <span className="text-[9px] text-slate-400 font-sans">166-180s</span>
-                            <strong className="text-xs font-bold text-slate-900 dark:text-white block font-mono mt-0.5">
-                              {preSalesAgents.filter((a) => (a.result?.preSales?.talk.tier ?? 0) === 1).length}
-                            </strong>
-                          </div>
-                          <div className="bg-slate-50 dark:bg-slate-950 p-1.5 rounded border border-slate-100 dark:border-slate-800">
-                            <span className="text-[9px] text-amber-600 dark:text-amber-400 block font-mono font-bold">Tier 2 (₹1k)</span>
-                            <span className="text-[9px] text-slate-400 font-sans">181-210s</span>
-                            <strong className="text-xs font-bold text-slate-900 dark:text-white block font-mono mt-0.5">
-                              {preSalesAgents.filter((a) => (a.result?.preSales?.talk.tier ?? 0) === 2).length}
-                            </strong>
-                          </div>
-                          <div className="bg-slate-50 dark:bg-slate-950 p-1.5 rounded border border-slate-100 dark:border-slate-800">
-                            <span className="text-[9px] text-emerald-600 dark:text-emerald-400 block font-mono font-bold">Tier 3 (₹2k)</span>
-                            <span className="text-[9px] text-slate-400 font-sans">211s+</span>
-                            <strong className="text-xs font-bold text-slate-900 dark:text-white block font-mono mt-0.5">
-                              {preSalesAgents.filter((a) => (a.result?.preSales?.talk.tier ?? 0) >= 3).length}
-                            </strong>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            // TL view: single row
-            <div className="grid gap-2" style={classCols}>
-              {classNames.map((c) => (
-                <div
-                  key={c}
-                  className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-center"
-                >
-                  <span className="text-xs font-bold text-slate-500 dark:text-slate-400 font-mono block">Class {c}</span>
-                  <strong className="text-lg font-extrabold text-slate-900 dark:text-white font-mono">
-                    {overallClassCounts[c]}
-                  </strong>
-                </div>
-              ))}
-            </div>
-          )}
+                  <th>Agents</th>
+                </tr>
+              </thead>
+              <tbody>
+                {userRole !== 'tl' &&
+                  revenueLocations.map((loc) =>
+                    classRow(loc, agents.filter((a) => a.location === loc && a.agentType !== 'PRE_SALES' && countsInStats(a)))
+                  )}
+                {classRow(userRole === 'tl' ? 'Your team' : 'All', revenueAgents, userRole !== 'tl')}
+              </tbody>
+            </table>
+          </div>
         </div>
+
+        {userRole !== 'tl' && preSalesAgents.length > 0 && (
+          <div className="panel">
+            <div className="panel-head">
+              <div>
+                <h3>Pre Sales tiers</h3>
+                <p>Tiers pay only with a quality score of 85% or more</p>
+              </div>
+              <span className="tag tag-good">
+                {preSalesAgents.filter((a) => a.result?.preSales?.eligible).length} of {preSalesAgents.length} pass quality
+              </span>
+            </div>
+            <div className="sheet-scroll">
+              <table className="sheet">
+                <thead>
+                  <tr>
+                    <th>Agents by</th>
+                    <th>Below</th>
+                    <th>Tier 1 (₹500)</th>
+                    <th>Tier 2 (₹1,000)</th>
+                    <th>Tier 3 (₹2,000)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tierRow('Calls a day', ['up to 100', '101 to 115', '116 to 130', '131+'], (a) => a.result?.preSales?.calls.tier ?? 0)}
+                  {tierRow('Talk time a call', ['up to 165s', '166 to 180s', '181 to 210s', '211s+'], (a) => a.result?.preSales?.talk.tier ?? 0)}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* 3. Agent Table Card */}
-      <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
-        {/* Controls Bar: Location Filter & Search */}
-        <div className="p-4 border-b border-slate-200/90 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-3 w-full sm:w-auto wrap-row">
-            {/* Location filter for manager & superAdmin */}
+      <div className="panel">
+        <div className="panel-head">
+          <div>
+            <h3>Agents</h3>
+            <p>
+              Showing {sortedAgents.length} of {visibleAgents.length}. Click an agent to open their page.
+            </p>
+          </div>
+          <div className="actions">
             {userRole !== 'tl' && (
-              <div className="flex items-center gap-1.5">
-                <Filter className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
-                <select
-                  value={locationFilter}
-                  onChange={(e) => setLocationFilter(e.target.value)}
-                  className="text-xs font-semibold border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                >
-                  <option value="All">All Locations</option>
-                  <option value="Dighe (Pre Sales)">Dighe (Pre Sales)</option>
-                  <option value="Dighe">Dighe</option>
-                  <option value="Andheri">Andheri</option>
-                  <option value="Bangalore">Bangalore</option>
-                </select>
-              </div>
+              <select className="input" aria-label="Location" value={locationFilter} onChange={(e) => setLocationFilter(e.target.value)}>
+                <option value="All">All locations</option>
+                <option value="Dighe (Pre Sales)">Dighe (Pre Sales)</option>
+                <option value="Dighe">Dighe</option>
+                <option value="Andheri">Andheri</option>
+                <option value="Bangalore">Bangalore</option>
+              </select>
             )}
-
-            {/* Agent type filter */}
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value as 'All' | AgentType)}
-              className="text-xs font-semibold border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500"
-            >
-              <option value="All">All Types</option>
-              <option value="HO">HO Callers</option>
-              <option value="STORE">Store Callers</option>
+            <select className="input" aria-label="Type of caller" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as 'All' | AgentType)}>
+              <option value="All">All types</option>
+              <option value="HO">HO callers</option>
+              <option value="STORE">Store callers</option>
               <option value="PRE_SALES">Pre Sales</option>
             </select>
-
-            {/* Search input */}
-            <div className="relative flex-1 sm:w-64">
-              <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search agent name or email..."
-                className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
-              />
-            </div>
+            <input type="search" className="input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or email" aria-label="Search agents" />
+            <ExportCsvButton
+              filename={csvName('team', activeCycleId, csvStamp())}
+              disabled={sortedAgents.length === 0}
+              title="Download the table (with the current filters and sort) as a CSV file"
+              getRows={teamCsvRows}
+            />
           </div>
-
-          <ExportCsvButton
-            filename={csvName('team', activeCycleId, csvStamp())}
-            disabled={sortedAgents.length === 0}
-            title="Download the table (with the current filters and sort) as a CSV file"
-            getRows={teamCsvRows}
-          />
-          <span className="text-xs text-slate-500 dark:text-slate-400 font-mono shrink-0">
-            Showing <strong className="text-slate-800 dark:text-slate-200">{sortedAgents.length}</strong> of <strong className="text-slate-800 dark:text-slate-200">{visibleAgents.length}</strong> agents
-          </span>
         </div>
 
         {loading ? (
-          <div className="py-16 text-center text-xs text-slate-500 dark:text-slate-400">
-            Loading team roster...
-          </div>
+          <div className="empty">Loading the team...</div>
         ) : error ? (
-          <div className="p-8 text-center text-xs text-rose-600 dark:text-rose-400">{error}</div>
+          <div className="empty is-missed-text">{error}</div>
         ) : sortedAgents.length === 0 ? (
-          <div className="py-16 text-center text-xs text-slate-500 dark:text-slate-400">
-            No agents found matching your filter criteria.
-          </div>
+          <div className="empty">No agents match these filters</div>
         ) : (
-          <div>
-            {/* Desktop Full Table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
-                <thead className="bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase font-semibold text-[10px] tracking-wider select-none font-mono">
+          <>
+            <div className="sheet-scroll wide-only">
+              <table className="sheet">
+                <thead>
                   <tr>
-                    <th
-                      onClick={() => handleSort('name')}
-                      className="py-3 px-4 cursor-pointer hover:text-slate-900 dark:hover:text-white"
-                    >
-                      <div className="flex items-center gap-1">
-                        Agent Name
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th
-                      onClick={() => handleSort('sales')}
-                      className="py-3 px-4 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white"
-                    >
-                      <div className="flex items-center justify-end gap-1">
-                        Revenue
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th
-                      onClick={() => handleSort('aov')}
-                      className="py-3 px-4 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white"
-                    >
-                      <div className="flex items-center justify-end gap-1">
-                        AOV
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th
-                      onClick={() => handleSort('achievementPct')}
-                      className="py-3 px-4 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white"
-                    >
-                      <div className="flex items-center justify-end gap-1">
-                        Target %
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th
-                      onClick={() => handleSort('className')}
-                      className="py-3 px-4 text-center cursor-pointer hover:text-slate-900 dark:hover:text-white"
-                    >
-                      <div className="flex items-center justify-center gap-1">
-                        Class
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th
-                      onClick={() => handleSort('qualityScore')}
-                      className="py-3 px-4 text-center cursor-pointer hover:text-slate-900 dark:hover:text-white"
-                    >
-                      <div className="flex items-center justify-center gap-1">
-                        Quality
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th
-                      onClick={() => handleSort('avgConnects')}
-                      className="py-3 px-4 text-center cursor-pointer hover:text-slate-900 dark:hover:text-white"
-                    >
-                      <div className="flex items-center justify-center gap-1">
-                        Connects
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th
-                      onClick={() => handleSort('avgTalkMinutes')}
-                      className="py-3 px-4 text-center cursor-pointer hover:text-slate-900 dark:hover:text-white"
-                    >
-                      <div className="flex items-center justify-center gap-1">
-                        Talk Time
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th
-                      onClick={() => handleSort('visitsAttributed')}
-                      className="py-3 px-4 text-center cursor-pointer hover:text-slate-900 dark:hover:text-white"
-                    >
-                      <div className="flex items-center justify-center gap-1">
-                        Visits
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
-                    <th
-                      onClick={() => handleSort('totalIncentive')}
-                      className="py-3 px-4 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white"
-                    >
-                      <div className="flex items-center justify-end gap-1">
-                        Total Incentive
-                        <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                      </div>
-                    </th>
+                    <SortTh sort={sort} k="name">Agent</SortTh>
+                    <SortTh sort={sort} k="sales" right>Revenue</SortTh>
+                    <SortTh sort={sort} k="aov" right>AOV</SortTh>
+                    <SortTh sort={sort} k="achievementPct" right>Of target</SortTh>
+                    <SortTh sort={sort} k="className">Class</SortTh>
+                    <SortTh sort={sort} k="qualityScore">Quality</SortTh>
+                    <SortTh sort={sort} k="avgConnects">Connects</SortTh>
+                    <SortTh sort={sort} k="avgTalkMinutes">Talk time</SortTh>
+                    <SortTh sort={sort} k="visitsAttributed">Visits</SortTh>
+                    <SortTh sort={sort} k="totalIncentive" right>Incentive</SortTh>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {teamRowTop}
+                <tbody>
+                  {teamRow}
                   {sortedAgents.map((agent) => {
                     const res = agent.result;
                     const tot = agent.totals;
@@ -814,163 +491,72 @@ export function TeamView({
                     const ps = res?.preSales;
 
                     return (
-                      <tr
-                        key={agent.officialEmail}
-                        onClick={() => onOpenAgent(agent.officialEmail)}
-                        className="hover:bg-amber-500/5 dark:hover:bg-slate-800/60 transition cursor-pointer group"
-                      >
-                        <td className="py-3.5 px-4">
-                          <div className="font-bold text-slate-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400 transition flex items-center gap-1.5">
-                            {agent.name}
-                            {isPS && (
-                              <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono font-bold">
-                                · Pre Sales
-                              </span>
-                            )}
-                            {agent.isTest && (
-                              <span className="text-[10px] text-amber-600 dark:text-amber-400 font-mono font-bold">
-                                · Demo
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-400 dark:text-slate-500 font-mono">
-                            {agent.location} · {agent.officialEmail}
-                          </div>
+                      <tr key={agent.officialEmail} onClick={() => onOpenAgent(agent.officialEmail)} className="is-link">
+                        <td>
+                          <strong>{agent.name}</strong> {isPS && <span className="tag">Pre Sales</span>} {agent.isTest && <span className="tag">Demo</span>}
+                          <small>
+                            {agent.location}, {agent.officialEmail}
+                          </small>
                         </td>
-                        <td className="py-3 px-4 text-right font-mono font-semibold text-slate-900 dark:text-slate-200 tabular-nums">
-                          {isPS ? '—' : formatCurrencyINR(tot?.sales || 0)}
+                        <td>{isPS ? '-' : formatCurrencyINR(tot?.sales || 0)}</td>
+                        <td>{isPS || !tot?.orders ? '-' : formatCurrencyINR(tot.sales / tot.orders)}</td>
+                        <td className={!isPS && (res?.achievementPct || 0) >= 100 ? 'is-good-text' : undefined}>
+                          {isPS ? '-' : `${formatNumberINR(res?.achievementPct || 0, 1)}%`}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono text-slate-900 dark:text-slate-200 tabular-nums">
-                          {isPS || !tot?.orders ? '—' : formatCurrencyINR(tot.sales / tot.orders)}
+                        <td>{isPS ? '-' : classTag(res?.className)}</td>
+                        <td>
+                          {agent.quality?.audits ? `${round2(agent.quality.score)}%` : '-'}
+                          <small>{isPS ? (ps?.eligible ? 'Gate met' : 'Locked') : res?.quality?.band || 'None'}</small>
                         </td>
-                        <td className="py-3 px-4 text-right font-mono font-bold text-slate-950 dark:text-white tabular-nums">
-                          {isPS ? '—' : `${formatNumberINR(res?.achievementPct || 0, 1)}%`}
+                        <td>
+                          {isPS ? ps?.calls.value ?? 0 : avgConn}
+                          <small>{isPS ? `calls a day, tier ${ps?.calls.tier ?? 0}` : res?.connects?.band || 'None'}</small>
                         </td>
-                        <td className="py-3 px-4 text-center">
-                          {isPS ? (
-                            <span className="font-mono text-xs font-bold text-indigo-600 dark:text-indigo-400">PS</span>
-                          ) : (
-                            <span
-                              className={`font-mono text-xs font-bold ${
-                                res?.className === 'NQ'
-                                  ? 'text-slate-400 dark:text-slate-600'
-                                  : 'text-emerald-600 dark:text-emerald-400'
-                              }`}
-                            >
-                              {res?.className || 'NQ'}
-                            </span>
-                          )}
+                        <td>
+                          {isPS ? `${ps?.talk.value ?? 0}s` : `${avgTalk}m`}
+                          <small>{isPS ? `a call, tier ${ps?.talk.tier ?? 0}` : res?.talk?.band || 'None'}</small>
                         </td>
-                        <td className="py-3 px-4 text-center">
-                          <span className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-200">
-                            {agent.quality?.audits ? `${round2(agent.quality.score)}%` : '—'}
-                          </span>
-                          <span className="text-[10px] text-slate-400 dark:text-slate-500 block font-mono">
-                            {isPS ? (ps?.eligible ? 'Gate met' : 'Locked') : res?.quality?.band || 'None'}
-                          </span>
+                        <td>
+                          {isPS ? '-' : tot?.visitsAttributed || 0}
+                          {!isPS && <small>Tier {res?.rider?.tier || 0}</small>}
                         </td>
-                        <td className="py-3 px-4 text-center">
-                          <span className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-200">
-                            {isPS ? ps?.calls.value ?? 0 : avgConn}
-                          </span>
-                          <span className="text-[10px] text-slate-400 dark:text-slate-500 block font-mono">
-                            {isPS ? `calls/day · T${ps?.calls.tier ?? 0}` : res?.connects?.band || 'None'}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <span className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-200">
-                            {isPS ? `${ps?.talk.value ?? 0}s` : `${avgTalk}m`}
-                          </span>
-                          <span className="text-[10px] text-slate-400 dark:text-slate-500 block font-mono">
-                            {isPS ? `T${ps?.talk.tier ?? 0}` : res?.talk?.band || 'None'}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <span className="font-mono text-xs font-semibold text-slate-900 dark:text-slate-200">
-                            {isPS ? '—' : tot?.visitsAttributed || 0}
-                          </span>
-                          <span className="text-[10px] text-slate-400 dark:text-slate-500 block font-mono">
-                            {isPS ? '' : `T${res?.rider?.tier || 0}`}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono font-extrabold text-slate-950 dark:text-white text-sm tabular-nums">
-                          {formatCurrencyINR(res?.total || 0)}
+                        <td>
+                          <strong>{formatCurrencyINR(res?.total || 0)}</strong>
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
-                {/* Team row: the same numbers as the summary cards (Pre Sales left out except in the incentive) */}
-                <tfoot className="bg-slate-50 dark:bg-slate-950/60 border-t-2 border-slate-200 dark:border-slate-700 font-mono font-bold text-slate-900 dark:text-white">
-                  {teamRow}
-                </tfoot>
+                {/* Team row: the same numbers as the summary figures (Pre Sales left out except in the incentive) */}
+                <tfoot>{teamRow}</tfoot>
               </table>
             </div>
 
-            {/* Mobile View: On a phone, show only name, achievementPct, class, and Total Incentive; a tap opens the agent. */}
-            <div className="block md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+            {/* On a phone, only name, target, class and incentive; a tap opens the agent */}
+            <ul className="list phone-only">
               {sortedAgents.map((agent) => (
-                <div
-                  key={agent.officialEmail}
-                  onClick={() => onOpenAgent(agent.officialEmail)}
-                  className="p-4 active:bg-amber-500/10 dark:active:bg-slate-850 flex items-center justify-between cursor-pointer"
-                >
-                  <div className="flex-1 pr-3">
-                    <div className="font-bold text-sm text-slate-900 dark:text-white mb-0.5">
-                      {agent.name}
-                    </div>
-                    <div className="flex items-center gap-2 text-xs">
-                      {agent.agentType === 'PRE_SALES' ? (
-                        <>
-                          <span className="text-slate-500 dark:text-slate-400 font-medium font-mono">
-                            Pre Sales · {agent.result?.preSales?.calls.value ?? 0} calls/day
-                          </span>
-                          <span
-                            className={`px-2 py-0.2 rounded-full text-[10px] font-bold font-mono ${
-                              agent.result?.preSales?.eligible
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                                : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
-                            }`}
-                          >
-                            {agent.result?.preSales?.eligible ? 'Gate met' : 'Locked'}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-slate-500 dark:text-slate-400 font-medium font-mono">
-                            {formatNumberINR(agent.result?.achievementPct || 0, 1)}% target
-                          </span>
-                          <span
-                            className={`px-2 py-0.2 rounded-full text-[10px] font-bold font-mono ${
-                              agent.result?.className === 'NQ'
-                                ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                                : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                            }`}
-                          >
-                            Class {agent.result?.className || 'NQ'}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="text-right flex items-center gap-2">
-                    <div>
-                      <div className="text-xs uppercase font-bold text-slate-400 dark:text-slate-500 text-[10px] font-mono">
-                        Incentive
-                      </div>
-                      <div className="font-extrabold text-slate-900 dark:text-white text-sm font-mono">
-                        {formatCurrencyINR(agent.result?.total || 0)}
-                      </div>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600" />
-                  </div>
-                </div>
+                <li key={agent.officialEmail}>
+                  <button type="button" onClick={() => onOpenAgent(agent.officialEmail)}>
+                    <span>
+                      <strong>{agent.name}</strong>
+                      <small>
+                        {agent.agentType === 'PRE_SALES'
+                          ? `Pre Sales, ${agent.result?.preSales?.calls.value ?? 0} calls a day, ${agent.result?.preSales?.eligible ? 'gate met' : 'locked'}`
+                          : `${formatNumberINR(agent.result?.achievementPct || 0, 1)}% of target, ${!agent.result?.className || agent.result.className === 'NQ' ? 'no class yet' : `class ${agent.result.className}`}`}
+                      </small>
+                    </span>
+                    <strong>{formatCurrencyINR(agent.result?.total || 0)}</strong>
+                    <ChevronRight className="icon" aria-hidden />
+                  </button>
+                </li>
               ))}
-            </div>
-          </div>
+            </ul>
+          </>
         )}
       </div>
     </div>
   );
 }
+
+const classTag = (name?: string) =>
+  !name || name === 'NQ' ? <span className="tag">None yet</span> : <span className="tag tag-good">{name}</span>;

@@ -37,7 +37,7 @@ Source of truth for performance data is a **Google Sheet**. An Apps Script pushe
 
 ## 3. Stack and architecture
 
-- **Frontend:** React 19, Vite 8, plain CSS in `src/design.css` (Tailwind v4 only for older pages, see the 29 Dec entry), Recharts, lucide-react. Light and dark themes. Views are lazy loaded.
+- **Frontend:** React 19, Vite 8, plain CSS in `src/design.css` (no Tailwind), Recharts, lucide-react. Light and dark themes. Views are lazy loaded.
 - **API:** Express. All routes are in `server-routes.ts` plus `server-roster.ts`. Used by `server.ts`, by the Vite dev server (`vite-api-plugin.ts`) and by Vercel (`api/_source.ts`).
 - **Hosting:** Vercel, region `sin1`, one function `api/index.js`, 60 s max (`vercel.json`).
 - **`api/index.js` is a committed bundle.** After changing any server or shared code run `npm run build:api` and commit it. CI fails if it differs.
@@ -311,10 +311,20 @@ Closed 5 Dec: roster checked by the owner; "Real Riya" confirmed gone.
 Full detail: `git log`. Older drop notes: `CHANGES.md`.
 
 ### December 2026
+- **29 Dec (branch `remove-tailwind`, NOT pushed: waits for the owner's sandbox test)** **Tailwind is gone.** The pages the redesign had left on Tailwind now use the named classes in `src/design.css`, the only stylesheet.
+  - **Pages rebuilt:** Team, Summary and targets, Business Overview, Roster (agent, TL, calendar, shift planner, swaps, swap codes, settings), Trainings (agent and trainer), Sync status, all Admin forms, Cohort report, push cards. Sections, order, features and CSV contents are the same.
+  - **Removed:** packages `tailwindcss` and `@tailwindcss/vite`, `src/index.css`, and the plugin in `vite.config.ts` and `scripts/sandbox.ts`. The rules worth keeping (table alignment, scrollbars) moved to `design.css`, which now also has its own small element reset.
+  - **`design.css` "Shared pieces":** `row`, `stack`, `cols-2..4`, `well`, `note`, `tag-good/warn/bad/info`, `dialog`, `days`/`day` (calendars), `sheet`/`sheet-dense` (tables), `option` (two-line button), `choice` (PKT answer). Reuse these before adding a class.
+  - **Small behaviour changes:** Team's class table counts every class letter in the plan (it stopped at D). A PKT that was not passed shows a red tag in the agent's list (it was green). "Copy as PNG" in the Cohort report uses the page's own background and font (`crossorigin` on the font link in `index.html`) and leaves room for the wider card padding (`captureImage.ts`).
+  - **Phone:** calendar days fit "1 left", shift times are four to a row, the PKT column guide scrolls sideways inside its card.
+  - **Sandbox seed:** new person Vani (`viewer@sandbox.local`) with a made-up Cohort report, and Targets for two TLs (one on pace, one behind).
+  - **Tested in the sandbox:** agent, TL, manager, Super Admin, trainer and report viewer; light and dark; desktop by eye, and a script for text contrast and sideways overflow at 390px. Done for real: a weekly off swap with a code and its TL approval, a PKT from start to result, the PNG copy. Type check, build, 54 rule tests and 712 server checks pass.
+  - **Not tested:** real phones, phone notifications, scanning the swap QR code, a real sync, and saving every Admin form.
+  - **Not touched:** calculations, API, `api/index.js`, database, sync.
 - **29 Dec (approved by the owner after a sandbox test, pushed to `main`)** **New look in The Sleep Company's branding, light and dark.** The owner does not want Tailwind, so new work uses **named classes in `src/design.css`**. No package was added.
   - **Look:** white and navy `#1a2b58` with the site's sky blue `#c1ecfb` as the one accent (night navy surfaces in dark), Montserrat, one logo in the header, one highlighted card per page. All colours are variables at the top of `design.css`; change them there. The mattress-grid meter (`ClassMeter`) shows how much of the target is reached and where each class starts.
   - **Fully rebuilt in plain CSS:** header, sign-in and error cards (`App`), agent and staff page shells with a shared tab bar (`Tabs`), Home, Overview, Actual, Targets & Goals, both simulators (`SimField`), Leaderboard, Team Revenue, Day on day, Calls, Breaks, Raw data, staff Leaderboards, date filter, data status line, notices, sortable headings, CSV button, and the headers of Admin and Sync status.
-  - **Still on Tailwind classes, recoloured by `src/index.css`:** Team, Summary and targets, Business Overview, Roster (all parts), Trainings, Admin forms, the Sync status table, Cohort report, push and swap-code cards. They keep their old layout. Tailwind can only be removed when these are converted.
+  - **Left on Tailwind in this push:** Team, Summary and targets, Business Overview, Roster, Trainings, Admin forms, the Sync status table, Cohort report, push and swap-code cards. Converted in the entry above.
   - **Merged:** the class table appeared twice on Targets (cards, and a slab table with All / Revenue / KPI / Rider filter buttons). It is now one table and the filter buttons are gone. `MilestoneLadder.tsx` is deleted (`ClassMeter` replaced it). The staff podium is one row of the top three; confetti on clicking rank 1 stays.
   - **Wording:** capitals, exclamation marks and lines like "Payout Privacy Protected" became plain sentences; "MTD" is "Month to date" on the date filter. CSV contents are unchanged.
   - **Small fix:** Day on day opened for a TL or manager with a caller's name showing but figures of 0, because nobody was selected yet. The list now says "Choose a caller".

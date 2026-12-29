@@ -8,7 +8,7 @@ This document is the operational runbook for administrators and developers manag
 
 | Component | Technology | Purpose |
 | :--- | :--- | :--- |
-| **Frontend** | React 19, Vite, Tailwind CSS, Lucide Icons, Recharts | Caller performance UI, target simulator, team view, and leaderboards |
+| **Frontend** | React 19, Vite, plain CSS (`src/design.css`), Lucide Icons, Recharts | Caller performance UI, target simulator, team view, and leaderboards |
 | **Backend API** | Node.js (v22), Express, TypeScript (TSX) | REST endpoints for data sync, authentication verification, and calculation engine |
 | **Database** | Google Cloud Firestore (`(default)` in project `tsc-data-506812`) | Real-time persistent storage for cycles, agents, leaderboards, access control, and logs |
 | **Authentication** | Firebase Authentication (Google Sign-In) | Identity verification with role-based routing (Super Admin, Manager, TL, Caller) |

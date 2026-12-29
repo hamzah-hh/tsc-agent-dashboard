@@ -105,7 +105,7 @@ export function SyncStatus({ getIdToken }: SyncStatusProps) {
   });
 
   return (
-    <div className="space-y-6">
+    <div className="stack">
       <div className="pagehead">
         <div>
           <h2 className="section-title">Sync status</h2>
@@ -156,46 +156,46 @@ export function SyncStatus({ getIdToken }: SyncStatusProps) {
       </div>
 
       {/* Table of Sync Records */}
-      <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
+      <div className="panel">
         {loading ? (
-          <div className="py-16 text-center text-xs text-slate-500 dark:text-slate-400">
-            <RefreshCw className="w-6 h-6 animate-spin mx-auto text-amber-500 mb-2" />
+          <div className="center note">
+            <RefreshCw className="icon icon-spin is-warn-text" />
             Loading sync records...
           </div>
         ) : error ? (
-          <div className="p-8 text-center text-xs text-rose-600 dark:text-rose-400">
+          <div className="center is-missed-text">
             {error}
           </div>
         ) : logs.length === 0 ? (
-          <div className="py-16 text-center text-xs text-slate-500 dark:text-slate-400">
+          <div className="center note">
             No sync operations recorded yet.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
-              <thead className="bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase font-semibold text-[10px] tracking-wider font-mono">
+          <div className="sheet-scroll">
+            <table className="sheet">
+              <thead>
                 <tr>
-                  <SortTh sort={sort} k="time" className="py-3 px-4">Time</SortTh>
-                  <SortTh sort={sort} k="source" className="py-3 px-4">Source</SortTh>
-                  <SortTh sort={sort} k="result" className="py-3 px-4 text-center">Result</SortTh>
-                  <SortTh sort={sort} k="rows" right className="py-3 px-4 text-right">Rows</SortTh>
-                  <SortTh sort={sort} k="agents" right className="py-3 px-4 text-right">Agents</SortTh>
-                  <SortTh sort={sort} k="date" className="py-3 px-4">Last Data Date</SortTh>
-                  <th className="py-3 px-4">Warnings / Notes</th>
+                  <SortTh sort={sort} k="time">Time</SortTh>
+                  <SortTh sort={sort} k="source">Source</SortTh>
+                  <SortTh sort={sort} k="result">Result</SortTh>
+                  <SortTh sort={sort} k="rows" right>Rows</SortTh>
+                  <SortTh sort={sort} k="agents" right>Agents</SortTh>
+                  <SortTh sort={sort} k="date">Last Data Date</SortTh>
+                  <th>Warnings / Notes</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody>
                 {sort.sorted.map((log, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/60 transition">
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                  <tr key={idx}>
+                    <td>
                       {new Date(log.time).toLocaleString('en-IN', {
                         timeZone: 'Asia/Kolkata',
                         dateStyle: 'medium',
                         timeStyle: 'short',
                       })}
                     </td>
-                    <td className="py-3 px-4">
-                      <span className="capitalize font-semibold text-slate-800 dark:text-slate-200 font-mono">
+                    <td>
+                      <span className="strong">
                         {log.source === 'apps-script'
                           ? 'Apps Script (Daily)'
                           : log.source === 'import'
@@ -203,44 +203,44 @@ export function SyncStatus({ getIdToken }: SyncStatusProps) {
                           : 'Test Suite'}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-center">
+                    <td>
                       {log.result === 'ok' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 font-mono">
-                          <CheckCircle className="w-3 h-3" />
+                        <span className="tag tag-good">
+                          <CheckCircle className="icon" />
                           OK
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 font-mono">
-                          <XCircle className="w-3 h-3" />
+                        <span className="tag tag-bad">
+                          <XCircle className="icon" />
                           Error
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right font-medium text-slate-800 dark:text-slate-200 font-mono">
+                    <td>
                       {log.rows !== undefined ? formatNumberINR(log.rows) : '—'}
                     </td>
-                    <td className="py-3 px-4 text-right font-medium text-slate-800 dark:text-slate-200 font-mono">
+                    <td>
                       {log.agents !== undefined ? formatNumberINR(log.agents) : '—'}
                     </td>
-                    <td className="py-3 px-4 font-medium text-slate-700 dark:text-slate-300 font-mono">
+                    <td>
                       {log.lastDataDate || '—'}
                     </td>
-                    <td className="py-3 px-4 text-[11px]">
+                    <td>
                       {log.aiOk !== undefined && (
-                        <div className="mb-1">
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded border border-indigo-200 dark:border-indigo-800/60 font-mono">
+                        <div>
+                          <span className="tag tag-info">
                             AI: {log.aiOk} OK{log.aiFailed ? `, ${log.aiFailed} failed` : ''}
                           </span>
                         </div>
                       )}
                       {log.error ? (
-                        <span className="text-rose-600 dark:text-rose-400 font-semibold">{log.error}</span>
+                        <span className="is-missed-text">{log.error}</span>
                       ) : log.warnings && log.warnings.length > 0 ? (
-                        <div className="space-y-0.5 text-amber-700 dark:text-amber-400 max-w-md truncate font-mono">
+                        <div className="stack-tight truncate is-warn-text">
                           {log.warnings.join(' • ')}
                         </div>
                       ) : (
-                        <span className="text-slate-400 dark:text-slate-500">None</span>
+                        <span className="muted">None</span>
                       )}
                     </td>
                   </tr>

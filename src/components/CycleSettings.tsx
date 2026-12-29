@@ -19,14 +19,6 @@ interface Editing {
   draft: any;
 }
 
-const inputCls =
-  'border border-slate-300 dark:border-line bg-white dark:bg-panel text-slate-800 dark:text-fg rounded-md px-2 py-1 text-xs w-full disabled:opacity-60';
-const inputAutoCls = inputCls.replace('w-full', 'w-auto');
-const labelCls = 'block text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-1';
-const thCls = 'text-left text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 px-1.5 py-1';
-const tdCls = 'px-1.5 py-1 align-middle';
-const btnCls = 'px-2.5 py-1 rounded-md text-xs font-semibold border border-slate-300 dark:border-line text-slate-700 dark:text-fg hover:bg-slate-50 dark:hover:bg-white/5 disabled:opacity-50';
-const primaryCls = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-900 text-white dark:bg-accent dark:text-on-accent disabled:opacity-50';
 
 const fmtDate = (d?: string) =>
   d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '-';
@@ -138,7 +130,7 @@ function NumBox({ value, onChange, step, disabled, label }: { value: any; onChan
       inputMode="decimal"
       step={step || 'any'}
       aria-label={label}
-      className={inputCls}
+      className="input input-wide"
       value={value ?? ''}
       disabled={disabled}
       onChange={(e) => onChange(e.target.value)}
@@ -150,29 +142,29 @@ function NumBox({ value, onChange, step, disabled, label }: { value: any; onChan
 function TierTable({ title, unit, tiers, onChange }: { title: string; unit: string; tiers: any[]; onChange: (tiers: any[]) => void }) {
   return (
     <div>
-      <div className={labelCls}>{title}</div>
-      <table className="w-full">
+      <div className="field-label">{title}</div>
+      <table className="sheet">
         <thead>
           <tr>
-            <th className={thCls}>Step</th>
-            <th className={thCls}>{unit} at least</th>
-            <th className={thCls}>Pays (₹)</th>
-            <th className={thCls}></th>
+            <th>Step</th>
+            <th>{unit} at least</th>
+            <th>Pays (₹)</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
           {tiers.map((t, i) => (
             <tr key={i}>
-              <td className={`${tdCls} text-xs text-slate-500`}>{i + 1}</td>
-              <td className={tdCls}>
+              <td className="muted">{i + 1}</td>
+              <td>
                 <NumBox label={`${title} step ${i + 1} ${unit}`} value={t.min} step="1" onChange={(v) => onChange(setIn(tiers, [i, 'min'], v))} />
               </td>
-              <td className={tdCls}>
+              <td>
                 <NumBox label={`${title} step ${i + 1} payout`} value={t.payout} step="1" onChange={(v) => onChange(setIn(tiers, [i, 'payout'], v))} />
               </td>
-              <td className={tdCls}>
-                <button type="button" aria-label={`Remove step ${i + 1}`} className="text-slate-400 hover:text-rose-600" onClick={() => onChange(tiers.filter((_, j) => j !== i))}>
-                  <Trash2 className="w-3.5 h-3.5" />
+              <td>
+                <button type="button" aria-label={`Remove step ${i + 1}`} className="link" onClick={() => onChange(tiers.filter((_, j) => j !== i))}>
+                  <Trash2 className="icon" />
                 </button>
               </td>
             </tr>
@@ -180,8 +172,8 @@ function TierTable({ title, unit, tiers, onChange }: { title: string; unit: stri
         </tbody>
       </table>
       {tiers.length < MAX_TIERS && (
-        <button type="button" className={`${btnCls} mt-1 inline-flex items-center gap-1`} onClick={() => onChange([...tiers, { min: '', payout: '' }])}>
-          <Plus className="w-3 h-3" /> Add step
+        <button type="button" className="btn" onClick={() => onChange([...tiers, { min: '', payout: '' }])}>
+          <Plus className="icon" /> Add step
         </button>
       )}
     </div>
@@ -192,11 +184,11 @@ function TierTable({ title, unit, tiers, onChange }: { title: string; unit: stri
 function TypeSwitches({ types, disabled, onChange }: { types: { key: string; label: string }[]; disabled: string[] | undefined; onChange: (d: string[]) => void }) {
   const off = disabled || [];
   return (
-    <div className="rounded-lg border border-slate-200 dark:border-line p-3 max-w-3xl">
-      <div className={labelCls}>Incentive types paid in this cycle</div>
-      <div className="flex flex-wrap gap-x-5 gap-y-2">
+    <div className="well">
+      <div className="field-label">Incentive types paid in this cycle</div>
+      <div className="row">
         {types.map((t) => (
-          <label key={t.key} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-fg">
+          <label key={t.key} className="row">
             <input
               type="checkbox"
               checked={!off.includes(t.key)}
@@ -206,7 +198,7 @@ function TypeSwitches({ types, disabled, onChange }: { types: { key: string; lab
           </label>
         ))}
       </div>
-      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">Switched off: pays ₹0 and is hidden from agents. Its settings below are kept for later.</p>
+      <p className="note">Switched off: pays ₹0 and is hidden from agents. Its settings below are kept for later.</p>
     </div>
   );
 }
@@ -236,48 +228,48 @@ function LadderEditor({ plan, set }: { plan: any; set: (path: (string | number)[
   const off = (plan.disabled || []).includes('ladder');
   const rate = lad.payType === 'rate';
   return (
-    <div className={`max-w-2xl rounded-lg border border-slate-200 dark:border-line p-3 ${off ? 'opacity-60' : ''}`}>
-      <div className={labelCls}>Achievement Ladder: agents below 100% of their revenue target</div>
-      {off && <p className="text-[11px] text-amber-700 dark:text-amber-400 mb-2">Switched off above: not paid in this cycle.</p>}
-      <div className="grid gap-3 sm:grid-cols-2 mb-3">
+    <div className={`well ${off ? 'faded' : ''}`}>
+      <div className="field-label">Achievement Ladder: agents below 100% of their revenue target</div>
+      {off && <p className="is-warn-text space-below">Switched off above: not paid in this cycle.</p>}
+      <div className="cols-2 space-below">
         <div>
-          <div className="text-[10px] text-slate-500 mb-0.5">Each step pays</div>
-          <select aria-label="Ladder pay type" className={inputCls} value={lad.payType} onChange={(e) => set(['ladder', 'payType'], e.target.value)}>
+          <div className="note">Each step pays</div>
+          <select aria-label="Ladder pay type" className="input input-wide" value={lad.payType} onChange={(e) => set(['ladder', 'payType'], e.target.value)}>
             <option value="fixed">A fixed amount (₹)</option>
             <option value="rate">A rate on all sales (%)</option>
           </select>
         </div>
         <div>
-          <div className="text-[10px] text-slate-500 mb-0.5">With the class incentive</div>
-          <select aria-label="Ladder and class" className={inputCls} value={lad.combine} onChange={(e) => set(['ladder', 'combine'], e.target.value)}>
+          <div className="note">With the class incentive</div>
+          <select aria-label="Ladder and class" className="input input-wide" value={lad.combine} onChange={(e) => set(['ladder', 'combine'], e.target.value)}>
             <option value="replace">Replaces it below 100% (class rate pays nothing)</option>
             <option value="onlyNQ">Paid only to agents with no class (NQ)</option>
             <option value="stack">Paid on top of it</option>
           </select>
         </div>
       </div>
-      <table className="w-full">
+      <table className="sheet">
         <thead>
           <tr>
-            <th className={thCls}>Step</th>
-            <th className={thCls}>Achievement at least (% of target)</th>
-            <th className={thCls}>{rate ? 'Pays (% of all sales)' : 'Pays (₹)'}</th>
-            <th className={thCls}></th>
+            <th>Step</th>
+            <th>Achievement at least (% of target)</th>
+            <th>{rate ? 'Pays (% of all sales)' : 'Pays (₹)'}</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
           {lad.steps.map((st: any, i: number) => (
             <tr key={i}>
-              <td className={`${tdCls} text-xs text-slate-500`}>{i + 1}</td>
-              <td className={tdCls}>
+              <td className="muted">{i + 1}</td>
+              <td>
                 <NumBox label={`Ladder step ${i + 1} achievement`} value={st.minPct} onChange={(v) => set(['ladder', 'steps', i, 'minPct'], v)} />
               </td>
-              <td className={tdCls}>
+              <td>
                 <NumBox label={`Ladder step ${i + 1} pays`} step={rate ? 'any' : '1'} value={st.value} onChange={(v) => set(['ladder', 'steps', i, 'value'], v)} />
               </td>
-              <td className={tdCls}>
-                <button type="button" aria-label={`Remove ladder step ${i + 1}`} className="text-slate-400 hover:text-rose-600" onClick={() => set(['ladder', 'steps'], lad.steps.filter((_: any, j: number) => j !== i))}>
-                  <Trash2 className="w-3.5 h-3.5" />
+              <td>
+                <button type="button" aria-label={`Remove ladder step ${i + 1}`} className="link" onClick={() => set(['ladder', 'steps'], lad.steps.filter((_: any, j: number) => j !== i))}>
+                  <Trash2 className="icon" />
                 </button>
               </td>
             </tr>
@@ -285,11 +277,11 @@ function LadderEditor({ plan, set }: { plan: any; set: (path: (string | number)[
         </tbody>
       </table>
       {lad.steps.length < MAX_TIERS && (
-        <button type="button" className={`${btnCls} mt-1 inline-flex items-center gap-1`} onClick={() => set(['ladder', 'steps'], [...lad.steps, { minPct: '', value: '' }])}>
-          <Plus className="w-3 h-3" /> Add step
+        <button type="button" className="btn" onClick={() => set(['ladder', 'steps'], [...lad.steps, { minPct: '', value: '' }])}>
+          <Plus className="icon" /> Add step
         </button>
       )}
-      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">The highest step reached pays. From 100% of target the ladder pays nothing and the class incentive applies.</p>
+      <p className="note">The highest step reached pays. From 100% of target the ladder pays nothing and the class incentive applies.</p>
     </div>
   );
 }
@@ -299,24 +291,24 @@ function KickerEditor({ plan, set }: { plan: any; set: (path: (string | number)[
   const k = plan.kicker;
   const off = (plan.disabled || []).includes('kicker');
   return (
-    <div className={`max-w-2xl rounded-lg border border-slate-200 dark:border-line p-3 ${off ? 'opacity-60' : ''}`}>
-      <div className={labelCls}>Behaviour Kicker: paid when both limits are met</div>
-      {off && <p className="text-[11px] text-amber-700 dark:text-amber-400 mb-2">Switched off above: not paid in this cycle.</p>}
-      <div className="grid gap-3 sm:grid-cols-3">
+    <div className={`well ${off ? 'faded' : ''}`}>
+      <div className="field-label">Behaviour Kicker: paid when both limits are met</div>
+      {off && <p className="is-warn-text space-below">Switched off above: not paid in this cycle.</p>}
+      <div className="cols-3">
         <div>
-          <div className="text-[10px] text-slate-500 mb-0.5">Active days at least</div>
+          <div className="note">Active days at least</div>
           <NumBox label="Kicker minimum active days" value={k.minActiveDays} onChange={(v) => set(['kicker', 'minActiveDays'], v)} />
         </div>
         <div>
-          <div className="text-[10px] text-slate-500 mb-0.5">Quality Score at least</div>
+          <div className="note">Quality Score at least</div>
           <NumBox label="Kicker minimum quality" value={k.minQuality} onChange={(v) => set(['kicker', 'minQuality'], v)} />
         </div>
         <div>
-          <div className="text-[10px] text-slate-500 mb-0.5">Pays (₹)</div>
+          <div className="note">Pays (₹)</div>
           <NumBox label="Kicker amount" step="1" value={k.amount} onChange={(v) => set(['kicker', 'amount'], v)} />
         </div>
       </div>
-      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Active days are worked days in the cycle (a half day counts 0.5). No audit means the Quality Score is not met.</p>
+      <p className="note">Active days are worked days in the cycle (a half day counts 0.5). No audit means the Quality Score is not met.</p>
     </div>
   );
 }
@@ -356,21 +348,21 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
   };
 
   return (
-    <div className="space-y-5">
+    <div className="stack">
       <TypeSwitches types={REVENUE_TYPES} disabled={plan.disabled} onChange={(d) => set(['disabled'], d)} />
 
-      <div className="max-w-xs">
-        <label className={labelCls}>Sales target for the whole cycle (₹)</label>
+      <div>
+        <label className="field-label">Sales target for the whole cycle (₹)</label>
         <NumBox label="Sales target" value={plan.target} step="1" onChange={(v) => set(['target'], v)} />
-        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+        <p className="note">
           {Number.isFinite(target) && target > 0 ? formatCurrencyINR(target) : 'Enter a whole number of rupees'}
           {slab ? '. Shown to agents as their target; the slabs decide the class.' : ''}
         </p>
       </div>
 
-      <div className="max-w-2xl">
-        <div className={labelCls}>How the class is chosen</div>
-        <div className="inline-flex rounded-lg border border-slate-300 dark:border-line p-0.5 mb-3" role="radiogroup" aria-label="Class mode">
+      <div>
+        <div className="field-label">How the class is chosen</div>
+        <div className="well row space-below" role="radiogroup" aria-label="Class mode">
           {(
             [
               ['achievement', 'Ach. % mode: % of target'],
@@ -382,22 +374,22 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
               type="button"
               role="radio"
               aria-checked={plan.classMode === m}
-              className={`px-3 py-1 rounded-md text-xs font-bold ${plan.classMode === m ? 'bg-brand-900 text-white dark:bg-accent dark:text-on-accent' : 'text-slate-600 dark:text-slate-300'}`}
+              className={plan.classMode === m ? 'btn btn-primary' : 'btn'}
               onClick={() => switchMode(m)}
             >
               {text}
             </button>
           ))}
         </div>
-        <div className={labelCls}>Classes: the rate applies to all sales</div>
-        <table className="w-full">
+        <div className="field-label">Classes: the rate applies to all sales</div>
+        <table className="sheet">
           <thead>
             <tr>
-              <th className={thCls}>Class</th>
-              <th className={thCls}>{slab ? 'Sales from (₹, at least)' : 'Sales more than (% of target)'}</th>
-              <th className={thCls}>Rate (% of sales)</th>
-              {slab && <th className={thCls}>Pays at least</th>}
-              <th className={thCls}></th>
+              <th>Class</th>
+              <th>{slab ? 'Sales from (₹, at least)' : 'Sales more than (% of target)'}</th>
+              <th>Rate (% of sales)</th>
+              {slab && <th>Pays at least</th>}
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -406,37 +398,37 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
               const rate = Number(c.rate);
               return (
                 <tr key={c.name}>
-                  <td className={`${tdCls} text-xs font-bold`}>{c.name}</td>
+                  <td className="strong">{c.name}</td>
                   {c.name === 'NQ' ? (
-                    <td className={`${tdCls} text-xs text-slate-500`} colSpan={slab ? 3 : 2}>
+                    <td className="muted" colSpan={slab ? 3 : 2}>
                       Below class A: no revenue incentive
                     </td>
                   ) : (
                     <>
-                      <td className={tdCls}>
+                      <td>
                         {slab ? (
-                          <div className="flex items-center gap-2">
+                          <div className="row">
                             <NumBox label={`Class ${c.name} sales from`} step="1" value={c.minSales} onChange={(v) => set(['classes', i, 'minSales'], v)} />
-                            <span className="text-[11px] text-slate-500 whitespace-nowrap w-16">{ms > 0 ? lakhs(ms) : ''}</span>
+                            <span className="nowrap note">{ms > 0 ? lakhs(ms) : ''}</span>
                           </div>
                         ) : (
                           <NumBox label={`Class ${c.name} threshold`} value={c.abovePct} onChange={(v) => set(['classes', i, 'abovePct'], v)} />
                         )}
                       </td>
-                      <td className={tdCls}>
+                      <td>
                         <NumBox label={`Class ${c.name} rate`} value={c.rate} onChange={(v) => set(['classes', i, 'rate'], v)} />
                       </td>
                       {slab && (
-                        <td className={`${tdCls} text-xs tabular-nums text-slate-600 dark:text-slate-300`}>
+                        <td>
                           {ms > 0 && Number.isFinite(rate) ? formatCurrencyINR(Math.round((ms * rate) / 100)) : '-'}
                         </td>
                       )}
                     </>
                   )}
-                  <td className={tdCls}>
+                  <td>
                     {c.name !== 'NQ' && plan.classes.length > 2 && (
-                      <button type="button" aria-label={`Remove class ${c.name}`} className="text-slate-400 hover:text-rose-600" onClick={() => removeClass(i)}>
-                        <Trash2 className="w-3.5 h-3.5" />
+                      <button type="button" aria-label={`Remove class ${c.name}`} className="link" onClick={() => removeClass(i)}>
+                        <Trash2 className="icon" />
                       </button>
                     )}
                   </td>
@@ -446,54 +438,54 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
           </tbody>
         </table>
         {plan.classes.length - 1 < MAX_CLASSES && (
-          <button type="button" className={`${btnCls} mt-1 inline-flex items-center gap-1`} onClick={addClass}>
-            <Plus className="w-3 h-3" /> Add class {classNameAt(plan.classes.length)}
+          <button type="button" className="btn" onClick={addClass}>
+            <Plus className="icon" /> Add class {classNameAt(plan.classes.length)}
           </button>
         )}
-        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+        <p className="note">
           Classes are named by position: removing one renames those above it, and their bonus amounts move with them.
         </p>
         {slab && (
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+          <p className="note">
             Sales of exactly the "from" amount are in that slab. The rate is paid on all sales, not only the part above the slab.
           </p>
         )}
       </div>
 
       <div>
-        <div className={labelCls}>Bonuses: daily averages per active day</div>
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="field-label">Bonuses: daily averages per active day</div>
+        <div className="cols-3">
           {BONUS_KEYS.map((k) => {
             const b = plan.bonuses[k];
             return (
-              <div key={k} className="border border-slate-200 dark:border-line rounded-lg p-2">
-                <div className="text-xs font-bold text-slate-800 dark:text-fg mb-2">{BONUS_LABELS[k]}</div>
-                <div className="grid grid-cols-2 gap-2 mb-2">
+              <div key={k} className="well">
+                <div className="strong space-below">{BONUS_LABELS[k]}</div>
+                <div className="cols-2 space-below">
                   <div>
-                    <div className="text-[10px] text-slate-500">High at least</div>
+                    <div className="note">High at least</div>
                     <NumBox label={`${BONUS_LABELS[k]} high threshold`} value={b.high} onChange={(v) => set(['bonuses', k, 'high'], v)} />
                   </div>
                   <div>
-                    <div className="text-[10px] text-slate-500">Mid at least</div>
+                    <div className="note">Mid at least</div>
                     <NumBox label={`${BONUS_LABELS[k]} mid threshold`} value={b.mid} onChange={(v) => set(['bonuses', k, 'mid'], v)} />
                   </div>
                 </div>
-                <table className="w-full">
+                <table className="sheet">
                   <thead>
                     <tr>
-                      <th className={thCls}>Class</th>
-                      <th className={thCls}>High ₹</th>
-                      <th className={thCls}>Mid ₹</th>
+                      <th>Class</th>
+                      <th>High ₹</th>
+                      <th>Mid ₹</th>
                     </tr>
                   </thead>
                   <tbody>
                     {plan.classes.map((k: any) => k.name).map((cn: string) => (
                       <tr key={cn}>
-                        <td className={`${tdCls} text-xs font-bold`}>{cn}</td>
-                        <td className={tdCls}>
+                        <td className="strong">{cn}</td>
+                        <td>
                           <NumBox label={`${BONUS_LABELS[k]} class ${cn} high amount`} step="1" value={b.amounts?.[cn]?.[0]} onChange={(v) => set(['bonuses', k, 'amounts', cn, 0], v)} />
                         </td>
-                        <td className={tdCls}>
+                        <td>
                           <NumBox label={`${BONUS_LABELS[k]} class ${cn} mid amount`} step="1" value={b.amounts?.[cn]?.[1]} onChange={(v) => set(['bonuses', k, 'amounts', cn, 1], v)} />
                         </td>
                       </tr>
@@ -506,41 +498,41 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
         </div>
       </div>
 
-      <div className="max-w-md">
+      <div>
         <TierTable title="Store-visit rider" unit="Visits" tiers={plan.visitTiers} onChange={(t) => set(['visitTiers'], t)} />
       </div>
 
       <LadderEditor plan={plan} set={set} />
       <KickerEditor plan={plan} set={set} />
 
-      <div className="max-w-2xl">
-        <div className={labelCls}>Deductions from the revenue incentive</div>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+      <div>
+        <div className="field-label">Deductions from the revenue incentive</div>
+        <p className="note">
           Optional. Absent days are not in the sheet yet, so rules on absent days do nothing for now.
         </p>
         {plan.deductionRules.length > 0 && (
-          <table className="w-full">
+          <table className="sheet">
             <thead>
               <tr>
-                <th className={thCls}>When</th>
-                <th className={thCls}>Is</th>
-                <th className={thCls}>Value</th>
-                <th className={thCls}>Deduct</th>
-                <th className={thCls}>Amount</th>
-                <th className={thCls}></th>
+                <th>When</th>
+                <th>Is</th>
+                <th>Value</th>
+                <th>Deduct</th>
+                <th>Amount</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
               {plan.deductionRules.map((r: any, i: number) => (
                 <tr key={i}>
-                  <td className={tdCls}>
-                    <select aria-label="Metric" className={inputCls} value={r.metric} onChange={(e) => set(['deductionRules', i, 'metric'], e.target.value)}>
+                  <td>
+                    <select aria-label="Metric" className="input input-wide" value={r.metric} onChange={(e) => set(['deductionRules', i, 'metric'], e.target.value)}>
                       <option value="qualityScore">Quality score</option>
                       <option value="absentDays">Absent days</option>
                     </select>
                   </td>
-                  <td className={tdCls}>
-                    <select aria-label="Comparison" className={inputCls} value={r.op} onChange={(e) => set(['deductionRules', i, 'op'], e.target.value)}>
+                  <td>
+                    <select aria-label="Comparison" className="input input-wide" value={r.op} onChange={(e) => set(['deductionRules', i, 'op'], e.target.value)}>
                       <option value="<">below</option>
                       <option value="<=">at most</option>
                       <option value="=">exactly</option>
@@ -548,26 +540,26 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
                       <option value=">">above</option>
                     </select>
                   </td>
-                  <td className={tdCls}>
+                  <td>
                     <NumBox label="Threshold" value={r.threshold} onChange={(v) => set(['deductionRules', i, 'threshold'], v)} />
                   </td>
-                  <td className={tdCls}>
-                    <select aria-label="Deduction type" className={inputCls} value={r.type} onChange={(e) => set(['deductionRules', i, 'type'], e.target.value)}>
+                  <td>
+                    <select aria-label="Deduction type" className="input input-wide" value={r.type} onChange={(e) => set(['deductionRules', i, 'type'], e.target.value)}>
                       <option value="fixed">Rupees</option>
                       <option value="percent">% of revenue incentive</option>
                     </select>
                   </td>
-                  <td className={tdCls}>
+                  <td>
                     <NumBox label="Deduction amount" value={r.value} onChange={(v) => set(['deductionRules', i, 'value'], v)} />
                   </td>
-                  <td className={tdCls}>
+                  <td>
                     <button
                       type="button"
                       aria-label={`Remove deduction ${i + 1}`}
-                      className="text-slate-400 hover:text-rose-600"
+                      className="link"
                       onClick={() => set(['deductionRules'], plan.deductionRules.filter((_: any, j: number) => j !== i))}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="icon" />
                     </button>
                   </td>
                 </tr>
@@ -578,10 +570,10 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
         {plan.deductionRules.length < MAX_DEDUCTIONS && (
           <button
             type="button"
-            className={`${btnCls} mt-1 inline-flex items-center gap-1`}
+            className="btn"
             onClick={() => set(['deductionRules'], [...plan.deductionRules, { metric: 'qualityScore', op: '<', threshold: '', type: 'fixed', value: '' }])}
           >
-            <Plus className="w-3 h-3" /> Add deduction
+            <Plus className="icon" /> Add deduction
           </button>
         )}
       </div>
@@ -591,24 +583,24 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
 
 function PreSalesPlanEditor({ plan, set }: { plan: any; set: (path: (string | number)[], v: any) => void }) {
   return (
-    <div className="space-y-5">
+    <div className="stack">
       <TypeSwitches types={PRE_SALES_TYPES} disabled={plan.disabled} onChange={(d) => set(['disabled'], d)} />
 
-      <div className="grid gap-3 sm:grid-cols-2 max-w-lg">
+      <div className="cols-2">
         <div>
-          <label className={labelCls}>Quality gate (score at least)</label>
+          <label className="field-label">Quality gate (score at least)</label>
           <NumBox label="Quality gate" value={plan.qualityGate} onChange={(v) => set(['qualityGate'], v)} />
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Below this, both incentives pay ₹0.</p>
+          <p className="note">Below this, both incentives pay ₹0.</p>
         </div>
         <div>
-          <label className={labelCls}>Talk time per call is</label>
-          <select aria-label="Talk time method" className={inputCls} value={plan.talkMethod} onChange={(e) => set(['talkMethod'], e.target.value)}>
+          <label className="field-label">Talk time per call is</label>
+          <select aria-label="Talk time method" className="input input-wide" value={plan.talkMethod} onChange={(e) => set(['talkMethod'], e.target.value)}>
             <option value="weighted">Weighted by calls</option>
             <option value="simple">Plain average of the days</option>
           </select>
         </div>
       </div>
-      <div className="grid gap-5 md:grid-cols-2 max-w-3xl">
+      <div className="cols-2">
         <TierTable title="Calls a day" unit="Calls" tiers={plan.calls} onChange={(t) => set(['calls'], t)} />
         <TierTable title="Talk seconds a call" unit="Seconds" tiers={plan.talkSeconds} onChange={(t) => set(['talkSeconds'], t)} />
       </div>
@@ -749,10 +741,10 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
   };
 
   const statusOf = (c: StoredCycle) => {
-    if (c.active) return { text: 'Active', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300' };
-    if (c.startDate > todayIst()) return { text: 'Upcoming', cls: 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300' };
-    if (c.endDate < todayIst()) return { text: 'Past', cls: 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300' };
-    return { text: 'Not active', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300' };
+    if (c.active) return { text: 'Active', cls: 'tag tag-good' };
+    if (c.startDate > todayIst()) return { text: 'Upcoming', cls: 'tag tag-info' };
+    if (c.endDate < todayIst()) return { text: 'Past', cls: 'tag' };
+    return { text: 'Not active', cls: 'tag tag-warn' };
   };
 
   const d = editing?.draft;
@@ -792,102 +784,102 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
   };
 
   return (
-    <div className="bg-white dark:bg-panel border border-slate-200 dark:border-line rounded-xl p-6 shadow-sm">
-      <div className="flex items-center gap-2 mb-1">
-        <CalendarRange className="w-4 h-4 text-accent" />
-        <h3 className="text-xs font-bold text-slate-800 dark:text-fg uppercase tracking-wider">Incentive cycles and rules</h3>
+    <div className="panel">
+      <div className="row">
+        <CalendarRange className="icon" />
+        <h3>Incentive cycles and rules</h3>
       </div>
-      <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+      <p className="note space-below">
         To start a new cycle: 1. New cycle: set its dates, rules and Google Sheet. 2. In that sheet, paste the latest Code.gs into the script editor and set
         the Script Properties SYNC_URL and SYNC_KEY. 3. Make it active. 4. Run Sync Now from the new sheet.
       </p>
 
-      {loadError && <p className="text-xs font-semibold text-rose-600 dark:text-rose-400 mb-2">{loadError}</p>}
+      {loadError && <p className="is-missed-text space-below">{loadError}</p>}
 
       {list && (
-        <div className="mb-4 rounded-lg border border-slate-200 dark:border-line p-3 max-w-4xl">
-          <label className={labelCls} htmlFor="cy-reports">Main sheet (stays the same every cycle)</label>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
+        <div className="well space-below">
+          <label className="field-label" htmlFor="cy-reports">Main sheet (stays the same every cycle)</label>
+          <p className="note space-below">
             Holds {MAIN_SHEET_TABS.join(', ')} (Quality with every month). When set, these tabs sync from this sheet only, and each monthly sync
             uses its latest Quality. Each cycle's monthly sheet holds {MONTHLY_SHEET_TABS.join(', ')}, each named plainly or with the month,
             such as Agents_December2026 and Projection_December2026.
           </p>
-          <div className="flex flex-col sm:flex-row gap-2">
+          <div className="row">
             <input
               id="cy-reports"
-              className={`${inputCls} flex-1 font-mono`}
+              className="input input-wide"
               value={reportsUrl}
               placeholder="https://docs.google.com/spreadsheets/d/..."
               onChange={(e) => setReportsUrl(e.target.value)}
             />
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="row">
               <button
                 type="button"
-                className={primaryCls}
+                className="btn btn-primary"
                 disabled={busy || reportsUrl.trim() === (list.reportsSheetUrl || '')}
                 onClick={saveReportsSheet}
               >
                 {reportsUrl.trim() || !list.reportsSheetUrl ? 'Save' : 'Clear'}
               </button>
               {list.reportsSheetUrl && (
-                <a href={list.reportsSheetUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
-                  Open <ExternalLink className="w-3 h-3" />
+                <a href={list.reportsSheetUrl} target="_blank" rel="noreferrer" className="link">
+                  Open <ExternalLink className="icon" />
                 </a>
               )}
             </div>
           </div>
           {reportsMsg && (
-            <p className={`mt-2 text-xs font-semibold ${reportsMsg.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>{reportsMsg.text}</p>
+            <p className={`space-above ${reportsMsg.ok ? 'is-good-text' : 'is-missed-text'}`}>{reportsMsg.text}</p>
           )}
         </div>
       )}
-      {!list && !loadError && <p className="text-xs text-slate-500">Loading...</p>}
+      {!list && !loadError && <p className="note">Loading...</p>}
 
       {list && (
-        <div className="overflow-x-auto mb-3">
-          <table className="w-full text-xs">
+        <div className="sheet-scroll space-below">
+          <table className="sheet">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-line">
-                <th className={thCls}>Cycle</th>
-                <th className={thCls}>Dates</th>
-                <th className={thCls}>Monthly sheet</th>
-                <th className={thCls}>Status</th>
-                <th className={thCls}></th>
+              <tr>
+                <th>Cycle</th>
+                <th>Dates</th>
+                <th>Monthly sheet</th>
+                <th>Status</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
               {list.cycles.map((c) => {
                 const s = statusOf(c);
                 return (
-                  <tr key={c.id} className="border-b border-slate-100 dark:border-line/60">
-                    <td className={tdCls}>
-                      <div className="font-semibold text-slate-800 dark:text-fg">{c.name}</div>
-                      <div className="font-mono text-[10px] text-slate-500">{c.id}</div>
+                  <tr key={c.id}>
+                    <td>
+                      <div className="strong">{c.name}</div>
+                      <div className="note">{c.id}</div>
                     </td>
-                    <td className={`${tdCls} whitespace-nowrap text-slate-700 dark:text-slate-300`}>
+                    <td>
                       {fmtDate(c.startDate)} to {fmtDate(c.endDate)}
                     </td>
-                    <td className={tdCls}>
+                    <td>
                       {c.sheetUrl ? (
-                        <a href={c.sheetUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-accent hover:underline">
-                          Open <ExternalLink className="w-3 h-3" />
+                        <a href={c.sheetUrl} target="_blank" rel="noreferrer" className="link">
+                          Open <ExternalLink className="icon" />
                         </a>
                       ) : (
-                        <span className="text-slate-500">Any sheet with the sync key</span>
+                        <span className="muted">Any sheet with the sync key</span>
                       )}
                     </td>
-                    <td className={tdCls}>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${s.cls}`}>{s.text}</span>
+                    <td>
+                      <span className={s.cls}>{s.text}</span>
                     </td>
-                    <td className={`${tdCls} whitespace-nowrap text-right space-x-1`}>
-                      <button type="button" className={btnCls} disabled={busy} onClick={() => startEdit(c)}>
+                    <td>
+                      <button type="button" className="btn" disabled={busy} onClick={() => startEdit(c)}>
                         Edit
                       </button>
-                      <button type="button" className={btnCls} disabled={busy} onClick={() => startNew(c)}>
+                      <button type="button" className="btn" disabled={busy} onClick={() => startNew(c)}>
                         Copy as new
                       </button>
                       {!c.active && (
-                        <button type="button" className={btnCls} disabled={busy} onClick={() => activate(c)}>
+                        <button type="button" className="btn" disabled={busy} onClick={() => activate(c)}>
                           Make active
                         </button>
                       )}
@@ -901,36 +893,36 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
       )}
 
       {list && !editing && (
-        <button type="button" className={`${primaryCls} inline-flex items-center gap-1`} onClick={() => startNew()}>
-          <Plus className="w-3.5 h-3.5" /> New cycle
+        <button type="button" className="btn btn-primary" onClick={() => startNew()}>
+          <Plus className="icon" /> New cycle
         </button>
       )}
 
       {msg && !editing && (
-        <p className={`mt-3 text-xs font-semibold ${msg.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>{msg.text}</p>
+        <p className={`space-above ${msg.ok ? 'is-good-text' : 'is-missed-text'}`}>{msg.text}</p>
       )}
 
       {editing && d && (
-        <div className="mt-2 border-t border-slate-200 dark:border-line pt-4 space-y-5">
-          <h4 className="text-sm font-bold text-slate-800 dark:text-fg">
+        <div className="stack rule-above space-above">
+          <h4>
             {editing.mode === 'new' ? 'New cycle' : `Edit ${d.name || editing.id}`}
           </h4>
           {editing.mode === 'edit' && editing.id === list?.activeCycleId && (
-            <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+            <p className="is-warn-text">
               This is the active cycle. Saved changes alter what every agent is paid, from the next sync.
             </p>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 max-w-4xl">
+          <div className="cols-3">
             <div>
-              <label className={labelCls} htmlFor="cy-name">Name</label>
-              <input id="cy-name" className={inputCls} value={d.name} placeholder="December 2026" onChange={(e) => set(['name'], e.target.value)} />
+              <label className="field-label" htmlFor="cy-name">Name</label>
+              <input id="cy-name" className="input input-wide" value={d.name} placeholder="December 2026" onChange={(e) => set(['name'], e.target.value)} />
             </div>
             <div>
-              <label className={labelCls} htmlFor="cy-id">Id (cannot change later)</label>
+              <label className="field-label" htmlFor="cy-id">Id (cannot change later)</label>
               <input
                 id="cy-id"
-                className={`${inputCls} font-mono`}
+                className="input input-wide"
                 value={editing.id}
                 disabled={editing.mode === 'edit'}
                 placeholder="december-2026"
@@ -938,27 +930,27 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
               />
             </div>
             <div>
-              <label className={labelCls} htmlFor="cy-wd">Working days a week</label>
-              <input id="cy-wd" type="number" step="1" className={inputCls} value={d.workingDaysPerWeek} onChange={(e) => set(['workingDaysPerWeek'], e.target.value)} />
+              <label className="field-label" htmlFor="cy-wd">Working days a week</label>
+              <input id="cy-wd" type="number" step="1" className="input input-wide" value={d.workingDaysPerWeek} onChange={(e) => set(['workingDaysPerWeek'], e.target.value)} />
             </div>
             <div>
-              <label className={labelCls} htmlFor="cy-start">Start date</label>
-              <input id="cy-start" type="date" className={inputCls} value={d.startDate} onChange={(e) => set(['startDate'], e.target.value)} />
+              <label className="field-label" htmlFor="cy-start">Start date</label>
+              <input id="cy-start" type="date" className="input input-wide" value={d.startDate} onChange={(e) => set(['startDate'], e.target.value)} />
             </div>
             <div>
-              <label className={labelCls} htmlFor="cy-end">End date</label>
-              <input id="cy-end" type="date" className={inputCls} value={d.endDate} onChange={(e) => set(['endDate'], e.target.value)} />
+              <label className="field-label" htmlFor="cy-end">End date</label>
+              <input id="cy-end" type="date" className="input input-wide" value={d.endDate} onChange={(e) => set(['endDate'], e.target.value)} />
             </div>
-            <div className="sm:col-span-2 lg:col-span-3">
-              <label className={labelCls} htmlFor="cy-sheet">Monthly sheet link</label>
+            <div className="full">
+              <label className="field-label" htmlFor="cy-sheet">Monthly sheet link</label>
               <input
                 id="cy-sheet"
-                className={inputCls}
+                className="input input-wide"
                 value={d.sheetUrl}
                 placeholder="https://docs.google.com/spreadsheets/d/..."
                 onChange={(e) => set(['sheetUrl'], e.target.value)}
               />
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              <p className="note">
                 The sheet this cycle's agent data syncs from (one sheet per cycle). While this cycle is active, agent data from any other sheet is refused, so
                 the old sheet is parked. Leave empty to accept any sheet that has the sync key. Quality and the report tabs belong in the main sheet above.
               </p>
@@ -966,14 +958,14 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
           </div>
 
           <div>
-            <div className="flex flex-wrap gap-1 mb-3" role="tablist">
+            <div className="row space-below" role="tablist">
               {[...revenueTabs.map((t) => [t.key, t.label] as [string, string]), ['PRE_SALES', 'Pre Sales'] as [string, string]].map(([k, label]) => (
                 <button
                   key={k}
                   type="button"
                   role="tab"
                   aria-selected={tab === k}
-                  className={`px-3 py-1 rounded-md text-xs font-bold ${tab === k ? 'bg-brand-900 text-white dark:bg-accent dark:text-on-accent' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'}`}
+                  className={tab === k ? 'btn btn-primary' : 'btn'}
                   onClick={() => { setTab(k); setCopyFrom(''); }}
                 >
                   {label}
@@ -982,15 +974,15 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
             </div>
 
             {/* A separate structure for one location: starts as a copy of that caller type's structure */}
-            <div className="flex flex-wrap items-end gap-2 mb-3 text-xs">
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 w-full">
+            <div className="row bottom space-below">
+              <span className="note">
                 Separate structure for one location: agents of that type at that location get it instead.
               </span>
-              <select aria-label="Caller type for a location structure" className={inputAutoCls} value={newLoc.type} onChange={(e) => setNewLoc({ ...newLoc, type: e.target.value as 'HO' | 'STORE' })}>
+              <select aria-label="Caller type for a location structure" className="input" value={newLoc.type} onChange={(e) => setNewLoc({ ...newLoc, type: e.target.value as 'HO' | 'STORE' })}>
                 <option value="STORE">Store Callers</option>
                 <option value="HO">HO Callers</option>
               </select>
-              <select aria-label="Location for a separate structure" className={inputAutoCls} value={newLoc.location} onChange={(e) => setNewLoc({ ...newLoc, location: e.target.value })}>
+              <select aria-label="Location for a separate structure" className="input" value={newLoc.location} onChange={(e) => setNewLoc({ ...newLoc, location: e.target.value })}>
                 <option value="">Select a location</option>
                 {(list?.locations || []).map((l) => (
                   <option key={l} value={l} disabled={Boolean(d.locationPlans?.[l]?.[newLoc.type])}>
@@ -998,25 +990,25 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
                   </option>
                 ))}
               </select>
-              <button type="button" className={btnCls} disabled={!newLoc.location || Boolean(d.locationPlans?.[newLoc.location]?.[newLoc.type])} onClick={addLocationPlan}>
+              <button type="button" className="btn" disabled={!newLoc.location || Boolean(d.locationPlans?.[newLoc.location]?.[newLoc.type])} onClick={addLocationPlan}>
                 Add separate structure
               </button>
             </div>
 
             {tab !== 'PRE_SALES' && currentTab && (
-              <div className="flex flex-wrap items-end gap-2 mb-4 text-xs rounded-lg bg-slate-50 dark:bg-white/5 p-2">
-                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 self-center">Copy rules from</span>
-                <select aria-label="Copy rules from" className={inputAutoCls} value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
+              <div className="well row bottom space-below">
+                <span className="note">Copy rules from</span>
+                <select aria-label="Copy rules from" className="input" value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
                   <option value="">Select a structure</option>
                   {revenueTabs.filter((t) => t.key !== tab).map((t) => (
                     <option key={t.key} value={t.key}>{t.label}</option>
                   ))}
                 </select>
-                <button type="button" className={btnCls} disabled={!copyFrom} onClick={copyRules}>
+                <button type="button" className="btn" disabled={!copyFrom} onClick={copyRules}>
                   Copy into {currentTab.label}
                 </button>
                 {tab.startsWith('loc|') && (
-                  <button type="button" className={`${btnCls} ml-auto text-rose-600 dark:text-rose-400`} onClick={removeLocationPlan}>
+                  <button type="button" className="btn push" onClick={removeLocationPlan}>
                     Remove this structure (use the default)
                   </button>
                 )}
@@ -1031,9 +1023,9 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
           </div>
 
           {errors.length > 0 && (
-            <div className="rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-3">
-              <p className="text-xs font-bold text-rose-700 dark:text-rose-300 mb-1">Fix these before saving:</p>
-              <ul className="list-disc pl-5 text-xs text-rose-700 dark:text-rose-300 space-y-0.5">
+            <div className="notice notice-block notice-danger">
+              <p className="is-missed-text">Fix these before saving:</p>
+              <ul className="stack-tight bullets is-missed-text">
                 {errors.map((x) => (
                   <li key={x}>{x}</li>
                 ))}
@@ -1041,16 +1033,16 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
             </div>
           )}
 
-          <div className="flex items-center gap-3">
-            <button type="button" className={primaryCls} disabled={busy} onClick={save}>
+          <div className="row">
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>
               {busy ? 'Saving...' : editing.mode === 'new' ? 'Create cycle' : 'Save changes'}
             </button>
-            <button type="button" className={btnCls} disabled={busy} onClick={() => { setEditing(null); setErrors([]); }}>
+            <button type="button" className="btn" disabled={busy} onClick={() => { setEditing(null); setErrors([]); }}>
               Cancel
             </button>
-            {msg && <span className={`text-xs font-semibold ${msg.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>{msg.text}</span>}
+            {msg && <span className={msg.ok ? 'is-good-text' : 'is-missed-text'}>{msg.text}</span>}
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          <p className="note">
             A new cycle starts as a copy of the rules shown when you opened it. Saving does not make it active.
           </p>
         </div>

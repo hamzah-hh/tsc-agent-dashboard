@@ -16,6 +16,8 @@ process.env.SYNC_KEY = 'roster-sandbox-sync-key-0123456789';
 process.env.TOTP_ENC_KEY = 'roster-sandbox-totp-key-0123456789abcdef';
 process.env.SUPER_ADMIN_EMAILS = 'admin@sandbox.local';
 const TRAINER = 'trainer@sandbox.local';
+const VIEWER = 'viewer@sandbox.local';
+process.env.COHORT_REPORT_VIEWERS = VIEWER;
 process.env.MANAGER_EMAILS = 'manager@sandbox.local';
 process.env.VAPID_PUBLIC_KEY = '';
 process.env.VAPID_PRIVATE_KEY = '';
@@ -66,7 +68,6 @@ async function main() {
   const { default: express } = await import('express');
   const { createServer } = await import('vite');
   const { default: react } = await import('@vitejs/plugin-react');
-  const { default: tailwindcss } = await import('@tailwindcss/vite');
   const { createApiApp } = await import('../server-routes');
   const { ensureSeedData } = await import('../server-import');
   const { adminDb } = await import('../server-firebase-admin');
@@ -99,6 +100,7 @@ async function main() {
     { email: `manager@${DOMAIN}`, name: 'Maya (Manager)', role: 'Manager', team: 'Managers and admin' },
     { email: `admin@${DOMAIN}`, name: 'Ash (Super Admin)', role: 'Super Admin', team: 'Managers and admin' },
     { email: TRAINER, name: 'Tanvi (Trainer)', role: 'Trainer', team: 'Trainers' },
+    { email: VIEWER, name: 'Vani (Report viewer)', role: 'Report viewer', team: 'Private Cohort report' },
   ];
   app.get('/sandbox/people', (_req, res) => res.json(everyone));
   // Every set-up agent's current 6-digit swap code (stands in for their phone)
@@ -121,7 +123,7 @@ async function main() {
   const vite = await createServer({
     configFile: false,
     root: process.cwd(),
-    plugins: [react(), tailwindcss()],
+    plugins: [react()],
     resolve: {
       alias: [
         { find: /^firebase\/auth$/, replacement: path.resolve('src/sandbox/fakeFirebaseAuth.ts') },
@@ -161,6 +163,34 @@ async function main() {
   const cycleEnd = addDays(today, 40);
   await adminDb.collection('cycles').doc(cycleId).set({ ...seedCycle, id: cycleId, name: 'Sandbox pay cycle', startDate: cycleStart, endDate: cycleEnd, status: 'active', sheetUrl: '' });
   await adminDb.collection('config').doc('app').set({ trainers: [TRAINER] }, { merge: true });
+
+  // The private Cohort report: 70 made-up days up to yesterday, and this month's projection
+  const report = await import('../server-cohort-report');
+  const cohortRows: Parameters<typeof report.saveCohortRows>[0] = [];
+  const companyRows: Parameters<typeof report.saveCompanyDod>[0] = [];
+  for (let i = 70; i >= 1; i--) {
+    const date = addDays(istDay(Date.now()), -i);
+    const base = { month: date.slice(0, 7), date, label: date.slice(0, 7), day: Number(date.slice(8)) };
+    ['01.1 Second Plus', '02. 10 Seconds Plus', '03. 3 Minute Plus', '04. 5 Minute Plus'].forEach((cohort, c) =>
+      ['1. Shopify', '2. Another Number', '3. Marketplace', '4. POS'].forEach((category, k) => {
+        const orders = 1 + ((i * 3 + c * 5 + k * 7) % 6);
+        cohortRows.push({ ...base, category, cohort, orders, sales: orders * (18000 + c * 4000 - k * 1500) });
+      })
+    );
+    companyRows.push({ date, orders: 200 + ((i * 17) % 60), sales: 5400000 + ((i * 31) % 40) * 50000, retail: 2400000, marketplace: 900000, website: 2100000 });
+  }
+  await report.saveCohortRows(cohortRows);
+  await report.saveCohortV2Rows(cohortRows);
+  await report.saveCompanyDod(companyRows);
+  const month = istDay(Date.now()).slice(0, 7);
+  await report.saveDiwali(
+    Array.from({ length: 28 }, (_, i) => {
+      const date = `${month}-${String(i + 1).padStart(2, '0')}`;
+      const actual = date < istDay(Date.now()) ? 5000000 + ((i * 7) % 10) * 300000 : 0;
+      const weekend = [0, 6].includes(new Date(date + 'T00:00:00Z').getUTCDay());
+      return { period: 'This month', date, dow: new Date(date + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' }), weekFlag: weekend ? 'Weekend' : 'Weekday', salePct: weekend ? 0.25 : null, projection: 6200000, actual, attributed: Math.round(actual * (0.2 + (i % 5) / 50)), threeMin: Math.round(actual * (0.1 + (i % 4) / 50)) };
+    })
+  );
   // Optional holidays listed by the Super Admin (agents may ask for 4 a year, on these days only)
   await adminDb.collection('config').doc('app').set({
     optionalHolidays: [
@@ -214,7 +244,8 @@ async function main() {
     preSalesRows: AGENTS.filter((a) => a.tier === 'PreSales').map((a) => ({ Date: addDays(today, -1), Agent_ID: a.official, Calls: 80, 'TT_Per_Call_(sec)': 110 })),
     qualityRows: AGENTS.flatMap((a) => ['Nov-2026', 'Dec-2026'].map((Month) => ({ Month, Agent_Email: a.official, Total_Audits: 4, Average_Score: 88 }))),
     breaksRows,
-    targetsRows: [],
+    // One TL ahead of the pace, one behind
+    targetsRows: TLS.slice(0, 2).map((t, i) => ({ Manager_Email: t.official, Total_Target: 60000000, Total_Sales: i ? 18000000 : 39700000 })),
   }, { 'X-Sync-Key': process.env.SYNC_KEY! });
   console.log(`[sandbox] sync: ${sync?.result} (${sync?.agents} agents)`);
 

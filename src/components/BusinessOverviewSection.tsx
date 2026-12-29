@@ -8,7 +8,6 @@ import { csvName, csvStamp } from '../utils/csv';
 import { buildOverviewSheet } from '../shared/businessOverviewExport';
 import { useDataStatus } from './DataStatusBar';
 
-const card = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]}-${m.slice(2, 4)}`;
@@ -63,7 +62,7 @@ export function BusinessOverviewSection({ rows }: { rows: BusinessOverviewRow[] 
 
   if (rows.length === 0) {
     return (
-      <section className={`${card} p-5 text-xs text-slate-500 dark:text-slate-400`}>
+      <section className="panel note">
         No business overview yet. It appears after the next sync (paste the updated Code.gs, and add the Business_Overview tab for the past months).
       </section>
     );
@@ -98,14 +97,14 @@ export function BusinessOverviewSection({ rows }: { rows: BusinessOverviewRow[] 
   const liveMonths = new Set(rows.filter((r) => r.live).map((r) => r.month));
 
   return (
-    <section className={`${card} overflow-hidden`}>
-      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 wrap-row">
-        <Briefcase className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-        <h3 className="text-sm font-bold text-slate-950 dark:text-white">Business Overview</h3>
-        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+    <section className="panel">
+      <div className="row rule-below">
+        <Briefcase className="icon" />
+        <h3>Business Overview</h3>
+        <span className="note">
           month by month{liveMonths.size ? '; a month marked MTD is still running, so only its averages compare with full months' : ''}
         </span>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="row push">
           <ExportCsvButton
             filename={csvName('business_overview', status?.lastDataDate || csvStamp())}
             title="One row per month and tier, with every KPI as a column"
@@ -135,20 +134,20 @@ export function BusinessOverviewSection({ rows }: { rows: BusinessOverviewRow[] 
           <button
             onClick={exportXlsx}
             disabled={exporting}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60"
+            className="btn"
             title="Download as an Excel file in the Business Review layout"
           >
-            <Download className="w-3.5 h-3.5" /> {exporting ? 'Exporting...' : 'Export .xlsx'}
+            <Download className="icon" /> {exporting ? 'Exporting...' : 'Export .xlsx'}
           </button>
         </div>
       </div>
-      <div className="overflow-x-auto" data-scroll-box="true">
-        <table className="w-full text-xs border-collapse">
-          <thead className="bg-slate-50 dark:bg-slate-800/60">
+      <div className="sheet-scroll" data-scroll-box="true">
+        <table className="sheet">
+          <thead>
             <tr>
-              <th className="py-2 px-3 text-left text-[10px] uppercase tracking-wide font-bold text-slate-500 dark:text-slate-400 w-72">KPI</th>
+              <th>KPI</th>
               {months.map((m) => (
-                <th key={m} className="py-2 px-3 text-right text-[10px] uppercase tracking-wide font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                <th key={m}>
                   {monthLabel(m)}
                   {liveMonths.has(m) ? ' (MTD)' : ''}
                 </th>
@@ -160,18 +159,18 @@ export function BusinessOverviewSection({ rows }: { rows: BusinessOverviewRow[] 
               const lines = [...tiers.map((t) => ({ tier: t, name: t })), ...(hasAll && tiers.length > 1 ? [{ tier: ALL_TIERS, name: k.allLabel }] : [])];
               return (
                 <React.Fragment key={k.label}>
-                  <tr className="bg-slate-50/70 dark:bg-slate-800/30">
-                    <td colSpan={months.length + 1} className="py-1.5 px-3 text-[11px] font-bold text-slate-900 dark:text-white">
+                  <tr>
+                    <td colSpan={months.length + 1} className="strong">
                       {k.label}
                     </td>
                   </tr>
                   {lines.map((l) => (
-                    <tr key={l.tier} className="border-t border-slate-100 dark:border-slate-800">
-                      <td className={`py-1.5 px-3 pl-6 text-[11px] break-words ${l.tier === ALL_TIERS ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-300'}`}>
+                    <tr key={l.tier}>
+                      <td className={`wrap-text ${l.tier === ALL_TIERS ? 'strong' : ''}`}>
                         {l.name}
                       </td>
                       {months.map((m) => (
-                        <td key={m} className={`py-1.5 px-3 text-right tabular-nums whitespace-nowrap ${l.tier === ALL_TIERS ? 'font-bold' : ''} text-slate-900 dark:text-white`}>
+                        <td key={m} className={l.tier === ALL_TIERS ? 'strong' : ''}>
                           {cell(m, l.tier, k.show) ?? '-'}
                         </td>
                       ))}
@@ -182,15 +181,15 @@ export function BusinessOverviewSection({ rows }: { rows: BusinessOverviewRow[] 
             })}
             {showPre && (
               <React.Fragment>
-                <tr className="bg-slate-50/70 dark:bg-slate-800/30">
-                  <td colSpan={months.length + 1} className="py-1.5 px-3 text-[11px] font-bold text-slate-900 dark:text-white">
+                <tr>
+                  <td colSpan={months.length + 1} className="strong">
                     Quality Score (Pre Sales Team)
                   </td>
                 </tr>
-                <tr className="border-t border-slate-100 dark:border-slate-800">
-                  <td className="py-1.5 px-3 pl-6 text-[11px] text-slate-600 dark:text-slate-300">Pre Sales</td>
+                <tr>
+                  <td>Pre Sales</td>
                   {preSales.map((v, i) => (
-                    <td key={i} className="py-1.5 px-3 text-right tabular-nums whitespace-nowrap text-slate-900 dark:text-white">
+                    <td key={i}>
                       {v === null ? '-' : `${(v * 100).toFixed(1)}%`}
                     </td>
                   ))}

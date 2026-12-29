@@ -11,18 +11,15 @@ interface TrainingsTabProps {
   onChanged?: () => void;
 }
 
-const btn = 'px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed';
-const primary = `${btn} bg-brand-900 text-white dark:bg-accent dark:text-on-accent hover:bg-brand-800 dark:hover:bg-accent-hover`;
-const outline = `${btn} border border-slate-300 dark:border-line text-slate-700 dark:text-fg-2 hover:bg-slate-50 dark:hover:bg-hover`;
 const fmtDate = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 const STATUS_CLASS: Record<string, string> = {
-  open: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
-  upcoming: 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300',
-  in_progress: 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300',
-  completed: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
-  missed: 'bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300',
-  withdrawn: 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300',
+  open: 'tag tag-warn',
+  upcoming: 'tag',
+  in_progress: 'tag tag-info',
+  completed: 'tag tag-good',
+  missed: 'tag tag-bad',
+  withdrawn: 'tag',
 };
 
 /**
@@ -142,79 +139,79 @@ export function TrainingsTab({ getIdToken, onChanged }: TrainingsTabProps) {
 
   const pending = (items || []).filter((p) => p.status === 'open');
   return (
-    <div className="space-y-6">
-      <div className={`${CARD} !p-4`}>
-        <h2 className="text-base font-bold text-slate-950 dark:text-fg flex items-center gap-2">
-          <GraduationCap className="w-4 h-4 text-accent" /> Trainings
+    <div className="stack">
+      <div className={CARD}>
+        <h2 className="row">
+          <GraduationCap className="icon" /> Trainings
         </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Product knowledge tests (PKTs) from your trainers. Each PKT can be taken once, and is timed.</p>
+        <p className="note">Product knowledge tests (PKTs) from your trainers. Each PKT can be taken once, and is timed.</p>
         {pending.length > 0 && (
-          <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+          <p className="is-warn-text space-above">
             {pending.length === 1 ? '1 PKT is' : `${pending.length} PKTs are`} waiting for you. Complete {pending.length === 1 ? 'it' : 'them'} before the due date.
           </p>
         )}
       </div>
 
       {result && (
-        <div className={`${CARD} border-2 ${result.passed ? 'border-emerald-300 dark:border-emerald-500/40' : 'border-rose-300 dark:border-rose-500/40'}`} role="status">
-          <div className="flex items-start gap-3">
-            {result.passed ? <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" /> : <XCircle className="w-6 h-6 text-rose-600 shrink-0" />}
+        <div className={`panel ${result.passed ? 'panel-good' : 'panel-bad'}`} role="status">
+          <div className="row top">
+            {result.passed ? <CheckCircle2 className="icon is-good-text" /> : <XCircle className="icon is-missed-text" />}
             <div>
-              <p className="text-sm font-bold text-slate-950 dark:text-fg">
+              <p className="strong">
                 {result.topic}: {result.score} of {result.total} ({Math.round((result.score / result.total) * 1000) / 10}%) · {result.passed ? 'Passed' : 'Not passed'}
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="note">
                 Passing marks: {result.passingMarks}. {SUBMIT_REASON_LABEL[result.reason] || ''}
               </p>
             </div>
-            <button onClick={() => setResult(null)} className="ml-auto text-xs text-slate-500 hover:underline">Close</button>
+            <button onClick={() => setResult(null)} className="link push">Close</button>
           </div>
         </div>
       )}
 
       {unsent && (
-        <div className="rounded-lg px-4 py-2.5 text-xs font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300" role="status">
+        <div className="notice notice-block notice-warning" role="status">
           Sending your answers for "{unsent.topic}". They are kept on this device until the server has them. Keep this page open.
         </div>
       )}
-      {error && <div className="rounded-lg px-4 py-2.5 text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">{error}</div>}
-      {!items && !error && <div className={`${CARD} text-xs text-slate-500`}>Loading your PKTs...</div>}
+      {error && <div className="notice notice-block notice-danger">{error}</div>}
+      {!items && !error && <div className="panel note">Loading your PKTs...</div>}
 
       {items && (
-        <div className={`${CARD} !p-0 overflow-x-auto`}>
-          <table className="w-full text-xs">
-            <thead className="bg-slate-50 dark:bg-white/5 text-slate-500 dark:text-slate-400">
+        <div className="panel sheet-scroll">
+          <table className="sheet">
+            <thead>
               <tr>
                 {['PKT Sr. No.', 'PKT Topic', 'PKT Date', 'PKT Due Date', 'PKT Duration', 'Questions', 'Passing Marks', 'Status', ''].map((h) => (
-                  <th key={h} className="text-left font-bold uppercase tracking-wide text-[10px] px-3 py-2 whitespace-nowrap">{h}</th>
+                  <th key={h}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {items.length === 0 && (
-                <tr><td colSpan={9} className="px-3 py-6 text-center text-slate-500">No PKTs yet. They appear here when a trainer adds one for you.</td></tr>
+                <tr><td colSpan={9} className="muted">No PKTs yet. They appear here when a trainer adds one for you.</td></tr>
               )}
               {items.map((p) => (
-                <tr key={p.id} className="border-t border-slate-100 dark:border-line">
-                  <td className="px-3 py-2 font-mono">{p.id}</td>
-                  <td className="px-3 py-2 font-semibold text-slate-900 dark:text-fg">{p.topic}</td>
-                  <td className="px-3 py-2 whitespace-nowrap">{fmtDate(p.pktDate)}</td>
-                  <td className="px-3 py-2 whitespace-nowrap">{fmtDate(p.dueDate)}</td>
-                  <td className="px-3 py-2 whitespace-nowrap">{p.durationMin} min</td>
-                  <td className="px-3 py-2">{p.questionCount}</td>
-                  <td className="px-3 py-2">{p.passingMarks}</td>
-                  <td className="px-3 py-2 whitespace-nowrap">
-                    <span className={`px-2 py-0.5 rounded font-bold ${STATUS_CLASS[p.status] || ''}`}>
+                <tr key={p.id}>
+                  <td>{p.id}</td>
+                  <td className="strong">{p.topic}</td>
+                  <td>{fmtDate(p.pktDate)}</td>
+                  <td>{fmtDate(p.dueDate)}</td>
+                  <td>{p.durationMin} min</td>
+                  <td>{p.questionCount}</td>
+                  <td>{p.passingMarks}</td>
+                  <td>
+                    <span className={p.status === 'completed' && !p.passed ? 'tag tag-bad' : STATUS_CLASS[p.status] || 'tag'}>
                       {p.status === 'completed' ? `${p.score} / ${p.questionCount} · ${p.passed ? 'Passed' : 'Not passed'}` : p.status === 'upcoming' ? `Opens ${fmtDate(p.pktDate)}` : PKT_STATUS_LABEL[p.status]}
                     </span>
-                    {p.status === 'in_progress' && unsent?.pktId !== p.id && <span className="block text-[10px] text-slate-500 mt-0.5">Open on another screen; ends when its time is up</span>}
+                    {p.status === 'in_progress' && unsent?.pktId !== p.id && <span className="note line">Open on another screen; ends when its time is up</span>}
                     {p.status === 'completed' && p.submitReason && p.submitReason !== 'submitted' && (
-                      <span className="block text-[10px] text-slate-500 mt-0.5">{SUBMIT_REASON_LABEL[p.submitReason]}</span>
+                      <span className="note line">{SUBMIT_REASON_LABEL[p.submitReason]}</span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right">
+                  <td>
                     {p.status === 'open' && (
-                      <button className={primary} onClick={() => { setConfirming(p); setAgreed(false); setResult(null); setStartError(null); }}>Start PKT</button>
+                      <button className="btn btn-primary" onClick={() => { setConfirming(p); setAgreed(false); setResult(null); setStartError(null); }}>Start PKT</button>
                     )}
                   </td>
                 </tr>
@@ -225,25 +222,25 @@ export function TrainingsTab({ getIdToken, onChanged }: TrainingsTabProps) {
       )}
 
       {confirming && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Before you start">
-          <div className="bg-white dark:bg-panel rounded-2xl max-w-lg w-full p-6 shadow-2xl">
-            <h3 className="text-base font-bold text-slate-950 dark:text-fg flex items-center gap-2"><AlertTriangle className="w-5 h-5 text-amber-500" /> Before you start PKT {confirming.id}</h3>
-            <p className="text-sm font-semibold text-slate-800 dark:text-fg mt-2">{confirming.topic}</p>
-            <ul className="mt-3 space-y-2 text-xs text-slate-700 dark:text-slate-300 list-disc pl-5">
+        <div className="overlay" role="dialog" aria-modal="true" aria-label="Before you start">
+          <div className="dialog">
+            <h3 className="row"><AlertTriangle className="icon is-warn-text" /> Before you start PKT {confirming.id}</h3>
+            <p className="strong space-above">{confirming.topic}</p>
+            <ul className="stack-tight bullets space-above">
               <li>You have <strong>{confirming.durationMin} minutes</strong> for {confirming.questionCount} questions. The timer starts as soon as you press Start and does not stop.</li>
               <li><strong>Do not leave this page.</strong> Switching to another tab or window, minimising, reloading or closing the page <strong>submits the PKT at once</strong> with the answers you have given.</li>
               <li>You can take this PKT <strong>only once</strong>. It cannot be taken again.</li>
               <li>When the time runs out, your answers are submitted automatically.</li>
               <li>You need <strong>{confirming.passingMarks} of {confirming.questionCount}</strong> marks to pass (1 mark per question).</li>
             </ul>
-            <label className="mt-4 flex items-start gap-2 text-xs font-semibold text-slate-800 dark:text-fg">
-              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5" />
+            <label className="row top space-above">
+              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="input" />
               I have read this. I have {confirming.durationMin} minutes and will stay on this page until I submit.
             </label>
-            {startError && <p className="mt-3 text-xs font-semibold text-rose-700 dark:text-rose-300" role="alert">{startError}</p>}
-            <div className="mt-5 flex justify-end gap-2">
-              <button className={outline} onClick={() => setConfirming(null)} disabled={busy}>Not now</button>
-              <button className={primary} onClick={start} disabled={!agreed || busy}>{busy ? 'Starting...' : 'Start PKT'}</button>
+            {startError && <p className="is-missed-text space-above" role="alert">{startError}</p>}
+            <div className="row end space-above">
+              <button className="btn" onClick={() => setConfirming(null)} disabled={busy}>Not now</button>
+              <button className="btn btn-primary" onClick={start} disabled={!agreed || busy}>{busy ? 'Starting...' : 'Start PKT'}</button>
             </div>
           </div>
         </div>
@@ -382,55 +379,55 @@ function PktAttempt({ attempt, getIdToken, onDone }: { attempt: PktAttemptDTO; g
   const mm = String(Math.floor(left / 60)).padStart(2, '0');
   const ss = String(left % 60).padStart(2, '0');
   return (
-    <div className="space-y-4">
-      <div className={`${CARD} !p-4 sticky top-2 z-30 flex flex-wrap items-center gap-3 border-2 border-accent`}>
+    <div className="stack">
+      <div className="panel pkt-bar row">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">PKT {attempt.pkt.id}</p>
-          <p className="text-sm font-bold text-slate-950 dark:text-fg">{attempt.pkt.topic}</p>
+          <p className="note">PKT {attempt.pkt.id}</p>
+          <p className="strong">{attempt.pkt.topic}</p>
         </div>
-        <span className="text-xs text-slate-500">{answered} of {attempt.questions.length} answered</span>
-        <span className={`ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-mono text-base font-bold ${left <= 60 ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300' : 'bg-slate-100 text-slate-800 dark:bg-white/10 dark:text-fg'}`} aria-label="Time left">
-          <Clock className="w-4 h-4" /> {mm}:{ss}
+        <span className="note">{answered} of {attempt.questions.length} answered</span>
+        <span className={`tag timer push ${left <= 60 ? 'tag-bad' : ''}`} aria-label="Time left">
+          <Clock className="icon" /> {mm}:{ss}
         </span>
         {sending ? (
-          <span className="text-xs font-semibold text-slate-800 dark:text-fg">Submitting...</span>
+          <span className="strong">Submitting...</span>
         ) : askSubmit ? (
-          <span className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-slate-800 dark:text-fg">
+          <span className="row">
+            <span className="strong">
               {attempt.questions.length - answered ? `${attempt.questions.length - answered} not answered. ` : ''}Submit now? Answers cannot be changed after this.
             </span>
-            <button className={primary} onClick={() => send('submitted')}>Yes, submit</button>
-            <button className={outline} onClick={() => setAskSubmit(false)}>Keep going</button>
+            <button className="btn btn-primary" onClick={() => send('submitted')}>Yes, submit</button>
+            <button className="btn" onClick={() => setAskSubmit(false)}>Keep going</button>
           </span>
         ) : (
-          <button className={primary} onClick={() => setAskSubmit(true)}>
+          <button className="btn btn-primary" onClick={() => setAskSubmit(true)}>
             Submit
           </button>
         )}
         {waiting ? (
-          <div className="w-full flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300" role="alert">
+          <div className="notice notice-block notice-warning row" role="alert">
             <span>Your answers have not reached the server yet. They are kept on this device and sent again by themselves. Keep this page open and check your connection.</span>
-            <button className={outline} onClick={() => tryNow.current?.()}>Try now</button>
+            <button className="btn" onClick={() => tryNow.current?.()}>Try now</button>
           </div>
         ) : (
-          <p className="w-full text-[11px] font-semibold text-amber-700 dark:text-amber-300">Stay on this page. Leaving it submits the PKT straight away.</p>
+          <p className="is-warn-text">Stay on this page. Leaving it submits the PKT straight away.</p>
         )}
       </div>
-      <fieldset disabled={sending} className="space-y-4 min-w-0">
+      <fieldset disabled={sending} className="stack">
 
       {attempt.questions.map((q) => (
         <div key={q.qNo} className={CARD}>
-          <p className="text-sm font-semibold text-slate-950 dark:text-fg">
-            <span className="text-slate-500 mr-2">{q.qNo}.</span>
+          <p className="strong">
+            <span className="muted">{q.qNo}.</span>{' '}
             {q.question}
           </p>
           {q.kind === 'MCQ' ? (
-            <div className="mt-3 grid sm:grid-cols-2 gap-2">
+            <div className="cols-2 space-above">
               {q.options.map((o, i) => {
                 const v = String(i + 1);
                 const on = answers[String(q.qNo)] === v;
                 return (
-                  <label key={i} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm cursor-pointer ${on ? 'border-accent bg-accent/10' : 'border-slate-200 dark:border-line hover:bg-slate-50 dark:hover:bg-hover'}`}>
+                  <label key={i} className="choice">
                     <input type="radio" name={`q${q.qNo}`} checked={on} onChange={() => setAnswer(q.qNo, v)} />
                     <span>{o}</span>
                   </label>
@@ -439,7 +436,7 @@ function PktAttempt({ attempt, getIdToken, onDone }: { attempt: PktAttemptDTO; g
             </div>
           ) : (
             <textarea
-              className="mt-3 w-full min-h-[110px] rounded-lg border border-slate-300 dark:border-line bg-white dark:bg-panel text-sm p-3"
+              className="input input-wide input-area space-above"
               placeholder="Write your answer here"
               value={answers[String(q.qNo)] || ''}
               maxLength={5000}

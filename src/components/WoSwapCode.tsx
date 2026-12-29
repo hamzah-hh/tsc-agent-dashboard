@@ -4,11 +4,6 @@ import { RosterTotpResponse, SwapOptionsResponse, addDays, dayLabel, weekStart }
 import { newRequestId, rosterApi } from '../utils/rosterApi';
 import { CARD } from './MetricTile';
 
-const field = 'w-full border border-slate-300 dark:border-line bg-white dark:bg-panel text-slate-800 dark:text-fg rounded-lg px-3 py-1.5 text-xs';
-const label = 'block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1';
-const primary = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-900 text-white dark:bg-accent dark:text-on-accent disabled:opacity-50 disabled:cursor-not-allowed';
-const outline = 'px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-line text-slate-700 dark:text-fg-2 hover:bg-slate-50 dark:hover:bg-hover disabled:opacity-50';
-const title = 'text-sm font-bold text-slate-950 dark:text-fg flex items-center gap-2';
 
 const digits = (v: string) => v.replace(/\D/g, '').slice(0, 6);
 
@@ -21,7 +16,7 @@ function CodeInput({ id, value, onChange }: { id: string; value: string; onChang
       inputMode="numeric"
       autoComplete="off"
       placeholder="6 digits"
-      className={`${field} !text-base font-mono tracking-[0.3em]`}
+      className="input input-wide code-input"
     />
   );
 }
@@ -29,7 +24,7 @@ function CodeInput({ id, value, onChange }: { id: string; value: string; onChang
 function Message({ message }: { message: { ok: boolean; text: string } | null }) {
   if (!message) return null;
   return (
-    <p role="status" className={`mt-3 text-xs font-semibold ${message.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300'}`}>
+    <p role="status" className={`space-above ${message.ok ? 'is-good-text' : 'is-missed-text'}`}>
       {message.text}
     </p>
   );
@@ -53,10 +48,10 @@ function SetupQr({ url }: { url: string }) {
     };
   }, [url]);
 
-  if (failed) return <p className="font-semibold text-rose-600 dark:text-rose-300">The QR code could not be shown. Use the setup key below.</p>;
+  if (failed) return <p className="is-missed-text">The QR code could not be shown. Use the setup key below.</p>;
   // white behind it in both themes, so the camera can read it
   return (
-    <div className="w-[220px] h-[220px] mx-auto rounded-lg bg-white border border-slate-200 dark:border-line overflow-hidden">
+    <div className="qr">
       {image && <img src={image} alt="QR code to scan with Google Authenticator" width={220} height={220} />}
     </div>
   );
@@ -74,19 +69,19 @@ function SetupKey({ secret }: { secret: string }) {
     }
   };
   return (
-    <details className="rounded-lg border border-slate-200 dark:border-line px-3 py-2">
-      <summary className="cursor-pointer font-semibold">Cannot scan, or using the dashboard on this phone?</summary>
-      <ol className="list-decimal pl-4 mt-2 space-y-1">
+    <details className="well">
+      <summary className="strong">Cannot scan, or using the dashboard on this phone?</summary>
+      <ol className="stack-tight bullets space-above">
         <li>Copy the key below.</li>
         <li>In Google Authenticator, tap <strong>+</strong>, then <strong>Enter a setup key</strong>.</li>
         <li>Account name: <strong>TSC Roster</strong>. Paste the key. Type of key: <strong>Time based</strong>. Tap <strong>Add</strong>.</li>
         <li>Come back here and enter the 6 digits in the box below.</li>
       </ol>
-      <p className="mt-2 font-mono text-sm font-bold text-slate-950 dark:text-fg break-words select-all rounded-lg bg-slate-100 dark:bg-raised px-3 py-2">
+      <p className="well break-any select-all strong space-above">
         {secret.match(/.{1,4}/g)!.join(' ')}
       </p>
-      <button type="button" onClick={copy} className={`${outline} mt-2`}>Copy key</button>
-      {copied !== null && <span role="status" className="ml-2 font-semibold">{copied ? 'Copied.' : 'Could not copy. Select the key and copy it.'}</span>}
+      <button type="button" onClick={copy} className="btn">Copy key</button>
+      {copied !== null && <span role="status" className="strong">{copied ? 'Copied.' : 'Could not copy. Select the key and copy it.'}</span>}
     </details>
   );
 }
@@ -182,18 +177,18 @@ export function WoSwapCards({ getIdToken, version, onSwapped, swapWaiting }: { g
   return (
     <>
       <div className={CARD}>
-        <h3 className={`${title} mb-1`}>
-          <ArrowLeftRight className="w-4 h-4" /> WO Swap
+        <h3 className="row">
+          <ArrowLeftRight className="icon" /> WO Swap
         </h3>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">
+        <p className="note space-below">
           Agree it with your colleague first. Ask your TL which day your colleague has off: the app does not show other agents' weekly offs. Then pick your day, your colleague and their day, and enter the code from their Google Authenticator. Your TL then approves the swap.
         </p>
         {options === null ? (
-          <p className="text-xs text-slate-500 dark:text-slate-400">Loading...</p>
+          <p className="note">Loading...</p>
         ) : mine.length === 0 || colleagues.length === 0 ? (
           // Just after a swap was sent, its own message says what happens next; no contradicting line under it
           message?.ok ? null : (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="note">
               {mine.length === 0
                 ? swapWaiting
                   ? 'Your swap request is waiting for your TL (see Swaps below). Your weekly off stays as it is until they decide.'
@@ -202,11 +197,11 @@ export function WoSwapCards({ getIdToken, version, onSwapped, swapWaiting }: { g
             </p>
           )
         ) : (
-          <form onSubmit={confirmSwap} className="space-y-3">
+          <form onSubmit={confirmSwap} className="stack-tight">
             {mine.length > 1 && (
               <div>
-                <label htmlFor="swap-give" className={label}>1. Your weekly off to give</label>
-                <select id="swap-give" value={give} onChange={(e) => { setGive(e.target.value); setTheirDay(''); setCode(''); setMessage(null); }} className={field}>
+                <label htmlFor="swap-give" className="field-label">1. Your weekly off to give</label>
+                <select id="swap-give" value={give} onChange={(e) => { setGive(e.target.value); setTheirDay(''); setCode(''); setMessage(null); }} className="input input-wide">
                   <option value="">Select your day</option>
                   {mine.map((m) => (
                     <option key={m.entryId} value={m.entryId}>{dayLabel(m.day)}</option>
@@ -215,14 +210,14 @@ export function WoSwapCards({ getIdToken, version, onSwapped, swapWaiting }: { g
               </div>
             )}
             {mine.length === 1 && myWo && (
-              <p className="text-xs text-slate-800 dark:text-fg">
+              <p className="note">
                 1. Your weekly off to give: <strong>{dayLabel(myWo.day)}</strong>
               </p>
             )}
             {myWo && (
               <div>
-                <label htmlFor="swap-agent" className={label}>2. Colleague</label>
-                <select id="swap-agent" value={partner} onChange={(e) => { setPartner(e.target.value); setCode(''); setMessage(null); }} className={field}>
+                <label htmlFor="swap-agent" className="field-label">2. Colleague</label>
+                <select id="swap-agent" value={partner} onChange={(e) => { setPartner(e.target.value); setCode(''); setMessage(null); }} className="input input-wide">
                   <option value="">Select a colleague</option>
                   {colleagues.map((c) => (
                     <option key={c.agentEmail} value={c.agentEmail} disabled={c.ready === false}>
@@ -234,8 +229,8 @@ export function WoSwapCards({ getIdToken, version, onSwapped, swapWaiting }: { g
             )}
             {myWo && mate && (
               <div>
-                <label htmlFor="swap-their-day" className={label}>3. {mate.agentName}'s weekly off (ask your TL)</label>
-                <select id="swap-their-day" value={theirDay} onChange={(e) => { setTheirDay(e.target.value); setCode(''); setMessage(null); }} className={field}>
+                <label htmlFor="swap-their-day" className="field-label">3. {mate.agentName}'s weekly off (ask your TL)</label>
+                <select id="swap-their-day" value={theirDay} onChange={(e) => { setTheirDay(e.target.value); setCode(''); setMessage(null); }} className="input input-wide">
                   <option value="">Select their day</option>
                   {weekDays.map((d) => (
                     <option key={d} value={d}>{dayLabel(d)}</option>
@@ -244,13 +239,13 @@ export function WoSwapCards({ getIdToken, version, onSwapped, swapWaiting }: { g
               </div>
             )}
             {myWo && mate && theirDay && (
-              <div className="rounded-lg border border-slate-200 dark:border-line p-3 space-y-2">
-                <p className="text-xs text-slate-800 dark:text-fg">
+              <div className="well stack-tight">
+                <p className="note">
                   You get <strong>{dayLabel(theirDay)}</strong>. {mate.agentName} gets <strong>{dayLabel(myWo.day)}</strong>.
                 </p>
-                <label htmlFor="swap-code" className={label}>4. {mate.agentName}'s code</label>
+                <label htmlFor="swap-code" className="field-label">4. {mate.agentName}'s code</label>
                 <CodeInput id="swap-code" value={code} onChange={setCode} />
-                <button type="submit" disabled={busy || code.length !== 6} className={primary}>
+                <button type="submit" disabled={busy || code.length !== 6} className="btn btn-primary">
                   Confirm swap
                 </button>
               </div>
@@ -262,37 +257,37 @@ export function WoSwapCards({ getIdToken, version, onSwapped, swapWaiting }: { g
 
       {enrolled !== null && (
         <div className={CARD}>
-          <h3 className={`${title} mb-1`}>
-            <KeyRound className="w-4 h-4" /> My swap code
+          <h3 className="row">
+            <KeyRound className="icon" /> My swap code
           </h3>
           {enrolled ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="note">
               Set up. When you agree to a swap, give your colleague the 6 digits showing under TSC Roster in Google Authenticator. Only share them for a swap you agreed to. Changed phones? Ask your TL to reset it.
             </p>
           ) : !setup ? (
             <>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+              <p className="note space-below">
                 Set this up once so colleagues can swap with you. It takes about two minutes. You need your phone with Google Authenticator.
               </p>
-              <button type="button" onClick={startSetup} className={primary}>Set up my code</button>
+              <button type="button" onClick={startSetup} className="btn btn-primary">Set up my code</button>
             </>
           ) : (
-            <form onSubmit={finishSetup} className="space-y-3 text-xs text-slate-700 dark:text-slate-300">
-              <ol className="list-decimal pl-4 space-y-1">
+            <form onSubmit={finishSetup} className="stack-tight">
+              <ol className="stack-tight bullets">
                 <li>On your phone, install <strong>Google Authenticator</strong> (by Google LLC) from the Play Store or the App Store.</li>
                 <li>Open it and tap <strong>+</strong>, then <strong>Scan a QR code</strong>. Allow the camera if asked.</li>
                 <li>Point the phone at this code. An entry named <strong>TSC Roster</strong> appears with 6 digits.</li>
               </ol>
               <SetupQr url={setup.url} />
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="note">
                 Do not photograph or share this code or key. Started again? Delete the older TSC Roster entry in Google Authenticator first.
               </p>
               <SetupKey secret={setup.secret} />
-              <label htmlFor="setup-code" className={label}>4. Enter the 6 digits showing under TSC Roster now</label>
+              <label htmlFor="setup-code" className="field-label">4. Enter the 6 digits showing under TSC Roster now</label>
               <CodeInput id="setup-code" value={setupCode} onChange={setSetupCode} />
-              <div className="flex gap-2">
-                <button type="submit" disabled={setupCode.length !== 6} className={primary}>Confirm</button>
-                <button type="button" onClick={() => setSetup(null)} className={outline}>Close</button>
+              <div className="row">
+                <button type="submit" disabled={setupCode.length !== 6} className="btn btn-primary">Confirm</button>
+                <button type="button" onClick={() => setSetup(null)} className="btn">Close</button>
               </div>
             </form>
           )}
@@ -336,24 +331,24 @@ export function SwapCodeResetCard({ getIdToken }: { getIdToken: () => Promise<st
   if (!data?.available) return null;
   return (
     <div className={CARD}>
-      <h3 className={`${title} mb-1`}>
-        <KeyRound className="w-4 h-4" /> Swap codes
+      <h3 className="row">
+        <KeyRound className="icon" /> Swap codes
       </h3>
-      <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2">Agents who have set up their code. Reset one if they changed or lost their phone.</p>
+      <p className="note space-below">Agents who have set up their code. Reset one if they changed or lost their phone.</p>
       {!data.agents?.length ? (
-        <p className="text-xs text-slate-500 dark:text-slate-400">Nobody has set one up yet.</p>
+        <p className="note">Nobody has set one up yet.</p>
       ) : (
-        <ul className="divide-y divide-slate-100 dark:divide-line max-h-64 overflow-y-auto">
+        <ul className="divided scroll-y">
           {data.agents.map((a) => (
-            <li key={a.email} className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-semibold text-slate-900 dark:text-fg">{a.name}</span>
+            <li key={a.email} className="row between">
+              <span className="strong">{a.name}</span>
               {asking === a.email ? (
-                <span className="flex gap-2">
-                  <button type="button" onClick={() => reset(a.email, a.name)} className={primary}>Yes, reset</button>
-                  <button type="button" onClick={() => setAsking(null)} className={outline}>Keep</button>
+                <span className="row">
+                  <button type="button" onClick={() => reset(a.email, a.name)} className="btn btn-primary">Yes, reset</button>
+                  <button type="button" onClick={() => setAsking(null)} className="btn">Keep</button>
                 </span>
               ) : (
-                <button type="button" onClick={() => setAsking(a.email)} className={outline}>Reset</button>
+                <button type="button" onClick={() => setAsking(a.email)} className="btn">Reset</button>
               )}
             </li>
           ))}
