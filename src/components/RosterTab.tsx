@@ -38,6 +38,7 @@ interface RosterTabProps {
 
 export const CHIP: Record<string, string> = {
   approved: 'tag tag-good',
+  woApproved: 'tag tag-off',
   pending: 'tag tag-warn',
   plApproved: 'tag tag-info',
   ohApproved: 'tag tag-info',
@@ -48,7 +49,7 @@ export const statusText = (e: Pick<RosterEntryDTO, 'status' | 'kind' | 'cancelRe
   e.cancelRequested ? `${e.kind} · cancel waiting for TL` : e.status === 'pending' ? `${e.kind} · waiting for TL` : e.status === 'approved' ? e.kind : `${e.kind} · ${e.status}`;
 
 export const chipClass = (e: Pick<RosterEntryDTO, 'status' | 'kind' | 'cancelRequested'>) =>
-  e.status === 'pending' || e.cancelRequested ? CHIP.pending : e.status === 'approved' ? (e.kind === 'PL' ? CHIP.plApproved : e.kind === 'OH' ? CHIP.ohApproved : CHIP.approved) : CHIP.closed;
+  e.status === 'pending' || e.cancelRequested ? CHIP.pending : e.status === 'approved' ? (e.kind === 'PL' ? CHIP.plApproved : e.kind === 'OH' ? CHIP.ohApproved : CHIP.woApproved) : CHIP.closed;
 
 /** The agent's roster: a whole pay cycle or month at a time for weekly offs and planned leave, requests and inbox. */
 export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged }: RosterTabProps) {
@@ -175,7 +176,7 @@ export function RosterTab({ getIdToken, agentEmail, readOnly = false, onChanged 
   }
   const inPeriod = active.filter((e) => e.day >= shown.from && e.day <= shown.to);
   const totals = [
-    { label: 'Weekly off', n: inPeriod.filter((e) => e.kind === 'WO' && e.status === 'approved').length, cls: CHIP.approved },
+    { label: 'Weekly off', n: inPeriod.filter((e) => e.kind === 'WO' && e.status === 'approved').length, cls: CHIP.woApproved },
     { label: 'Planned leave', n: inPeriod.filter((e) => e.kind === 'PL' && e.status === 'approved').length, cls: CHIP.plApproved },
     ...(inPeriod.some((e) => e.kind === 'OH') ? [{ label: 'Optional holiday', n: inPeriod.filter((e) => e.kind === 'OH' && e.status === 'approved').length, cls: CHIP.ohApproved }] : []),
     { label: 'Waiting for TL (?)', n: inPeriod.filter((e) => e.status === 'pending').length, cls: CHIP.pending },

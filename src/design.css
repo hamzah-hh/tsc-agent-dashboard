@@ -34,6 +34,7 @@
   --danger-soft: #fdeeee;
   --info: #24698c;
   --info-soft: #e0f1f8;
+  --off-soft: #e3e5e9;
   --focus: #2f89b4;
   --float: 0 12px 32px rgb(18 32 63 / 0.14);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -70,6 +71,7 @@
   --danger-soft: rgb(255 139 143 / 0.12);
   --info: #9edff5;
   --info-soft: rgb(158 223 245 / 0.12);
+  --off-soft: #3a404d;
   --focus: #9edff5;
   --float: 0 12px 32px rgb(0 0 0 / 0.45);
 }
@@ -463,6 +465,7 @@ input[type="file"]::file-selector-button { height: 36px; margin-right: 12px; pad
 .tag-warn { background: var(--warning-soft); color: var(--warning); }
 .tag-bad { background: var(--danger-soft); color: var(--danger); }
 .tag-info { background: var(--info-soft); color: var(--info); }
+.tag-off { background: var(--off-soft); color: var(--fg-2); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--fg-faint); }
 .dot-good { background: var(--success); }
 .dot-bad { background: var(--danger); }
@@ -491,7 +494,7 @@ button.day:not(:disabled):hover { border-color: var(--line-strong); }
 .day.is-outside { border-color: transparent; background: none; color: var(--fg-faint); }
 .day.is-weekend { background: var(--raised); }
 .day.is-full { background: var(--danger-soft); border-color: transparent; }
-.day.is-off { background: var(--success-soft); border-color: transparent; color: var(--success); }
+.day.is-off { background: var(--off-soft); border-color: transparent; color: var(--fg-2); }
 .day.is-leave { background: var(--info-soft); border-color: transparent; color: var(--info); }
 .day.is-waiting { background: var(--warning-soft); border-color: transparent; color: var(--warning); }
 .day.is-past { cursor: default; opacity: 0.75; }
@@ -510,7 +513,7 @@ button.day:not(:disabled):hover { border-color: var(--line-strong); }
 .roster small { display: block; font-weight: 400; color: var(--fg-muted); }
 .roster .is-weekend { background: var(--raised); }
 .roster .is-today { border-bottom: 2px solid var(--accent); }
-.roster .is-weekend .tag:not(.tag-good, .tag-warn, .tag-bad, .tag-info) { background: var(--panel); }
+.roster .is-weekend .tag:not(.tag-good, .tag-warn, .tag-bad, .tag-info, .tag-off) { background: var(--panel); }
 .roster .tag { height: 22px; padding: 0 5px; border-radius: 6px; font-size: 11px; }
 
 .shift-days .day { min-height: 60px; }
