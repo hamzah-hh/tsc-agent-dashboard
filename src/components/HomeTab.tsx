@@ -15,6 +15,8 @@ interface HomeTabProps {
   /** The revenue plan (HO / Store agents); Pre Sales have none. */
   plan: Plan | null;
   isPreSales: boolean;
+  /** False when these agents have no incentive in this cycle: nothing about payouts is shown. */
+  paid: boolean;
   getIdToken: () => Promise<string>;
 }
 
@@ -22,7 +24,7 @@ interface HomeTabProps {
  * Home: one page with every metric for the agent, not only the ones that feed the incentive. Day-by-day
  * figures follow the date range (month to date by default); quality, class and incentive are for the cycle.
  */
-export function HomeTab({ agentRecord, plan, isPreSales, getIdToken }: HomeTabProps) {
+export function HomeTab({ agentRecord, plan, isPreSales, paid, getIdToken }: HomeTabProps) {
   const { breaks: allBreaks, error: breaksError } = useAgentBreaks(getIdToken, agentRecord?.officialEmail || '');
 
   const allDaily = useMemo(() => [...(agentRecord?.daily || [])].sort((a, b) => b.date.localeCompare(a.date)), [agentRecord]);
@@ -76,7 +78,7 @@ export function HomeTab({ agentRecord, plan, isPreSales, getIdToken }: HomeTabPr
   return (
     <div className="stack">
       {/* Incentive earned: the cycle's payout so far, with what it is made of */}
-      <div className="hero">
+      {paid && (<div className="hero">
         <div className="hero-top">
           <div>
             <p className="hero-label">Incentive earned this cycle</p>
@@ -94,12 +96,12 @@ export function HomeTab({ agentRecord, plan, isPreSales, getIdToken }: HomeTabPr
         {!isPreSales && result && plan && (
           <ClassMeter plan={plan} sales={agentRecord.totals?.sales ?? 0} achievementPct={result.achievementPct} className={result.className} />
         )}
-      </div>
+      </div>)}
 
       <div className="pagehead">
         <div>
           <h2 className="section-title">Your figures</h2>
-          <p>Daily figures cover {rangeLabel(from, to)}. Target, quality and incentive cover the whole cycle.</p>
+          <p>Daily figures cover {rangeLabel(from, to)}. {isPreSales ? (paid ? 'Quality and incentive cover' : 'Quality covers') : paid ? 'Target, quality and incentive cover' : 'Target and quality cover'} the whole cycle.</p>
         </div>
         <DateRangeFilter from={from} to={to} min={firstDay} max={lastDay} onChange={setRange} />
       </div>
@@ -115,17 +117,17 @@ export function HomeTab({ agentRecord, plan, isPreSales, getIdToken }: HomeTabPr
         </TileGroup>
       )}
 
-      <TileGroup title={isPreSales ? 'Incentive' : 'Target and incentive'}>
+      {(paid || !isPreSales) && <TileGroup title={isPreSales ? 'Incentive' : paid ? 'Target and incentive' : 'Target'}>
         {!isPreSales && plan && (
           <>
             <Tile label="Assigned target" value={formatCurrencyINR(plan.target)} />
             <Tile label="Achieved" value={`${formatNumberINR(result?.achievementPct ?? 0, 1)}%`} sub={formatCurrencyINR(agentRecord.totals?.sales ?? 0)} />
             <Tile label="Gap to target" value={formatCurrencyINR(Math.max(0, plan.target - (agentRecord.totals?.sales ?? 0)))} />
-            <Tile label="Class" value={result?.className ?? '-'} />
+            {paid && <Tile label="Class" value={result?.className ?? '-'} />}
           </>
         )}
-        <Tile label="Projected incentive" value={formatCurrencyINR(result?.total ?? 0)} sub="From the cycle's run-rate" />
-      </TileGroup>
+        {paid && <Tile label="Projected incentive" value={formatCurrencyINR(result?.total ?? 0)} sub="From the cycle's run-rate" />}
+      </TileGroup>}
 
       <TileGroup title="Calls and talk time">
         {isPreSales ? (

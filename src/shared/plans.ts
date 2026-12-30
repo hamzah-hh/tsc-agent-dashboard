@@ -1,4 +1,5 @@
 import { Cycle, Plan, PreSalesIncentiveKey, PreSalesPlan, RevenueIncentiveKey } from './types';
+import { REVENUE_TYPES } from './cycleRules';
 
 export const standardClasses = [
   { name: 'NQ', abovePct: 0, rate: 0 },
@@ -113,6 +114,13 @@ export function ladderLabel(l: { step: number; minPct: number; below100: boolean
 /** True unless the plan switched this incentive type off for the cycle. */
 export function isOn(plan: { disabled?: string[] } | null | undefined, key: RevenueIncentiveKey | PreSalesIncentiveKey): boolean {
   return !(plan?.disabled || []).includes(key);
+}
+
+/** False when nothing in the plan pays: these agents have no incentive in this cycle. */
+export function paysIncentive(plan: Plan | PreSalesPlan): boolean {
+  if ('talkSeconds' in plan) return isOn(plan, 'calls') || isOn(plan, 'talkSeconds');
+  // The ladder and the kicker pay nothing without settings, whatever their switch says
+  return REVENUE_TYPES.some((t) => isOn(plan, t.key) && (t.key !== 'ladder' || plan.ladder) && (t.key !== 'kicker' || plan.kicker));
 }
 
 export function isSlabPlan(plan: Plan | null | undefined): boolean {

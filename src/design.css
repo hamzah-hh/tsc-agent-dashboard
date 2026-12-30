@@ -231,6 +231,7 @@ a.link { display: inline-flex; align-items: center; gap: 4px; }
 .hero-side { text-align: right; }
 .hero-side strong { display: block; font-size: 32px; line-height: 1.2; font-weight: 700; }
 .hero-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px 32px; margin: 28px 0 0; padding-top: 24px; border-top: 1px solid var(--hero-line); }
+.hero-facts:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .hero-facts dt { font-size: 13px; color: var(--hero-2); }
 .hero-facts dd { margin: 2px 0 0; font-size: 20px; font-weight: 600; }
 

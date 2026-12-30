@@ -28,6 +28,7 @@ import { broadcastPush } from './server-push';
 import { buildTeamRevenue } from './src/shared/revenue';
 import { overviewTier } from './src/shared/businessOverview';
 import { loadBusinessOverview } from './server-business-overview';
+import { getPreSalesPlan, paysIncentive } from './src/shared/plans';
 import { compareByRevenue, isTestAgentIdentifier, rankRevenueRows } from './src/shared/leaderboard';
 import { AgentLeaderboardRow, AgentRecord, AppConfig, Cycle, LeaderboardRecord } from './src/shared/types';
 import {
@@ -1263,7 +1264,8 @@ export function createApiApp(options: ApiOptions = {}): express.Express {
       if (identity.role === 'tl') {
         agents = agents.filter((a) => isAgentOfTl(a, user.email, identity.access));
       }
-      return res.json({ agents });
+      const cycle = (await adminDb.collection('cycles').doc(cycleId).get()).data() as Cycle | undefined;
+      return res.json({ agents, preSalesPaid: paysIncentive(getPreSalesPlan(cycle)) });
     })
   );
 

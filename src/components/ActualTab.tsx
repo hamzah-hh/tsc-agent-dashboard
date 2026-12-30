@@ -17,7 +17,7 @@ import { csvName, csvStamp } from '../utils/csv';
 import { ExternalLink } from 'lucide-react';
 import { AnimatedCounter } from './AnimatedCounter';
 import { IncentiveRows } from './IncentiveRows';
-import { isOn } from '../shared/plans';
+import { isOn, paysIncentive } from '../shared/plans';
 
 interface ActualTabProps {
   agentRecord: AgentRecord | null;
@@ -110,6 +110,7 @@ export function ActualTab({ agentRecord, plan }: ActualTabProps) {
     }));
 
   const { bonuses } = plan;
+  const paid = paysIncentive(plan);
   const visits = totals.visitsAttributed;
   const visitTiers = [...plan.visitTiers].sort((a, b) => a.min - b.min);
   const topVisits = visitTiers.at(-1)?.min ?? 0;
@@ -117,8 +118,8 @@ export function ActualTab({ agentRecord, plan }: ActualTabProps) {
 
   return (
     <div className="stack">
-      <div className="split">
-        <div className="panel">
+      <div className={paid ? 'split' : undefined}>
+        {paid && (<div className="panel">
           <div className="panel-head">
             <div>
               <h3>Incentive earned</h3>
@@ -129,7 +130,7 @@ export function ActualTab({ agentRecord, plan }: ActualTabProps) {
             </p>
           </div>
           <IncentiveRows result={result} plan={plan} />
-        </div>
+        </div>)}
 
         <div className="panel">
           <div className="panel-head">
@@ -137,10 +138,12 @@ export function ActualTab({ agentRecord, plan }: ActualTabProps) {
             <p className="kpi-figure">{formatCurrencyINR(totals.sales)}</p>
           </div>
           <dl className="rows">
-            <div>
-              <dt>Commission rate</dt>
-              <dd>{(result.rate * 100).toFixed(2)}%</dd>
-            </div>
+            {paid && (
+              <div>
+                <dt>Commission rate</dt>
+                <dd>{(result.rate * 100).toFixed(2)}%</dd>
+              </div>
+            )}
             <div>
               <dt>Orders</dt>
               <dd>{formatNumberINR(totals.orders)}</dd>
@@ -165,7 +168,7 @@ export function ActualTab({ agentRecord, plan }: ActualTabProps) {
         </div>
       </div>
 
-      <div className="quad">
+      {paid && (<div className="quad">
         {isOn(plan, 'quality') && (
           <Kpi
             title="Quality score"
@@ -209,7 +212,7 @@ export function ActualTab({ agentRecord, plan }: ActualTabProps) {
             amount={result.rider.amount}
           />
         )}
-      </div>
+      </div>)}
 
       <div className="panel">
         <div className="panel-head">

@@ -6,7 +6,8 @@ import {
   preSalesMetricsFromTotals,
   resolveAgentType,
 } from './incentive';
-import { defaultHOPlan, defaultPreSalesPlan, defaultSTOREPlan, getRevenuePlan } from './plans';
+import { defaultHOPlan, defaultPreSalesPlan, defaultSTOREPlan, getRevenuePlan, paysIncentive } from './plans';
+import { REVENUE_TYPES } from './cycleRules';
 import { minSalesForClass } from './planning';
 import { AgentRecord, AgentTotals, AgentType, Cycle, Plan, ProcessedMetrics } from './types';
 import { calculateRemainingWorkingDays } from './planning';
@@ -898,6 +899,20 @@ export const testCases: TestCaseDefinition[] = [
       const r = calculatePreSales({ avgCalls: 120, avgTalkSeconds: 300, qualityScore: null }, plan);
       const actual = `eligible=${r.preSales?.eligible} calls=${r.preSales?.calls.amount} talk=${r.preSales?.talk.amount} total=${r.total}`;
       const expected = 'eligible=true calls=1000 talk=0 total=1000';
+      return { passed: actual === expected, expected, actual };
+    },
+  },
+
+  {
+    id: 43,
+    description: 'A whole group switched off: nothing pays, also with empty steps; one type on, or a ladder without settings, is told apart',
+    run: () => {
+      const hoOff: Plan = { ...defaultHOPlan, visitTiers: [], disabled: REVENUE_TYPES.map((t) => t.key) };
+      const psOff = { ...defaultPreSalesPlan, calls: [], talkSeconds: [], disabled: ['calls', 'talkSeconds'] as any };
+      const ho = calculateFromMetrics({ sales: 20000000, avgConnects: 200, avgTalkMinutes: 300, qualityScore: 100, visitsAttributed: 200, absentDays: null, activeDays: 30 }, hoOff);
+      const ps = calculatePreSales({ avgCalls: 200, avgTalkSeconds: 300, qualityScore: 100 }, psOff);
+      const actual = [ho.total, ps.total, paysIncentive(hoOff), paysIncentive(psOff), paysIncentive({ ...hoOff, disabled: hoOff.disabled!.filter((k) => k !== 'ladder') }), paysIncentive({ ...psOff, disabled: ['calls'] }), paysIncentive(defaultHOPlan)].join(' ');
+      const expected = '0 0 false false false true true';
       return { passed: actual === expected, expected, actual };
     },
   },

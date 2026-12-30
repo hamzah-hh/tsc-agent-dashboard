@@ -1289,10 +1289,20 @@ export async function runApiTests() {
     offPlans.HO.disabled = ['revenue', 'quality', 'connects', 'talkMinutes', 'visits'];
     offPlans.PRE_SALES.disabled = ['calls', 'talkSeconds'];
     r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'off-test', create: true, cycle: dec({ name: 'Off test', startDate: '2027-02-01', endDate: '2027-02-28', plans: offPlans }) } });
-    check('switches: a plan with every type off is refused, for HO and Pre Sales', r.status === 400 && /HO plan: at least one incentive type/.test(r.json.error) && /Pre Sales plan: at least one of the two/.test(r.json.error), r.text);
+    check('switches: a whole group can be off (HO without a ladder or kicker, Pre Sales)', r.status === 200, r.text);
+    offPlans.PRE_SALES.calls = [];
+    offPlans.PRE_SALES.talkSeconds = [];
+    offPlans.HO.visitTiers = [];
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'off-test', create: false, cycle: dec({ name: 'Off test', startDate: '2027-02-01', endDate: '2027-02-28', plans: offPlans }) } });
+    check('switches: types that are off may have no steps', r.status === 200, r.text);
+    offPlans.PRE_SALES.disabled = ['talkSeconds'];
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'off-test', create: false, cycle: dec({ name: 'Off test', startDate: '2027-02-01', endDate: '2027-02-28', plans: offPlans }) } });
+    check('switches: a type that is on still needs its steps', r.status === 400 && /calls a day: add at least one step/.test(r.json.error) && !/talk seconds a call: add/.test(r.json.error), r.text);
+    offPlans.PRE_SALES = structuredClone(diwaliCycle.plans.PRE_SALES);
+    offPlans.HO.visitTiers = structuredClone(diwaliCycle.plans.HO.visitTiers);
     offPlans.HO.disabled = ['quality', 'bogus', 'visits'];
     offPlans.PRE_SALES.disabled = ['qualityGate'];
-    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'off-test', create: true, cycle: dec({ name: 'Off test', startDate: '2027-02-01', endDate: '2027-02-28', plans: offPlans }) } });
+    r = await call('POST', '/api/admin/cycles', { token: tok(L.admin), body: { id: 'off-test', create: false, cycle: dec({ name: 'Off test', startDate: '2027-02-01', endDate: '2027-02-28', plans: offPlans }) } });
     const offStored = (await adminDb.collection('cycles').doc('off-test').get()).data();
     check('switches: saved (unknown names dropped); plans with everything on store no list', r.status === 200 && offStored.plans.HO.disabled.join() === 'quality,visits' && offStored.plans.PRE_SALES.disabled.join() === 'qualityGate' && offStored.plans.STORE.disabled === undefined, r.text.slice(0, 300));
 

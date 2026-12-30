@@ -3,7 +3,7 @@ import { AgentRecord, Cycle, Plan } from '../shared/types';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
 import { calculateRemainingWorkingDays, minSalesForClass, requiredPerDay } from '../shared/planning';
 import { classLimitText, isNotQualifiedClass, notQualifiedText } from '../shared/classes';
-import { isOn, isSlabPlan } from '../shared/plans';
+import { isOn, isSlabPlan, paysIncentive } from '../shared/plans';
 import { csvName, csvStamp } from '../utils/csv';
 import { ExportCsvButton } from './ExportCsvButton';
 import { TierSlabSection } from './TierSlabSection';
@@ -32,7 +32,8 @@ export function TargetTab({ agentRecord, plan, cycle, onNavigateToSimulator }: T
   const paceForTarget = requiredPerDay(plan.target, sales, daysLeft);
 
   const classIndex = plan.classes.findIndex((c) => c.name === result.className);
-  const nextClass = classIndex >= 0 ? plan.classes[classIndex + 1] : undefined;
+  const paid = paysIncentive(plan);
+  const nextClass = paid && classIndex >= 0 ? plan.classes[classIndex + 1] : undefined;
 
   const pace = chosenPace ?? Math.round(paceForTarget > 0 ? paceForTarget : dailyAvg);
   const paceMax = Math.max(100000, plan.target / 5);
@@ -139,11 +140,13 @@ export function TargetTab({ agentRecord, plan, cycle, onNavigateToSimulator }: T
               <dd>{formatNumberINR(projectedPct, 1)}%</dd>
             </div>
           </dl>
-          <div className="actions">
-            <button type="button" className="btn btn-primary" onClick={() => simulate(Math.round(projectedSales))}>
-              See the full payout
-            </button>
-          </div>
+          {paid && (
+            <div className="actions">
+              <button type="button" className="btn btn-primary" onClick={() => simulate(Math.round(projectedSales))}>
+                See the full payout
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="panel">

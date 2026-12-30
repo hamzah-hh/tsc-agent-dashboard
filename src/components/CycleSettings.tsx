@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { CalendarRange, ExternalLink, Plus, Trash2 } from 'lucide-react';
 import { Cycle } from '../shared/types';
 import { formatCurrencyINR } from '../shared/incentive';
-import { defaultHOPlan, defaultPreSalesPlan, defaultSTOREPlan } from '../shared/plans';
+import { defaultHOPlan, defaultPreSalesPlan, defaultSTOREPlan, paysIncentive } from '../shared/plans';
 import { lakhs } from '../shared/classes';
 import { BONUS_KEYS, BONUS_LABELS, MAIN_SHEET_TABS, MONTHLY_SHEET_TABS, DEFAULT_KICKER, MAX_CLASSES, classNameAt, DEFAULT_LADDER, MAX_DEDUCTIONS, MAX_TIERS, PRE_SALES_TYPES, REVENUE_TYPES, checkCycle, cycleIdFromName } from '../shared/cycleRules';
 import { RosterApiError, rosterApi } from '../utils/rosterApi';
@@ -181,8 +181,11 @@ function TierTable({ title, unit, tiers, onChange }: { title: string; unit: stri
 }
 
 /** On/off switch for each incentive type of a plan. A type that is off pays ₹0 and is hidden from agents. */
-function TypeSwitches({ types, disabled, onChange }: { types: { key: string; label: string }[]; disabled: string[] | undefined; onChange: (d: string[]) => void }) {
-  const off = disabled || [];
+function TypeSwitches({ types, plan, label, onChange }: { types: { key: string; label: string }[]; plan: any; label: string; onChange: (d: string[]) => void }) {
+  const off: string[] = plan.disabled || [];
+  const pays = paysIncentive(plan);
+  // The quality gate pays nothing itself: it keeps its own switch, so an incentive switched on again is still gated
+  const turnAllOff = () => onChange([...new Set([...off, ...types.map((t) => t.key).filter((k) => k !== 'qualityGate')])]);
   return (
     <div className="well">
       <div className="field-label">Incentive types paid in this cycle</div>
@@ -199,6 +202,11 @@ function TypeSwitches({ types, disabled, onChange }: { types: { key: string; lab
         ))}
       </div>
       <p className="note">Switched off: pays ₹0 and is hidden from agents. Its settings below are kept for later.</p>
+      {pays ? (
+        <button type="button" className="btn space-above" onClick={turnAllOff}>Turn off all incentives for {label}</button>
+      ) : (
+        <p className="is-warn-text space-above" role="status">No incentive for {label} in this cycle: everyone here earns ₹0. Tick a type to pay it.</p>
+      )}
     </div>
   );
 }
@@ -313,7 +321,7 @@ function KickerEditor({ plan, set }: { plan: any; set: (path: (string | number)[
   );
 }
 
-function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | number)[], v: any) => void }) {
+function RevenuePlanEditor({ plan, label, set }: { plan: any; label: string; set: (path: (string | number)[], v: any) => void }) {
   const target = Number(plan.target);
   const slab = plan.classMode === 'slab';
 
@@ -349,7 +357,7 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
 
   return (
     <div className="stack">
-      <TypeSwitches types={REVENUE_TYPES} disabled={plan.disabled} onChange={(d) => set(['disabled'], d)} />
+      <TypeSwitches types={REVENUE_TYPES} plan={plan} label={label} onChange={(d) => set(['disabled'], d)} />
 
       <div>
         <label className="field-label">Sales target for the whole cycle (₹)</label>
@@ -584,7 +592,7 @@ function RevenuePlanEditor({ plan, set }: { plan: any; set: (path: (string | num
 function PreSalesPlanEditor({ plan, set }: { plan: any; set: (path: (string | number)[], v: any) => void }) {
   return (
     <div className="stack">
-      <TypeSwitches types={PRE_SALES_TYPES} disabled={plan.disabled} onChange={(d) => set(['disabled'], d)} />
+      <TypeSwitches types={PRE_SALES_TYPES} plan={plan} label="Pre Sales" onChange={(d) => set(['disabled'], d)} />
 
       <div className="cols-2">
         <div>
@@ -748,6 +756,9 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
   };
 
   const d = editing?.draft;
+  // After a refused save the list follows the edits, so a problem that is fixed leaves it
+  const recheck = editing && errors.length > 0 ? checkCycle(editing.id, fromDraft(editing.draft)) : null;
+  const openErrors = recheck && !recheck.ok ? recheck.errors : [];
   const revenueTabs = d ? revenueTabsOf(d) : [];
   const currentTab = revenueTabs.find((t) => t.key === tab);
 
@@ -1018,15 +1029,15 @@ export function CycleSettings({ getIdToken }: { getIdToken: () => Promise<string
             {tab === 'PRE_SALES' ? (
               <PreSalesPlanEditor plan={d.plans.PRE_SALES} set={(p, v) => set(['plans', 'PRE_SALES', ...p], v)} />
             ) : currentTab ? (
-              <RevenuePlanEditor key={tab} plan={getIn(d, currentTab.path)} set={(p, v) => set([...currentTab.path, ...p], v)} />
+              <RevenuePlanEditor key={tab} label={currentTab.label} plan={getIn(d, currentTab.path)} set={(p, v) => set([...currentTab.path, ...p], v)} />
             ) : null}
           </div>
 
-          {errors.length > 0 && (
+          {openErrors.length > 0 && (
             <div className="notice notice-block notice-danger">
               <p className="is-missed-text">Fix these before saving:</p>
               <ul className="stack-tight bullets is-missed-text">
-                {errors.map((x) => (
+                {openErrors.map((x) => (
                   <li key={x}>{x}</li>
                 ))}
               </ul>

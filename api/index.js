@@ -1169,6 +1169,284 @@ function calculatePreSales(metrics, plan) {
   };
 }
 
+// src/shared/cycleRules.ts
+var CLASS_LETTERS = "ABCDEFGH";
+var MAX_CLASSES = CLASS_LETTERS.length;
+var classNameAt = (i) => i === 0 ? "NQ" : CLASS_LETTERS[i - 1];
+var BONUS_LABELS = {
+  quality: "Quality score",
+  connects: "Unique connects a day",
+  talkMinutes: "Talk minutes a day"
+};
+var REVENUE_TYPES = [
+  { key: "revenue", label: "Revenue incentive (class rate)" },
+  { key: "quality", label: "Quality bonus" },
+  { key: "connects", label: "Connects bonus" },
+  { key: "talkMinutes", label: "Talk time bonus" },
+  { key: "visits", label: "Store-visit rider" },
+  { key: "ladder", label: "Achievement Ladder (below 100%)" },
+  { key: "kicker", label: "Behaviour Kicker" }
+];
+var PRE_SALES_TYPES = [
+  { key: "calls", label: "Calls incentive" },
+  { key: "talkSeconds", label: "Talk time incentive" },
+  { key: "qualityGate", label: "Quality gate (off: pays whatever the Quality Score)" }
+];
+function checkDisabled(raw, all) {
+  const list = Array.isArray(raw) ? raw : [];
+  return all.map((t) => t.key).filter((k) => list.includes(k));
+}
+var MAX_TIERS = 6;
+var MAX_LOCATIONS = 10;
+var MAX_DEDUCTIONS = 10;
+var CYCLE_ID_RE = /^[a-z0-9][a-z0-9-]{2,39}$/;
+var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function sheetIdOf(url) {
+  const m = String(url || "").match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9-_]{20,})/);
+  return m ? m[1] : null;
+}
+var REPORT_TAB_KEYS = {
+  cohortRows: "Anirban_Ref",
+  cohortV2Rows: "Anirban_Cohort_Reportv2",
+  companyDodRows: "Company_DOD",
+  businessOverviewRows: "Business_Overview"
+};
+var AGENT_TAB_KEYS = ["agentsRows", "ordersRows", "visitsRows", "dialerRows", "preSalesRows", "qualityRows", "breaksRows", "targetsRows"];
+function isRealDate(s) {
+  if (typeof s !== "string" || !DATE_RE.test(s)) return false;
+  const d = /* @__PURE__ */ new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+function num(v) {
+  if (typeof v === "number") return v;
+  if (typeof v === "string" && v.trim() !== "") return Number(v.trim());
+  return NaN;
+}
+var Errors = class {
+  constructor() {
+    this.list = [];
+  }
+  add(msg) {
+    if (!this.list.includes(msg)) this.list.push(msg);
+  }
+  /** A whole number between min and max, or NaN after recording the problem. */
+  int(v, label, min, max) {
+    const n = num(v);
+    if (!Number.isFinite(n) || !Number.isInteger(n)) {
+      this.add(`${label} must be a whole number.`);
+      return NaN;
+    }
+    if (n < min || n > max) {
+      this.add(`${label} must be between ${min.toLocaleString("en-IN")} and ${max.toLocaleString("en-IN")}.`);
+      return NaN;
+    }
+    return n;
+  }
+  /** Any number between min and max (decimals allowed), or NaN after recording the problem. */
+  dec(v, label, min, max) {
+    const n = num(v);
+    if (!Number.isFinite(n)) {
+      this.add(`${label} must be a number.`);
+      return NaN;
+    }
+    if (n < min || n > max) {
+      this.add(`${label} must be between ${min} and ${max}.`);
+      return NaN;
+    }
+    return n;
+  }
+};
+function checkTiers(raw, label, unit, e, on) {
+  const list = Array.isArray(raw) ? raw : [];
+  if (on && list.length === 0) e.add(`${label}: add at least one step.`);
+  if (list.length > MAX_TIERS) e.add(`${label}: at most ${MAX_TIERS} steps.`);
+  const out = [];
+  let prev = -Infinity;
+  list.slice(0, MAX_TIERS).forEach((t, i) => {
+    const min = e.int(t?.min, `${label}, step ${i + 1}: ${unit}`, 1, 1e6);
+    const payout = e.int(t?.payout, `${label}, step ${i + 1}: payout`, 0, 1e7);
+    if (Number.isFinite(min)) {
+      if (min <= prev) e.add(`${label}: each step must need more ${unit} than the one before.`);
+      prev = min;
+    }
+    out.push({ min, payout });
+  });
+  return out;
+}
+function checkBonus(raw, label, isQuality, e, classNames) {
+  const max = isQuality ? 100 : 1e5;
+  const high = e.dec(raw?.high, `${label}: High threshold`, 0, max);
+  const mid = e.dec(raw?.mid, `${label}: Mid threshold`, 0, max);
+  if (Number.isFinite(high) && Number.isFinite(mid) && mid > high) e.add(`${label}: the Mid threshold cannot be above the High threshold.`);
+  const amounts = {};
+  for (const c of classNames) {
+    const pair = raw?.amounts?.[c];
+    const h = e.int(Array.isArray(pair) ? pair[0] : void 0, `${label}, class ${c}: High amount`, 0, 1e7);
+    const m = e.int(Array.isArray(pair) ? pair[1] : void 0, `${label}, class ${c}: Mid amount`, 0, 1e7);
+    if (Number.isFinite(h) && Number.isFinite(m) && m > h) e.add(`${label}, class ${c}: the Mid amount cannot be above the High amount.`);
+    amounts[c] = [h, m];
+  }
+  return { high, mid, amounts };
+}
+function checkDeductions(raw, label, e) {
+  const list = Array.isArray(raw) ? raw : [];
+  if (list.length > MAX_DEDUCTIONS) e.add(`${label}: at most ${MAX_DEDUCTIONS} deduction rules.`);
+  return list.slice(0, MAX_DEDUCTIONS).map((r, i) => {
+    const where = `${label}, deduction ${i + 1}`;
+    const metric = r?.metric === "absentDays" || r?.metric === "qualityScore" ? r.metric : (e.add(`${where}: choose what it checks.`), "qualityScore");
+    const op = ["<", "<=", ">", ">=", "="].includes(r?.op) ? r.op : (e.add(`${where}: choose a comparison.`), "<");
+    const type = r?.type === "fixed" || r?.type === "percent" ? r.type : (e.add(`${where}: choose rupees or percent.`), "fixed");
+    const threshold = e.dec(r?.threshold, `${where}: threshold`, 0, metric === "qualityScore" ? 100 : 366);
+    const value = type === "percent" ? e.dec(r?.value, `${where}: percent`, 0, 100) : e.int(r?.value, `${where}: amount`, 0, 1e7);
+    return { metric, op, threshold, type, value };
+  });
+}
+function checkLadder(raw, label, e, on) {
+  if (!raw) return void 0;
+  const where = `${label}, Achievement Ladder`;
+  const payType = raw.payType === "rate" ? "rate" : "fixed";
+  const combine = raw.combine === "onlyNQ" || raw.combine === "stack" ? raw.combine : "replace";
+  const list = Array.isArray(raw.steps) ? raw.steps : [];
+  if (on && list.length === 0) e.add(`${where}: add at least one step.`);
+  if (list.length > MAX_TIERS) e.add(`${where}: at most ${MAX_TIERS} steps.`);
+  let prev = -Infinity;
+  const steps = list.slice(0, MAX_TIERS).map((st, i) => {
+    const minPct = e.dec(st?.minPct, `${where}, step ${i + 1}: achievement %`, 1, 99.99);
+    if (Number.isFinite(minPct)) {
+      if (minPct <= prev) e.add(`${where}: each step must need a higher achievement than the one before.`);
+      prev = minPct;
+    }
+    const value = payType === "rate" ? e.dec(st?.value, `${where}, step ${i + 1}: rate`, 0, 0.05) : e.int(st?.value, `${where}, step ${i + 1}: amount`, 0, 1e7);
+    return { minPct, value: payType === "rate" && Number.isFinite(value) ? Math.round(value * 1e6) / 1e6 : value };
+  });
+  return { payType, combine, steps };
+}
+function checkKicker(raw, label, e) {
+  if (!raw) return void 0;
+  const where = `${label}, Behaviour Kicker`;
+  return {
+    minActiveDays: e.dec(raw.minActiveDays, `${where}: minimum active days`, 0, 31),
+    minQuality: e.dec(raw.minQuality, `${where}: minimum Quality Score`, 0, 100),
+    amount: e.int(raw.amount, `${where}: amount`, 0, 1e7)
+  };
+}
+function checkRevenuePlan(raw, label, e) {
+  const target = e.int(raw?.target, `${label}: cycle target`, 1, 1e11);
+  const classMode = raw?.classMode === "slab" ? "slab" : "achievement";
+  const slab = classMode === "slab";
+  const rawClasses = Array.isArray(raw?.classes) ? raw.classes : [];
+  const ordered = rawClasses[0]?.name === "NQ" ? rawClasses : [{ name: "NQ" }, ...rawClasses];
+  if (ordered.length < 2) e.add(`${label}: add at least one class.`);
+  if (ordered.length > MAX_CLASSES + 1) e.add(`${label}: at most ${MAX_CLASSES} classes.`);
+  const classes = ordered.slice(0, MAX_CLASSES + 1).map((c, i) => {
+    const name = classNameAt(i);
+    if (name === "NQ") return slab ? { name, abovePct: 0, rate: 0, minSales: 0 } : { name, abovePct: 0, rate: 0 };
+    const rate = e.dec(c.rate, `${label}, class ${name}: rate`, 0, 0.05);
+    const cleanRate = Number.isFinite(rate) ? Math.round(rate * 1e6) / 1e6 : rate;
+    if (slab) {
+      const minSales = e.int(c.minSales, `${label}, class ${name}: sales from (\u20B9)`, 1, 1e11);
+      return { name, abovePct: 0, rate: cleanRate, minSales };
+    }
+    const abovePct = e.dec(c.abovePct, `${label}, class ${name}: sales above % of target`, 0.01, 1e3);
+    return { name, abovePct, rate: cleanRate };
+  });
+  const limitOf = (c) => slab ? c.minSales ?? NaN : c.abovePct;
+  for (let i = 2; i < classes.length; i++) {
+    const a = classes[i - 1];
+    const b = classes[i];
+    if (Number.isFinite(limitOf(a)) && Number.isFinite(limitOf(b)) && limitOf(b) <= limitOf(a)) {
+      e.add(`${label}: class ${b.name} must need more sales than class ${a.name}.`);
+    }
+  }
+  const bonuses = {
+    quality: checkBonus(raw?.bonuses?.quality, `${label}, ${BONUS_LABELS.quality} bonus`, true, e, classes.map((c) => c.name)),
+    connects: checkBonus(raw?.bonuses?.connects, `${label}, ${BONUS_LABELS.connects} bonus`, false, e, classes.map((c) => c.name)),
+    talkMinutes: checkBonus(raw?.bonuses?.talkMinutes, `${label}, ${BONUS_LABELS.talkMinutes} bonus`, false, e, classes.map((c) => c.name))
+  };
+  const disabled = checkDisabled(raw?.disabled, REVENUE_TYPES);
+  const visitTiers = checkTiers(raw?.visitTiers, `${label}, store-visit rider`, "visits", e, !disabled.includes("visits")).map((t, i) => ({
+    tier: i + 1,
+    min: t.min,
+    payout: t.payout
+  }));
+  const ladder = checkLadder(raw?.ladder, label, e, !disabled.includes("ladder"));
+  const kicker = checkKicker(raw?.kicker, label, e);
+  return {
+    target,
+    classMode,
+    ...disabled.length ? { disabled } : {},
+    ...ladder ? { ladder } : {},
+    ...kicker ? { kicker } : {},
+    classes,
+    bonuses,
+    visitTiers,
+    deductionRules: checkDeductions(raw?.deductionRules, label, e)
+  };
+}
+function checkPreSalesPlan(raw, e) {
+  const label = "Pre Sales plan";
+  const qualityGate = e.dec(raw?.qualityGate, `${label}: quality gate`, 0, 100);
+  const disabled = checkDisabled(raw?.disabled, PRE_SALES_TYPES);
+  const calls = checkTiers(raw?.calls, `${label}, calls a day`, "calls", e, !disabled.includes("calls"));
+  const talkSeconds = checkTiers(raw?.talkSeconds, `${label}, talk seconds a call`, "seconds", e, !disabled.includes("talkSeconds"));
+  const talkMethod = raw?.talkMethod === "simple" ? "simple" : "weighted";
+  return { qualityGate, ...disabled.length ? { disabled } : {}, calls, talkSeconds, talkMethod };
+}
+function checkCycle(id, raw) {
+  const e = new Errors();
+  const cleanId = typeof id === "string" ? id.trim() : "";
+  if (!CYCLE_ID_RE.test(cleanId)) e.add("Cycle id: 3 to 40 lower-case letters, digits or dashes, starting with a letter or digit.");
+  const name = typeof raw?.name === "string" ? raw.name.trim() : "";
+  if (!name) e.add("Give the cycle a name.");
+  else if (name.length > 60) e.add("The name can be at most 60 characters.");
+  const startDate = raw?.startDate;
+  const endDate = raw?.endDate;
+  if (!isRealDate(startDate)) e.add("Choose a start date.");
+  if (!isRealDate(endDate)) e.add("Choose an end date.");
+  if (isRealDate(startDate) && isRealDate(endDate)) {
+    if (endDate < startDate) e.add("The end date cannot be before the start date.");
+    else if ((Date.parse(endDate) - Date.parse(startDate)) / 864e5 > 366) e.add("A cycle can be at most one year long.");
+  }
+  const workingDaysPerWeek = e.int(raw?.workingDaysPerWeek, "Working days a week", 1, 7);
+  const sheetUrl = typeof raw?.sheetUrl === "string" ? raw.sheetUrl.trim() : "";
+  if (sheetUrl && !sheetIdOf(sheetUrl)) e.add("The Google Sheet link must look like https://docs.google.com/spreadsheets/d/...");
+  const plans = {
+    HO: checkRevenuePlan(raw?.plans?.HO, "HO plan", e),
+    STORE: checkRevenuePlan(raw?.plans?.STORE, "Store plan", e),
+    PRE_SALES: checkPreSalesPlan(raw?.plans?.PRE_SALES, e)
+  };
+  const locationPlans = {};
+  const rawLoc = raw?.locationPlans && typeof raw.locationPlans === "object" ? raw.locationPlans : {};
+  const locKeys = Object.keys(rawLoc);
+  if (locKeys.length > MAX_LOCATIONS) e.add(`At most ${MAX_LOCATIONS} locations can have their own structure.`);
+  const seenLoc = /* @__PURE__ */ new Set();
+  for (const key of locKeys.slice(0, MAX_LOCATIONS)) {
+    const loc = key.trim();
+    if (!loc || loc.length > 40) {
+      e.add("A location name for a separate structure is missing or too long.");
+      continue;
+    }
+    if (seenLoc.has(loc.toLowerCase())) {
+      e.add(`${loc} has two separate structures; keep one.`);
+      continue;
+    }
+    seenLoc.add(loc.toLowerCase());
+    const entry = {};
+    if (rawLoc[key]?.HO) entry.HO = checkRevenuePlan(rawLoc[key].HO, `HO plan (${loc})`, e);
+    if (rawLoc[key]?.STORE) entry.STORE = checkRevenuePlan(rawLoc[key].STORE, `Store plan (${loc})`, e);
+    if (entry.HO || entry.STORE) locationPlans[loc] = entry;
+  }
+  if (e.list.length > 0) return { ok: false, errors: e.list };
+  return {
+    ok: true,
+    id: cleanId,
+    cycle: { name, startDate, endDate, workingDaysPerWeek, ...sheetUrl ? { sheetUrl } : {}, plans, ...Object.keys(locationPlans).length ? { locationPlans } : {} }
+  };
+}
+function overlappingCycles(id, startDate, endDate, others) {
+  return others.filter((o) => o.id !== id && o.startDate && o.endDate && o.startDate <= endDate && o.endDate >= startDate);
+}
+
 // src/shared/plans.ts
 var standardClasses = [
   { name: "NQ", abovePct: 0, rate: 0 },
@@ -1255,6 +1533,13 @@ function locationPlanOf(cycle, type, location) {
   if (!location || !cycle?.locationPlans) return void 0;
   const hit = Object.entries(cycle.locationPlans).find(([loc]) => sameLocation(loc, location));
   return hit?.[1]?.[type];
+}
+function isOn(plan, key) {
+  return !(plan?.disabled || []).includes(key);
+}
+function paysIncentive(plan) {
+  if ("talkSeconds" in plan) return isOn(plan, "calls") || isOn(plan, "talkSeconds");
+  return REVENUE_TYPES.some((t) => isOn(plan, t.key) && (t.key !== "ladder" || plan.ladder) && (t.key !== "kicker" || plan.kicker));
 }
 function getPreSalesPlan(cycle) {
   return cycle?.plans?.PRE_SALES ?? defaultPreSalesPlan;
@@ -2472,7 +2757,7 @@ async function loadTeamOps(cycleId) {
 function headerKey3(h) {
   return String(h ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
-function num(row, ...names) {
+function num2(row, ...names) {
   const values = /* @__PURE__ */ new Map();
   for (const [k, v] of Object.entries(row || {})) values.set(headerKey3(k), v);
   for (const n of names) {
@@ -2503,24 +2788,24 @@ function parseBusinessOverviewRows(rows) {
       skipped++;
       continue;
     }
-    const revenue = num(row, "Revenue") ?? 0;
-    const teamSize = num(row, "Active_Team_Size") ?? 0;
-    const quality = num(row, "Quality_Score");
-    const pre = num(row, "Quality_Score_Pre_Sales");
+    const revenue = num2(row, "Revenue") ?? 0;
+    const teamSize = num2(row, "Active_Team_Size") ?? 0;
+    const quality = num2(row, "Quality_Score");
+    const pre = num2(row, "Quality_Score_Pre_Sales");
     out.push({
       month,
       tier,
-      outbound: num(row, "Outbound_Calls") ?? 0,
-      avgOutbound: num(row, "Avg_Outbound_Calls_Per_Agent_Day"),
-      connected: num(row, "Connected_Calls") ?? 0,
-      avgConnected: num(row, "Avg_Connected_Calls_Per_Agent_Day"),
-      talkSec: num(row, "Talk_Time_Sec") ?? 0,
-      avgTalkSec: num(row, "Avg_Talk_Time_Sec"),
+      outbound: num2(row, "Outbound_Calls") ?? 0,
+      avgOutbound: num2(row, "Avg_Outbound_Calls_Per_Agent_Day"),
+      connected: num2(row, "Connected_Calls") ?? 0,
+      avgConnected: num2(row, "Avg_Connected_Calls_Per_Agent_Day"),
+      talkSec: num2(row, "Talk_Time_Sec") ?? 0,
+      avgTalkSec: num2(row, "Avg_Talk_Time_Sec"),
       revenue,
       // Average revenue per agent is always Total Revenue / Active Team Size (the typed column is only a fallback)
-      avgRevenue: teamSize > 0 ? revenue / teamSize : num(row, "Avg_Revenue_Per_Agent"),
+      avgRevenue: teamSize > 0 ? revenue / teamSize : num2(row, "Avg_Revenue_Per_Agent"),
       teamSize,
-      aov: num(row, "AOV"),
+      aov: num2(row, "AOV"),
       quality: quality === null ? null : quality > 1 ? quality / 100 : quality,
       ...pre !== null ? { qualityPreSales: pre > 1 ? pre / 100 : pre } : {}
     });
@@ -3752,287 +4037,6 @@ async function buildReadiness() {
       lastRealSync
     }
   };
-}
-
-// src/shared/cycleRules.ts
-var CLASS_LETTERS = "ABCDEFGH";
-var MAX_CLASSES = CLASS_LETTERS.length;
-var classNameAt = (i) => i === 0 ? "NQ" : CLASS_LETTERS[i - 1];
-var BONUS_LABELS = {
-  quality: "Quality score",
-  connects: "Unique connects a day",
-  talkMinutes: "Talk minutes a day"
-};
-var REVENUE_TYPES = [
-  { key: "revenue", label: "Revenue incentive (class rate)" },
-  { key: "quality", label: "Quality bonus" },
-  { key: "connects", label: "Connects bonus" },
-  { key: "talkMinutes", label: "Talk time bonus" },
-  { key: "visits", label: "Store-visit rider" },
-  { key: "ladder", label: "Achievement Ladder (below 100%)" },
-  { key: "kicker", label: "Behaviour Kicker" }
-];
-var PRE_SALES_TYPES = [
-  { key: "calls", label: "Calls incentive" },
-  { key: "talkSeconds", label: "Talk time incentive" },
-  { key: "qualityGate", label: "Quality gate (off: pays whatever the Quality Score)" }
-];
-function checkDisabled(raw, all) {
-  const list = Array.isArray(raw) ? raw : [];
-  return all.map((t) => t.key).filter((k) => list.includes(k));
-}
-var MAX_TIERS = 6;
-var MAX_LOCATIONS = 10;
-var MAX_DEDUCTIONS = 10;
-var CYCLE_ID_RE = /^[a-z0-9][a-z0-9-]{2,39}$/;
-var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-function sheetIdOf(url) {
-  const m = String(url || "").match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9-_]{20,})/);
-  return m ? m[1] : null;
-}
-var REPORT_TAB_KEYS = {
-  cohortRows: "Anirban_Ref",
-  cohortV2Rows: "Anirban_Cohort_Reportv2",
-  companyDodRows: "Company_DOD",
-  businessOverviewRows: "Business_Overview"
-};
-var AGENT_TAB_KEYS = ["agentsRows", "ordersRows", "visitsRows", "dialerRows", "preSalesRows", "qualityRows", "breaksRows", "targetsRows"];
-function isRealDate(s) {
-  if (typeof s !== "string" || !DATE_RE.test(s)) return false;
-  const d = /* @__PURE__ */ new Date(`${s}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
-}
-function num2(v) {
-  if (typeof v === "number") return v;
-  if (typeof v === "string" && v.trim() !== "") return Number(v.trim());
-  return NaN;
-}
-var Errors = class {
-  constructor() {
-    this.list = [];
-  }
-  add(msg) {
-    if (!this.list.includes(msg)) this.list.push(msg);
-  }
-  /** A whole number between min and max, or NaN after recording the problem. */
-  int(v, label, min, max) {
-    const n = num2(v);
-    if (!Number.isFinite(n) || !Number.isInteger(n)) {
-      this.add(`${label} must be a whole number.`);
-      return NaN;
-    }
-    if (n < min || n > max) {
-      this.add(`${label} must be between ${min.toLocaleString("en-IN")} and ${max.toLocaleString("en-IN")}.`);
-      return NaN;
-    }
-    return n;
-  }
-  /** Any number between min and max (decimals allowed), or NaN after recording the problem. */
-  dec(v, label, min, max) {
-    const n = num2(v);
-    if (!Number.isFinite(n)) {
-      this.add(`${label} must be a number.`);
-      return NaN;
-    }
-    if (n < min || n > max) {
-      this.add(`${label} must be between ${min} and ${max}.`);
-      return NaN;
-    }
-    return n;
-  }
-};
-function checkTiers(raw, label, unit, e) {
-  const list = Array.isArray(raw) ? raw : [];
-  if (list.length === 0) e.add(`${label}: add at least one step.`);
-  if (list.length > MAX_TIERS) e.add(`${label}: at most ${MAX_TIERS} steps.`);
-  const out = [];
-  let prev = -Infinity;
-  list.slice(0, MAX_TIERS).forEach((t, i) => {
-    const min = e.int(t?.min, `${label}, step ${i + 1}: ${unit}`, 1, 1e6);
-    const payout = e.int(t?.payout, `${label}, step ${i + 1}: payout`, 0, 1e7);
-    if (Number.isFinite(min)) {
-      if (min <= prev) e.add(`${label}: each step must need more ${unit} than the one before.`);
-      prev = min;
-    }
-    out.push({ min, payout });
-  });
-  return out;
-}
-function checkBonus(raw, label, isQuality, e, classNames) {
-  const max = isQuality ? 100 : 1e5;
-  const high = e.dec(raw?.high, `${label}: High threshold`, 0, max);
-  const mid = e.dec(raw?.mid, `${label}: Mid threshold`, 0, max);
-  if (Number.isFinite(high) && Number.isFinite(mid) && mid > high) e.add(`${label}: the Mid threshold cannot be above the High threshold.`);
-  const amounts = {};
-  for (const c of classNames) {
-    const pair = raw?.amounts?.[c];
-    const h = e.int(Array.isArray(pair) ? pair[0] : void 0, `${label}, class ${c}: High amount`, 0, 1e7);
-    const m = e.int(Array.isArray(pair) ? pair[1] : void 0, `${label}, class ${c}: Mid amount`, 0, 1e7);
-    if (Number.isFinite(h) && Number.isFinite(m) && m > h) e.add(`${label}, class ${c}: the Mid amount cannot be above the High amount.`);
-    amounts[c] = [h, m];
-  }
-  return { high, mid, amounts };
-}
-function checkDeductions(raw, label, e) {
-  const list = Array.isArray(raw) ? raw : [];
-  if (list.length > MAX_DEDUCTIONS) e.add(`${label}: at most ${MAX_DEDUCTIONS} deduction rules.`);
-  return list.slice(0, MAX_DEDUCTIONS).map((r, i) => {
-    const where = `${label}, deduction ${i + 1}`;
-    const metric = r?.metric === "absentDays" || r?.metric === "qualityScore" ? r.metric : (e.add(`${where}: choose what it checks.`), "qualityScore");
-    const op = ["<", "<=", ">", ">=", "="].includes(r?.op) ? r.op : (e.add(`${where}: choose a comparison.`), "<");
-    const type = r?.type === "fixed" || r?.type === "percent" ? r.type : (e.add(`${where}: choose rupees or percent.`), "fixed");
-    const threshold = e.dec(r?.threshold, `${where}: threshold`, 0, metric === "qualityScore" ? 100 : 366);
-    const value = type === "percent" ? e.dec(r?.value, `${where}: percent`, 0, 100) : e.int(r?.value, `${where}: amount`, 0, 1e7);
-    return { metric, op, threshold, type, value };
-  });
-}
-function checkLadder(raw, label, e) {
-  if (!raw) return void 0;
-  const where = `${label}, Achievement Ladder`;
-  const payType = raw.payType === "rate" ? "rate" : "fixed";
-  const combine = raw.combine === "onlyNQ" || raw.combine === "stack" ? raw.combine : "replace";
-  const list = Array.isArray(raw.steps) ? raw.steps : [];
-  if (list.length === 0) e.add(`${where}: add at least one step.`);
-  if (list.length > MAX_TIERS) e.add(`${where}: at most ${MAX_TIERS} steps.`);
-  let prev = -Infinity;
-  const steps = list.slice(0, MAX_TIERS).map((st, i) => {
-    const minPct = e.dec(st?.minPct, `${where}, step ${i + 1}: achievement %`, 1, 99.99);
-    if (Number.isFinite(minPct)) {
-      if (minPct <= prev) e.add(`${where}: each step must need a higher achievement than the one before.`);
-      prev = minPct;
-    }
-    const value = payType === "rate" ? e.dec(st?.value, `${where}, step ${i + 1}: rate`, 0, 0.05) : e.int(st?.value, `${where}, step ${i + 1}: amount`, 0, 1e7);
-    return { minPct, value: payType === "rate" && Number.isFinite(value) ? Math.round(value * 1e6) / 1e6 : value };
-  });
-  return { payType, combine, steps };
-}
-function checkKicker(raw, label, e) {
-  if (!raw) return void 0;
-  const where = `${label}, Behaviour Kicker`;
-  return {
-    minActiveDays: e.dec(raw.minActiveDays, `${where}: minimum active days`, 0, 31),
-    minQuality: e.dec(raw.minQuality, `${where}: minimum Quality Score`, 0, 100),
-    amount: e.int(raw.amount, `${where}: amount`, 0, 1e7)
-  };
-}
-function checkRevenuePlan(raw, label, e) {
-  const target = e.int(raw?.target, `${label}: cycle target`, 1, 1e11);
-  const classMode = raw?.classMode === "slab" ? "slab" : "achievement";
-  const slab = classMode === "slab";
-  const rawClasses = Array.isArray(raw?.classes) ? raw.classes : [];
-  const ordered = rawClasses[0]?.name === "NQ" ? rawClasses : [{ name: "NQ" }, ...rawClasses];
-  if (ordered.length < 2) e.add(`${label}: add at least one class.`);
-  if (ordered.length > MAX_CLASSES + 1) e.add(`${label}: at most ${MAX_CLASSES} classes.`);
-  const classes = ordered.slice(0, MAX_CLASSES + 1).map((c, i) => {
-    const name = classNameAt(i);
-    if (name === "NQ") return slab ? { name, abovePct: 0, rate: 0, minSales: 0 } : { name, abovePct: 0, rate: 0 };
-    const rate = e.dec(c.rate, `${label}, class ${name}: rate`, 0, 0.05);
-    const cleanRate = Number.isFinite(rate) ? Math.round(rate * 1e6) / 1e6 : rate;
-    if (slab) {
-      const minSales = e.int(c.minSales, `${label}, class ${name}: sales from (\u20B9)`, 1, 1e11);
-      return { name, abovePct: 0, rate: cleanRate, minSales };
-    }
-    const abovePct = e.dec(c.abovePct, `${label}, class ${name}: sales above % of target`, 0.01, 1e3);
-    return { name, abovePct, rate: cleanRate };
-  });
-  const limitOf = (c) => slab ? c.minSales ?? NaN : c.abovePct;
-  for (let i = 2; i < classes.length; i++) {
-    const a = classes[i - 1];
-    const b = classes[i];
-    if (Number.isFinite(limitOf(a)) && Number.isFinite(limitOf(b)) && limitOf(b) <= limitOf(a)) {
-      e.add(`${label}: class ${b.name} must need more sales than class ${a.name}.`);
-    }
-  }
-  const bonuses = {
-    quality: checkBonus(raw?.bonuses?.quality, `${label}, ${BONUS_LABELS.quality} bonus`, true, e, classes.map((c) => c.name)),
-    connects: checkBonus(raw?.bonuses?.connects, `${label}, ${BONUS_LABELS.connects} bonus`, false, e, classes.map((c) => c.name)),
-    talkMinutes: checkBonus(raw?.bonuses?.talkMinutes, `${label}, ${BONUS_LABELS.talkMinutes} bonus`, false, e, classes.map((c) => c.name))
-  };
-  const visitTiers = checkTiers(raw?.visitTiers, `${label}, store-visit rider`, "visits", e).map((t, i) => ({
-    tier: i + 1,
-    min: t.min,
-    payout: t.payout
-  }));
-  const ladder = checkLadder(raw?.ladder, label, e);
-  const kicker = checkKicker(raw?.kicker, label, e);
-  const disabled = checkDisabled(raw?.disabled, REVENUE_TYPES);
-  const paying = REVENUE_TYPES.filter((t) => !disabled.includes(t.key) && (t.key !== "ladder" || ladder) && (t.key !== "kicker" || kicker));
-  if (paying.length === 0) e.add(`${label}: at least one incentive type must stay on.`);
-  return {
-    target,
-    classMode,
-    ...disabled.length ? { disabled } : {},
-    ...ladder ? { ladder } : {},
-    ...kicker ? { kicker } : {},
-    classes,
-    bonuses,
-    visitTiers,
-    deductionRules: checkDeductions(raw?.deductionRules, label, e)
-  };
-}
-function checkPreSalesPlan(raw, e) {
-  const label = "Pre Sales plan";
-  const qualityGate = e.dec(raw?.qualityGate, `${label}: quality gate`, 0, 100);
-  const calls = checkTiers(raw?.calls, `${label}, calls a day`, "calls", e);
-  const talkSeconds = checkTiers(raw?.talkSeconds, `${label}, talk seconds a call`, "seconds", e);
-  const talkMethod = raw?.talkMethod === "simple" ? "simple" : "weighted";
-  const disabled = checkDisabled(raw?.disabled, PRE_SALES_TYPES);
-  if (disabled.includes("calls") && disabled.includes("talkSeconds")) e.add(`${label}: at least one of the two incentives must stay on.`);
-  return { qualityGate, ...disabled.length ? { disabled } : {}, calls, talkSeconds, talkMethod };
-}
-function checkCycle(id, raw) {
-  const e = new Errors();
-  const cleanId = typeof id === "string" ? id.trim() : "";
-  if (!CYCLE_ID_RE.test(cleanId)) e.add("Cycle id: 3 to 40 lower-case letters, digits or dashes, starting with a letter or digit.");
-  const name = typeof raw?.name === "string" ? raw.name.trim() : "";
-  if (!name) e.add("Give the cycle a name.");
-  else if (name.length > 60) e.add("The name can be at most 60 characters.");
-  const startDate = raw?.startDate;
-  const endDate = raw?.endDate;
-  if (!isRealDate(startDate)) e.add("Choose a start date.");
-  if (!isRealDate(endDate)) e.add("Choose an end date.");
-  if (isRealDate(startDate) && isRealDate(endDate)) {
-    if (endDate < startDate) e.add("The end date cannot be before the start date.");
-    else if ((Date.parse(endDate) - Date.parse(startDate)) / 864e5 > 366) e.add("A cycle can be at most one year long.");
-  }
-  const workingDaysPerWeek = e.int(raw?.workingDaysPerWeek, "Working days a week", 1, 7);
-  const sheetUrl = typeof raw?.sheetUrl === "string" ? raw.sheetUrl.trim() : "";
-  if (sheetUrl && !sheetIdOf(sheetUrl)) e.add("The Google Sheet link must look like https://docs.google.com/spreadsheets/d/...");
-  const plans = {
-    HO: checkRevenuePlan(raw?.plans?.HO, "HO plan", e),
-    STORE: checkRevenuePlan(raw?.plans?.STORE, "Store plan", e),
-    PRE_SALES: checkPreSalesPlan(raw?.plans?.PRE_SALES, e)
-  };
-  const locationPlans = {};
-  const rawLoc = raw?.locationPlans && typeof raw.locationPlans === "object" ? raw.locationPlans : {};
-  const locKeys = Object.keys(rawLoc);
-  if (locKeys.length > MAX_LOCATIONS) e.add(`At most ${MAX_LOCATIONS} locations can have their own structure.`);
-  const seenLoc = /* @__PURE__ */ new Set();
-  for (const key of locKeys.slice(0, MAX_LOCATIONS)) {
-    const loc = key.trim();
-    if (!loc || loc.length > 40) {
-      e.add("A location name for a separate structure is missing or too long.");
-      continue;
-    }
-    if (seenLoc.has(loc.toLowerCase())) {
-      e.add(`${loc} has two separate structures; keep one.`);
-      continue;
-    }
-    seenLoc.add(loc.toLowerCase());
-    const entry = {};
-    if (rawLoc[key]?.HO) entry.HO = checkRevenuePlan(rawLoc[key].HO, `HO plan (${loc})`, e);
-    if (rawLoc[key]?.STORE) entry.STORE = checkRevenuePlan(rawLoc[key].STORE, `Store plan (${loc})`, e);
-    if (entry.HO || entry.STORE) locationPlans[loc] = entry;
-  }
-  if (e.list.length > 0) return { ok: false, errors: e.list };
-  return {
-    ok: true,
-    id: cleanId,
-    cycle: { name, startDate, endDate, workingDaysPerWeek, ...sheetUrl ? { sheetUrl } : {}, plans, ...Object.keys(locationPlans).length ? { locationPlans } : {} }
-  };
-}
-function overlappingCycles(id, startDate, endDate, others) {
-  return others.filter((o) => o.id !== id && o.startDate && o.endDate && o.startDate <= endDate && o.endDate >= startDate);
 }
 
 // server-scope.ts
@@ -8225,7 +8229,8 @@ function createApiApp(options = {}) {
       if (identity.role === "tl") {
         agents = agents.filter((a) => isAgentOfTl(a, user.email, identity.access));
       }
-      return res.json({ agents });
+      const cycle = (await adminDb.collection("cycles").doc(cycleId).get()).data();
+      return res.json({ agents, preSalesPaid: paysIncentive(getPreSalesPlan(cycle)) });
     })
   );
   api.get(

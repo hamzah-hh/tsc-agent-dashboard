@@ -16,6 +16,8 @@ interface AgentLeaderboardTabProps {
   currentAgentEmail: string;
   currentLocation: string;
   currentAgentType: string;
+  /** False when this agent's group has no incentive in this cycle. */
+  paid: boolean;
 }
 
 export function AgentLeaderboardTab({
@@ -23,6 +25,7 @@ export function AgentLeaderboardTab({
   currentAgentEmail,
   currentLocation,
   currentAgentType,
+  paid,
 }: AgentLeaderboardTabProps) {
   // Normalize agent category
   const normalizedCategory: 'ho' | 'store' | 'preSales' =
@@ -176,6 +179,8 @@ export function AgentLeaderboardTab({
     visits: (x) => x.visitsAttributed,
   });
 
+  // The tiers and the quality gate only mean something while Pre Sales is paid an incentive
+  const showTiers = paid || currentAgentType !== 'PRE_SALES';
   const youMark = <span className="tag tag-now">You</span>;
   const isMe = (row: AgentLeaderboardRow) => row.isCurrentAgent || row.officialEmail.toLowerCase() === currentAgentEmail.toLowerCase();
   const talk = (sec: number) => `${Math.floor(sec / 60)}m ${sec % 60}s`;
@@ -190,7 +195,7 @@ export function AgentLeaderboardTab({
   const tierCell = (value: string, tier: number) => (
     <td>
       {value}
-      <small>{tier > 0 ? `Tier ${tier}` : 'Below tier 1'}</small>
+      {showTiers && <small>{tier > 0 ? `Tier ${tier}` : 'Below tier 1'}</small>}
     </td>
   );
 
@@ -251,7 +256,7 @@ export function AgentLeaderboardTab({
               <>
                 <Fact label="Revenue" value={formatCurrencyINR(currentUserRow.sales)} />
                 <Fact label="Of target" value={`${formatNumberINR(currentUserRow.achievementPct, 1)}%`} />
-                <Fact label="Class" value={currentUserRow.className === 'NQ' ? 'None yet' : currentUserRow.className} />
+                {paid && <Fact label="Class" value={currentUserRow.className === 'NQ' ? 'None yet' : currentUserRow.className} />}
                 <Fact label="Orders" value={currentUserRow.orders} />
               </>
             )}
@@ -354,7 +359,7 @@ export function AgentLeaderboardTab({
         <div className="panel-head">
           <div>
             <h3>Standings</h3>
-            <p>Ranked by incentive payout. The payout itself is not shown to colleagues.</p>
+            <p>{activeTab !== 'preSales' ? 'Ranked by revenue.' : showTiers ? 'Ranked by incentive payout. The payout itself is not shown to colleagues.' : 'Ranked by calls a day.'}</p>
           </div>
           <div className="actions">
             <input type="search" className="input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search callers" aria-label={`Search ${categoryTitle}`} />
@@ -403,7 +408,7 @@ export function AgentLeaderboardTab({
                   <SortTh sort={preSort} k="calls" right>Calls a day</SortTh>
                   <SortTh sort={preSort} k="talk" right>Talk time a call</SortTh>
                   <SortTh sort={preSort} k="quality">Quality</SortTh>
-                  <SortTh sort={preSort} k="quality">Quality gate (85%)</SortTh>
+                  {showTiers && <SortTh sort={preSort} k="quality">Quality gate (85%)</SortTh>}
                 </tr>
               </thead>
               <tbody>
@@ -416,9 +421,11 @@ export function AgentLeaderboardTab({
                     {tierCell(String(row.avgCalls ?? 0), row.callsTier ?? 0)}
                     {tierCell(`${row.avgTalkSeconds ?? 0}s`, row.talkTier ?? 0)}
                     <td className={row.qualityScore === null ? undefined : row.qualityScore >= 85 ? 'is-good-text' : 'is-missed-text'}>{quality(row.qualityScore)}</td>
-                    <td>
-                      <span className={`tag ${(row.qualityScore ?? 0) >= 85 ? 'tag-good' : ''}`}>{(row.qualityScore ?? 0) >= 85 ? 'Met' : 'Locked'}</span>
-                    </td>
+                    {showTiers && (
+                      <td>
+                        <span className={`tag ${(row.qualityScore ?? 0) >= 85 ? 'tag-good' : ''}`}>{(row.qualityScore ?? 0) >= 85 ? 'Met' : 'Locked'}</span>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

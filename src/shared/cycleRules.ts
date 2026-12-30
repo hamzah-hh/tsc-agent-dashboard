@@ -133,9 +133,10 @@ class Errors {
   }
 }
 
-function checkTiers<T extends { min: number; payout: number }>(raw: unknown, label: string, unit: string, e: Errors): T[] {
+/** `on` false: the type is switched off for the cycle, so it may have no steps. */
+function checkTiers<T extends { min: number; payout: number }>(raw: unknown, label: string, unit: string, e: Errors, on: boolean): T[] {
   const list = Array.isArray(raw) ? raw : [];
-  if (list.length === 0) e.add(`${label}: add at least one step.`);
+  if (on && list.length === 0) e.add(`${label}: add at least one step.`);
   if (list.length > MAX_TIERS) e.add(`${label}: at most ${MAX_TIERS} steps.`);
   const out: any[] = [];
   let prev = -Infinity;
@@ -181,13 +182,13 @@ function checkDeductions(raw: unknown, label: string, e: Errors): DeductionRule[
   });
 }
 
-function checkLadder(raw: any, label: string, e: Errors): AchievementLadder | undefined {
+function checkLadder(raw: any, label: string, e: Errors, on: boolean): AchievementLadder | undefined {
   if (!raw) return undefined;
   const where = `${label}, Achievement Ladder`;
   const payType = raw.payType === 'rate' ? 'rate' : 'fixed';
   const combine = raw.combine === 'onlyNQ' || raw.combine === 'stack' ? raw.combine : 'replace';
   const list: any[] = Array.isArray(raw.steps) ? raw.steps : [];
-  if (list.length === 0) e.add(`${where}: add at least one step.`);
+  if (on && list.length === 0) e.add(`${where}: add at least one step.`);
   if (list.length > MAX_TIERS) e.add(`${where}: at most ${MAX_TIERS} steps.`);
   let prev = -Infinity;
   const steps = list.slice(0, MAX_TIERS).map((st, i) => {
@@ -254,18 +255,15 @@ function checkRevenuePlan(raw: any, label: string, e: Errors): Plan {
     talkMinutes: checkBonus(raw?.bonuses?.talkMinutes, `${label}, ${BONUS_LABELS.talkMinutes} bonus`, false, e, classes.map((c) => c.name)),
   };
 
-  const visitTiers: VisitTier[] = checkTiers<{ min: number; payout: number }>(raw?.visitTiers, `${label}, store-visit rider`, 'visits', e).map((t, i) => ({
+  const disabled = checkDisabled(raw?.disabled, REVENUE_TYPES);
+  const visitTiers: VisitTier[] = checkTiers<{ min: number; payout: number }>(raw?.visitTiers, `${label}, store-visit rider`, 'visits', e, !disabled.includes('visits')).map((t, i) => ({
     tier: i + 1,
     min: t.min,
     payout: t.payout,
   }));
 
-  const ladder = checkLadder(raw?.ladder, label, e);
+  const ladder = checkLadder(raw?.ladder, label, e, !disabled.includes('ladder'));
   const kicker = checkKicker(raw?.kicker, label, e);
-  const disabled = checkDisabled(raw?.disabled, REVENUE_TYPES);
-  // A type with no settings (ladder, kicker) pays nothing whatever its switch says
-  const paying = REVENUE_TYPES.filter((t) => !disabled.includes(t.key) && (t.key !== 'ladder' || ladder) && (t.key !== 'kicker' || kicker));
-  if (paying.length === 0) e.add(`${label}: at least one incentive type must stay on.`);
   return {
     target,
     classMode,
@@ -282,11 +280,10 @@ function checkRevenuePlan(raw: any, label: string, e: Errors): Plan {
 function checkPreSalesPlan(raw: any, e: Errors): PreSalesPlan {
   const label = 'Pre Sales plan';
   const qualityGate = e.dec(raw?.qualityGate, `${label}: quality gate`, 0, 100);
-  const calls = checkTiers<PreSalesTier>(raw?.calls, `${label}, calls a day`, 'calls', e);
-  const talkSeconds = checkTiers<PreSalesTier>(raw?.talkSeconds, `${label}, talk seconds a call`, 'seconds', e);
-  const talkMethod = raw?.talkMethod === 'simple' ? 'simple' : 'weighted';
   const disabled = checkDisabled(raw?.disabled, PRE_SALES_TYPES);
-  if (disabled.includes('calls') && disabled.includes('talkSeconds')) e.add(`${label}: at least one of the two incentives must stay on.`);
+  const calls = checkTiers<PreSalesTier>(raw?.calls, `${label}, calls a day`, 'calls', e, !disabled.includes('calls'));
+  const talkSeconds = checkTiers<PreSalesTier>(raw?.talkSeconds, `${label}, talk seconds a call`, 'seconds', e, !disabled.includes('talkSeconds'));
+  const talkMethod = raw?.talkMethod === 'simple' ? 'simple' : 'weighted';
   return { qualityGate, ...(disabled.length ? { disabled } : {}), calls, talkSeconds, talkMethod };
 }
 

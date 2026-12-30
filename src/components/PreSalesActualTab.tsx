@@ -20,7 +20,7 @@ import { calculateRemainingWorkingDays } from '../shared/planning';
 import { AnimatedCounter } from './AnimatedCounter';
 import { ExportCsvButton } from './ExportCsvButton';
 import { csvName, csvStamp } from '../utils/csv';
-import { isOn } from '../shared/plans';
+import { isOn, paysIncentive } from '../shared/plans';
 
 interface PreSalesActualTabProps {
   agentRecord: AgentRecord | null;
@@ -143,6 +143,7 @@ export function PreSalesActualTab({ agentRecord, plan, cycle }: PreSalesActualTa
   const gate = ps.qualityGate;
   const gatePoints = score === null ? gate : Math.max(0, gate - score);
 
+  const paid = paysIncentive(plan);
   const lines = [
     { key: 'calls' as const, label: 'Calls a day', line: ps.calls },
     { key: 'talkSeconds' as const, label: 'Talk time', line: ps.talk },
@@ -151,7 +152,7 @@ export function PreSalesActualTab({ agentRecord, plan, cycle }: PreSalesActualTa
   return (
     <div className="stack">
       <div className="hero">
-        <div className="hero-top">
+        {paid && (<div className="hero-top">
           <div>
             <p className="hero-label">Incentive earned this cycle</p>
             <p className="hero-figure">
@@ -175,9 +176,9 @@ export function PreSalesActualTab({ agentRecord, plan, cycle }: PreSalesActualTa
               </div>
             ))}
           </dl>
-        </div>
+        </div>)}
 
-        {isOn(plan, 'qualityGate') && (
+        {paid && isOn(plan, 'qualityGate') && (
           <div className="ladder">
             <div className="meter" style={{ '--fill': `${Math.min(100, score ?? 0)}%` } as React.CSSProperties} role="img" aria-label={`Quality score ${score ?? 0}%`} />
             <ol className="ladder-marks">
@@ -222,7 +223,7 @@ export function PreSalesActualTab({ agentRecord, plan, cycle }: PreSalesActualTa
         </dl>
       </div>
 
-      <div className="split split-even">
+      {paid && (<div className="split split-even">
         {isOn(plan, 'calls') && (
           <TierCard
             title="Calls a day"
@@ -247,7 +248,7 @@ export function PreSalesActualTab({ agentRecord, plan, cycle }: PreSalesActualTa
             next={nextTalk ? `${nextTalk.min - metrics.avgTalkSeconds} more seconds for ${formatCurrencyINR(nextTalk.payout)}` : 'Top tier reached'}
           />
         )}
-      </div>
+      </div>)}
 
       <div className="panel">
         <div className="panel-head">

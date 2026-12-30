@@ -63,6 +63,8 @@ export function TeamView({
   onOpenAgent,
 }: TeamViewProps) {
   const [agents, setAgents] = useState<AgentRecord[]>([]);
+  // False when Pre Sales has no incentive in this cycle: its tier table would count everyone as below the first tier
+  const [preSalesPaid, setPreSalesPaid] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -90,6 +92,7 @@ export function TeamView({
       }
       const data = await res.json();
       setAgents(Array.isArray(data.agents) ? data.agents : []);
+      setPreSalesPaid(data.preSalesPaid !== false);
     } catch (err: any) {
       console.error('Error fetching team agents:', err);
       setError(err?.message || 'Failed to load team data');
@@ -389,7 +392,7 @@ export function TeamView({
           </div>
         </div>
 
-        {userRole !== 'tl' && preSalesAgents.length > 0 && (
+        {userRole !== 'tl' && preSalesPaid && preSalesAgents.length > 0 && (
           <div className="panel">
             <div className="panel-head">
               <div>

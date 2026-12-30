@@ -7,6 +7,7 @@ import {
   defaultSTOREPlan,
   getPreSalesPlan,
   getRevenuePlan,
+  paysIncentive,
 } from '../shared/plans';
 import { metricsFromTotals, preSalesMetricsFromTotals } from '../shared/incentive';
 import { TabItem, Tabs } from './Tabs';
@@ -158,6 +159,9 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
   const plan: Plan = getRevenuePlan(activeCycle, agentType === 'HO' ? 'HO' : 'STORE', agentRecord?.location);
   const preSalesPlan: PreSalesPlan = getPreSalesPlan(activeCycle);
 
+  // No incentive for these agents in this cycle: the payout screens and the Simulator go
+  const paid = paysIncentive(isPreSales ? preSalesPlan : plan);
+
   const lastDataDate = agentRecord?.lastDataDate || '';
 
   // Simulator starting values
@@ -224,6 +228,7 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
         currentAgentEmail={agentRecord?.officialEmail || officialEmail}
         currentLocation={agentRecord?.location || ''}
         currentAgentType={agentType}
+        paid={paid}
       />
     ),
   };
@@ -390,7 +395,7 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
       {/* Revenue: Actual, Targets & Goals, Simulator, Leaderboard, Team Revenue and Day-on-Day in one view */}
       {/* Main Tab Body */}
       {activeTab === 'home' ? (
-        <HomeTab agentRecord={agentRecord} plan={isPreSales ? null : plan} isPreSales={isPreSales} getIdToken={getIdToken} />
+        <HomeTab agentRecord={agentRecord} plan={isPreSales ? null : plan} isPreSales={isPreSales} paid={paid} getIdToken={getIdToken} />
       ) : activeTab === 'calls' ? (
         <CallMetricsTab agentRecord={agentRecord} isPreSales={isPreSales} />
       ) : activeTab === 'breaks' ? (
@@ -413,7 +418,7 @@ export function AgentView({ officialEmail, getIdToken, onBack }: AgentViewProps)
           getIdToken={getIdToken}
         />
       ) : (
-        <StackedSections sections={revenueSections} jumpTo={jumpTo} />
+        <StackedSections sections={paid ? revenueSections : revenueSections.filter((s) => s.id !== 'simulator')} jumpTo={jumpTo} />
       )}
     </div>
   );

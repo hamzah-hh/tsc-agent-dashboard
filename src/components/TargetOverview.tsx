@@ -1,6 +1,7 @@
 import { AgentRecord, Cycle, Plan } from '../shared/types';
 import { formatCurrencyINR, formatNumberINR } from '../shared/incentive';
 import { calculateRemainingWorkingDays, minSalesForClass, requiredPerDay } from '../shared/planning';
+import { paysIncentive } from '../shared/plans';
 import { ClassMeter } from './ClassMeter';
 
 interface TargetOverviewProps {
@@ -29,7 +30,8 @@ export function TargetOverview({ agentRecord, plan, cycle, onSimulate }: TargetO
   const dailyAvg = totals.activeDays > 0 ? sales / totals.activeDays : 0;
   const neededForTarget = requiredPerDay(plan.target, sales, daysLeft);
   const classIndex = plan.classes.findIndex((c) => c.name === result.className);
-  const nextClass = classIndex >= 0 ? plan.classes[classIndex + 1] : undefined;
+  const paid = paysIncentive(plan);
+  const nextClass = paid && classIndex >= 0 ? plan.classes[classIndex + 1] : undefined;
   const rate = `${(result.rate * 100).toFixed(2)}%`;
 
   return (
@@ -42,13 +44,13 @@ export function TargetOverview({ agentRecord, plan, cycle, onSimulate }: TargetO
             {formatNumberINR(achievedPct, 1)}% of your {formatCurrencyINR(plan.target)} target
           </p>
         </div>
-        <div className="hero-side">
+        {paid && (<div className="hero-side">
           <strong>{result.className === 'NQ' ? 'No class yet' : `Class ${result.className}`}</strong>
           <p className="hero-note">{result.rate > 0 ? `Paying ${rate} commission` : 'Commission starts at the first class'}</p>
-        </div>
+        </div>)}
       </div>
 
-      <ClassMeter
+      {paid && (<ClassMeter
         plan={plan}
         sales={sales}
         achievementPct={achievedPct}
@@ -58,7 +60,7 @@ export function TargetOverview({ agentRecord, plan, cycle, onSimulate }: TargetO
             See the payout for class {next.name}
           </button>
         )}
-      />
+      />)}
 
       <dl className="hero-facts">
         <div>
