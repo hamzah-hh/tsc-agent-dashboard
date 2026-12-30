@@ -3,11 +3,14 @@ import { AlertTriangle, CheckCircle2, Download, FileUp, GraduationCap, Users } f
 import {
   PktDrillRow,
   PktSummaryDTO,
+  PKT_GROUPS,
   PKT_STATUS_LABEL,
   PKT_TEMPLATE_CSV,
   SUBMIT_REASON_LABEL,
   checkPktMeta,
+  inPktAudience,
   parsePktCsv,
+  pktGroupAudience,
 } from '../shared/trainings';
 import { RosterApiError, rosterApi } from '../utils/rosterApi';
 import { toCsv } from '../utils/csv';
@@ -21,11 +24,6 @@ interface TrainingsStaffProps {
 const fmtDate = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const fmtTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '');
 const todayIst = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-const TYPES: Array<{ id: 'HO' | 'STORE' | 'PRE_SALES'; label: string }> = [
-  { id: 'HO', label: 'HO callers' },
-  { id: 'STORE', label: 'Store callers' },
-  { id: 'PRE_SALES', label: 'Pre Sales' },
-];
 const TYPE_NAME: Record<string, string> = { HO: 'HO', STORE: 'Store', PRE_SALES: 'Pre Sales' };
 
 function download(name: string, text: string) {
@@ -41,17 +39,15 @@ function download(name: string, text: string) {
 export function TrainingsStaff({ getIdToken, userRole }: TrainingsStaffProps) {
   const [items, setItems] = useState<PktSummaryDTO[] | null>(null);
   const [trainer, setTrainer] = useState(false);
-  const [locations, setLocations] = useState<string[]>([]);
   const [agents, setAgents] = useState<PickAgent[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const out = await rosterApi<{ items: PktSummaryDTO[]; trainer: boolean; locations: string[]; agents: PickAgent[] }>(getIdToken, 'GET', '/api/trainings/pkts');
+      const out = await rosterApi<{ items: PktSummaryDTO[]; trainer: boolean; agents: PickAgent[] }>(getIdToken, 'GET', '/api/trainings/pkts');
       setItems(out.items);
       setTrainer(out.trainer);
-      setLocations(out.locations || []);
       setAgents(out.agents || []);
       setError(null);
     } catch (err: any) {
@@ -74,7 +70,7 @@ export function TrainingsStaff({ getIdToken, userRole }: TrainingsStaffProps) {
         </p>
       </div>
       {error && <div className="notice notice-block notice-danger">{error}</div>}
-      {trainer && <UploadPkt getIdToken={getIdToken} locations={locations} agents={agents} onUploaded={load} />}
+      {trainer && <UploadPkt getIdToken={getIdToken} agents={agents} onUploaded={load} />}
       {items && <PktList items={items} openId={openId} onOpen={setOpenId} trainer={trainer} agents={agents} getIdToken={getIdToken} onChanged={load} />}
       {openId !== null && <Drilldown key={openId} pktId={openId} getIdToken={getIdToken} />}
       {userRole === 'superAdmin' && <TrainerList getIdToken={getIdToken} />}
@@ -120,15 +116,14 @@ function AgentPicker({ agents, selected, onChange }: { agents: PickAgent[]; sele
 
 // ------------------------------------------------------------------ section 1: upload
 
-function UploadPkt({ getIdToken, locations, agents, onUploaded }: { getIdToken: () => Promise<string>; locations: string[]; agents: PickAgent[]; onUploaded: () => void }) {
+function UploadPkt({ getIdToken, agents, onUploaded }: { getIdToken: () => Promise<string>; agents: PickAgent[]; onUploaded: () => void }) {
   const today = todayIst();
   const [topic, setTopic] = useState('');
   const [pktDate, setPktDate] = useState(today);
   const [dueDate, setDueDate] = useState('');
   const [duration, setDuration] = useState('15');
-  const [types, setTypes] = useState<Array<'HO' | 'STORE' | 'PRE_SALES'>>(['HO', 'STORE', 'PRE_SALES']);
-  const [locs, setLocs] = useState<string[]>([]);
-  const [mode, setMode] = useState<'groups' | 'agents'>('groups');
+  const [groups, setGroups] = useState<string[]>([]);
+  const [choosing, setChoosing] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [fileName, setFileName] = useState('');
   const [csv, setCsv] = useState('');
@@ -144,8 +139,9 @@ function UploadPkt({ getIdToken, locations, agents, onUploaded }: { getIdToken: 
     pktDate,
     dueDate,
     durationMin: Number(duration),
-    audience: mode === 'groups' ? { types, locations: locs, agents: [] } : { types: [], locations: [], agents: picked },
+    audience: { ...pktGroupAudience(groups, agents), agents: choosing ? picked : [] },
   };
+  const reach = agents.filter((a) => inPktAudience(meta.audience, { officialEmail: a.email, agentType: a.agentType, location: a.location })).length;
   const metaErrors = checkPktMeta(meta, today);
 
   const pick = async (f: File | undefined) => {
@@ -249,36 +245,21 @@ function UploadPkt({ getIdToken, locations, agents, onUploaded }: { getIdToken: 
           <label className="field-label" htmlFor="pkt-duration">Duration (minutes)</label>
           <input id="pkt-duration" type="number" min={1} max={240} className="input input-wide" value={duration} onChange={(e) => setDuration(e.target.value)} />
         </div>
-        <div className="full">
-          <span className="field-label">Who takes it</span>
-          <div className="row space-below">
-            <label className="row"><input type="radio" name="pkt-who" checked={mode === 'groups'} onChange={() => setMode('groups')} /> Groups of agents</label>
-            <label className="row"><input type="radio" name="pkt-who" checked={mode === 'agents'} onChange={() => setMode('agents')} /> Selected agents only</label>
-          </div>
-          {mode === 'agents' ? (
-            <AgentPicker agents={agents} selected={picked} onChange={setPicked} />
-          ) : (
-          <>
-          <div className="row">
-            {TYPES.map((t) => (
-              <label key={t.id} className="row">
-                <input type="checkbox" checked={types.includes(t.id)} onChange={(e) => setTypes(e.target.checked ? [...types, t.id] : types.filter((x) => x !== t.id))} /> {t.label}
+        <fieldset className="full">
+          <legend className="field-label">Who takes it</legend>
+          <div className="stack-tight">
+            {PKT_GROUPS.map((g) => (
+              <label key={g.id} className="row">
+                <input type="checkbox" checked={groups.includes(g.id)} onChange={(e) => setGroups(e.target.checked ? [...groups, g.id] : groups.filter((x) => x !== g.id))} /> {g.label}
               </label>
             ))}
+            <label className="row">
+              <input type="checkbox" checked={choosing} onChange={(e) => setChoosing(e.target.checked)} /> Select particular agents
+            </label>
+            {choosing && <AgentPicker agents={agents} selected={picked} onChange={setPicked} />}
+            <p className="note" role="status">Goes to {reach} agent{reach === 1 ? '' : 's'}</p>
           </div>
-          {locations.length > 1 && (
-            <div className="row space-above">
-              <span className="muted">Locations (none ticked = all):</span>
-              {locations.map((l) => (
-                <label key={l} className="row">
-                  <input type="checkbox" checked={locs.includes(l)} onChange={(e) => setLocs(e.target.checked ? [...locs, l] : locs.filter((x) => x !== l))} /> {l}
-                </label>
-              ))}
-            </div>
-          )}
-          </>
-          )}
-        </div>
+        </fieldset>
       </div>
 
       <div className="row space-above">

@@ -15,6 +15,7 @@ Open http://localhost:3100. Sign in with the picker (no Google needed). Ctrl+C s
 | Team | People |
 |---|---|
 | Store, Andheri (TL Tara) | Riya, Aman, Neha, Karan, Pooja |
+| Store, Bangalore (TL Bela) | Kavya |
 | HO, Dighe (TL Hari) | Ravi, Sara, Imran, Meera |
 | Pre Sales, Dighe (TL Prem) | Tina, Vikram |
 | Others | Maya (Manager), Ash (Super Admin), Tanvi (Trainer), Vani (sees only the private Cohort report) |

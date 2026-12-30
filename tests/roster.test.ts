@@ -12,6 +12,7 @@ import { check, section } from './harness';
 import { saveTeamOps } from '../server-team-ops';
 import { attendanceMark } from '../src/shared/roster';
 import { setTrainingClockForTests } from '../server-trainings';
+import { PKT_GROUPS, inPktAudience, pktGroupAudience } from '../src/shared/trainings';
 import { createTestRosterDb } from './pglite';
 
 // A token is just "test:<email>:<name>". The fake verifier stands in for Firebase Admin.
@@ -1065,6 +1066,13 @@ export async function runRosterTests() {
     // ------------------------------------------------------------------
     section('trainings: PKTs');
     {
+      // Every combination of ticks reaches exactly the ticked groups (HO sits in Dighe, so one store city must not cut it off)
+      const where: Record<string, string> = { HO: 'Dighe', STORE_ANDHERI: 'Andheri', STORE_BANGALORE: 'Bangalore', PRE_SALES: 'Dighe (Pre Sales)' };
+      const staff = PKT_GROUPS.map((g) => ({ id: g.id, officialEmail: `${g.id}@co.in`, agentType: g.type, location: where[g.id] }));
+      const wrong = Array.from({ length: 16 }, (_, n) => PKT_GROUPS.filter((_g, i) => n & (1 << i)).map((g) => g.id)).filter(
+        (ticks) => staff.filter((a) => inPktAudience(pktGroupAudience(ticks, staff), a)).map((a) => a.id).join() !== ticks.join()
+      );
+      check('trainings: each combination of ticked groups reaches exactly those groups', wrong.length === 0, JSON.stringify(wrong));
       now = ist('2026-12-03', 10, 0);
       const TRAINER = 'trainer.tanvi@gmail.com';
       await call('POST', '/api/admin/config', { token: tok(L.admin), body: { trainers: [TRAINER] } });

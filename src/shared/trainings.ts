@@ -49,6 +49,24 @@ export function inPktAudience(aud: Partial<PktAudience> | null | undefined, a: {
   return types.includes(String(a.agentType)) && (!locs.length || locs.includes(String(a.location || '').toLowerCase().trim()));
 }
 
+/** The groups a trainer ticks when uploading a PKT. */
+export const PKT_GROUPS: Array<{ id: string; label: string; type: PktAgentType; location?: string }> = [
+  { id: 'HO', label: 'HO Callers', type: 'HO' },
+  { id: 'STORE_ANDHERI', label: 'Store Callers - Andheri', type: 'STORE', location: 'Andheri' },
+  { id: 'STORE_BANGALORE', label: 'Store Callers - Bangalore', type: 'STORE', location: 'Bangalore' },
+  { id: 'PRE_SALES', label: 'Pre Sales', type: 'PRE_SALES' },
+];
+
+/** The ticked groups as an audience. A PKT's locations apply to all its groups, so one store city also lists where the other ticked groups sit. */
+export function pktGroupAudience(ticked: string[], agents: Array<{ agentType: string; location: string }>): Pick<PktAudience, 'types' | 'locations'> {
+  const groups = PKT_GROUPS.filter((g) => ticked.includes(g.id));
+  const types = [...new Set(groups.map((g) => g.type))];
+  const stores = groups.flatMap((g) => g.location || []);
+  if (stores.length !== 1) return { types, locations: [] };
+  const others = agents.filter((a) => a.agentType !== 'STORE' && types.includes(a.agentType as PktAgentType)).map((a) => a.location);
+  return { types, locations: [...new Set([...stores, ...others.filter(Boolean)])].sort() };
+}
+
 export const PKT_MAX_SELECTED = 500;
 
 export const PKT_LIMITS = { maxQuestions: 200, maxDurationMin: 240, maxTopic: 120, maxQuestion: 1000, maxOption: 300, maxFileBytes: 1_000_000 };

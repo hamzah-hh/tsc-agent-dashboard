@@ -394,8 +394,7 @@ export function registerTrainingRoutes(api: Express, ctx: RosterContext): void {
       return res.json({
         items,
         trainer: w.trainer,
-        locations: [...new Set(w.everyone.map((a) => a.location).filter(Boolean))].sort(),
-        // for the trainer's "selected agents" picker
+        // for the trainer's agent picker, and how many agents the ticked groups reach
         agents: w.trainer ? w.everyone.map((a) => ({ email: norm(a.officialEmail), name: a.name, agentType: a.agentType, location: a.location })).sort((x, y) => x.name.localeCompare(y.name)) : [],
       });
     })

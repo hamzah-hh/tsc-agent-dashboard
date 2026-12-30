@@ -84,6 +84,7 @@ h2 { font-size: 18px; }
 h4 { font-size: 14px; }
 ul, ol { padding: 0; list-style: none; }
 fieldset { min-width: 0; padding: 0; border: 0; }
+legend { padding: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { padding: 0; border: 0; background: none; text-align: inherit; cursor: pointer; }
 button:disabled { cursor: default; }

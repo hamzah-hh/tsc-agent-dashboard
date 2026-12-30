@@ -43,6 +43,7 @@ const TLS = [
   { name: 'Tara (TL, Store Andheri)', login: `tl.store@${DOMAIN}`, official: `tl.store@tsc.${DOMAIN}` },
   { name: 'Hari (TL, HO Dighe)', login: `tl.ho@${DOMAIN}`, official: `tl.ho@tsc.${DOMAIN}` },
   { name: 'Prem (TL, Pre Sales)', login: `tl.presales@${DOMAIN}`, official: `tl.presales@tsc.${DOMAIN}` },
+  { name: 'Bela (TL, Store Bangalore)', login: `tl.bangalore@${DOMAIN}`, official: `tl.bangalore@tsc.${DOMAIN}` },
 ];
 
 function person(first: string, tier: Person['tier'], location: string, tl: (typeof TLS)[number]): Person {
@@ -62,6 +63,7 @@ const AGENTS: Person[] = [
   person('Meera', 'HO Callers', 'Dighe', TLS[1]),
   person('Tina', 'PreSales', 'Dighe', TLS[2]),
   person('Vikram', 'PreSales', 'Dighe', TLS[2]),
+  person('Kavya', 'Store Callers', 'Bangalore', TLS[3]),
 ];
 
 async function main() {
